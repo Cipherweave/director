@@ -137,7 +137,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 .am-detail footer{display:flex;align-items:center;margin:4px -8px 0;padding:6px 0 0;border-top:1px solid var(--border)}.am-detail footer svg{width:14px;height:14px}
 .am-detail .am-box{display:grid;place-items:center;position:relative;width:16px;height:16px;flex:none}.am-detail .am-build{position:absolute;inset:0;color:var(--muted-foreground)}.am-detail .am-build rect{animation:am-stack 2s cubic-bezier(.2,0,0,1) infinite both}
 .am-detail .am-text{display:inline}
-@media(min-width:2300px){.am-detail{zoom:1.12}}
+@media(min-width:2300px){.am-detail{zoom:1.12;--z:1.12}}
 @media(prefers-reduced-motion:reduce){.am-detail{animation:none!important}.am-detail rect{animation:none!important}}
 
 /* 2I: he chose the two by two gauges with the limits one under the other, at every size */
@@ -189,3 +189,26 @@ main[data-cut]{grid-template-columns:minmax(0,calc(var(--chat)*1%)) minmax(0,1fr
 /* Ali 18:50: the line between chat and map is the same line as every other one (it was the page colour showing through a gap, nearly white in light) */
 main{gap:0!important}main>aside{border-left:1px solid var(--border)}
 @media(max-width:1099px){main>aside{border-left:0;border-top:1px solid var(--border)}}
+
+/* Ali 18:55: managers started by hand stay on until removed */
+.am-team .am-kept{color:var(--muted-foreground);font-size:11.5px;font-weight:400;white-space:nowrap}
+.am-team .am-kept:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px;vertical-align:1.5px;background:currentColor;opacity:.7}
+.am-team .am-head .am-remove[data-slot]{position:absolute;right:0;top:26px;z-index:2;height:20px!important;width:auto!important;min-width:0!important;white-space:nowrap;overflow:visible!important;padding:0!important;border-radius:4px!important;background:none!important;box-shadow:none!important;font:400 11.5px/20px Geist,sans-serif!important;color:var(--muted-foreground);opacity:0;transition:opacity 120ms ease,color 120ms ease}
+.am-team .am-head .am-remove[data-slot]:before,.am-team .am-head .am-remove[data-slot]:after{display:none!important}
+.am-team .am-head:hover .am-remove,.am-team .am-head:focus-within .am-remove,.am-team .am-remove[aria-expanded=true],.am-team .am-node[data-current=true]~.am-remove{opacity:1}
+.am-team .am-head .am-remove[data-slot]:hover,.am-team .am-head .am-remove[aria-expanded=true]{color:var(--foreground);background:none!important;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--foreground) 40%,transparent)}
+.am-ask{display:flex;align-items:center;gap:4px;padding:2px 0 6px 0;font-size:12px;color:var(--muted-foreground)}.am-ask span{flex:1;min-width:0}
+.am-team .am-ask button[data-slot]{height:24px!important;padding:0 8px!important;font:500 12px/1 Geist,sans-serif!important}.am-team .am-ask .am-go{color:var(--destructive,#dc2626)}
+.am-team .am-add[data-slot]{gap:4px}.am-team .am-add svg{width:14px;height:14px}
+.am-new-manager{width:min(320px,calc(100vw - 16px))!important;left:auto!important;display:grid;gap:10px;padding:14px 16px 12px!important}
+.am-new-manager>strong{font-size:14px}
+.am-new-manager label{display:grid;gap:4px}.am-new-manager label span{font-size:12px;font-weight:500;color:var(--muted-foreground)}
+.am-new-manager input,.am-new-manager textarea{box-sizing:border-box;width:100%;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--foreground);font:400 13px/20px Geist,sans-serif;padding:6px 10px;resize:none;outline:none}
+.am-new-manager input:focus,.am-new-manager textarea:focus{border-color:color-mix(in srgb,var(--foreground) 45%,transparent)}
+.am-new-manager ::placeholder{color:color-mix(in srgb,var(--muted-foreground) 70%,transparent)}
+.am-models{display:flex;gap:6px}.am-models button{flex:1;display:flex;align-items:center;justify-content:center;gap:6px;height:30px;border:1px solid var(--border);border-radius:8px;background:transparent;color:var(--muted-foreground);font:500 12px/1 Geist,sans-serif;cursor:pointer;white-space:nowrap}
+.am-models button[aria-checked=true]{color:var(--foreground);border-color:color-mix(in srgb,var(--foreground) 45%,transparent);background:color-mix(in srgb,var(--foreground) 6%,transparent)}
+.am-models img,.am-models svg{width:14px;height:14px}
+.am-new-manager footer{display:flex!important;align-items:center;justify-content:space-between;margin:0!important;padding:4px 0 0!important;border:0!important}.am-new-manager footer small{color:var(--muted-foreground);font-size:12px}
+
+@container (max-width:1000px){.am-team .am-add span{display:none}.am-team .am-add[data-slot]{padding-inline:6px!important}}

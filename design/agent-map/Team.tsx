@@ -1,5 +1,5 @@
 import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react'
-import {Check,ChevronRight,Minus,ListChecks,Network,Bot,Activity} from 'lucide-react'
+import {Check,ChevronRight,Minus,ListChecks,Network,Bot,Activity,Plus} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {createPortal} from 'react-dom'
 import {ClaudeIcon,OpenAIIcon} from '@/components/status-bar/accounts/provider-icons'
@@ -34,8 +34,10 @@ function Logo({agent}:{agent:string}){
  if(agent==='gemini')return <img width={16} height={16} alt="Google" src={gemini}/>
  return <Bot size={16}/>
 }
-function Row({node,compact,chosen,select,now,animate}:{node:AgentNode;compact:boolean;chosen:boolean;select:(node:AgentNode)=>void;now:number;animate:boolean}){
+function Row({node,compact,chosen,select,now,animate,remove}:{node:AgentNode;compact:boolean;chosen:boolean;select:(node:AgentNode)=>void;now:number;animate:boolean;remove?:(node:AgentNode)=>void}){
  const [open,setOpen]=useState(false)
+ const [ask,setAsk]=useState(false)
+ const kept=!!(node as any).kept,closing=!!(node as any).closing,bg=(node as any).bg||0
  const [all,setAll]=useState(false)
  const history=node.steps??[]
  const live=node.state==='Working'
@@ -57,6 +59,7 @@ function Row({node,compact,chosen,select,now,animate}:{node:AgentNode;compact:bo
  <span className="am-top"><Logo agent={n.agent}/><strong>{n.name}</strong>
  {n.helper&&<small>View only</small>}
  {!compact&&<small className="am-model">{n.model||n.agent}</small>}
+ {(n as any).kept&&<small className="am-kept">Always on</small>}
  <span className="am-state">{n.state}</span>
  {!compact&&n.start>0&&<small className="am-clock">{time}</small>}</span>
  {!compact&&(current?<Rolling node={n}/>:<span className="am-roll"><span><Work text={n.line} active={false}/></span></span>)}</>
@@ -68,8 +71,10 @@ function Row({node,compact,chosen,select,now,animate}:{node:AgentNode;compact:bo
  {swap&&<span className="am-old" aria-hidden="true">{face(swap.old,false)}</span>}
  <span className="am-new" key={node.session??0}>{face(node,true)}</span></span>
  </Button>
+ {kept&&!closing&&remove&&<Button variant="ghost-inset" size="sm" className="am-remove" aria-expanded={ask} onClick={()=>setAsk(!ask)}>Remove</Button>}
  {history.length>0&&<Button variant="ghost-inset" size="icon-sm" className="am-history" aria-label={'Steps for '+node.name} aria-expanded={open} onClick={()=>setOpen(!open)}><ChevronRight/></Button>}
  </div>
+ {kept&&remove&&<Fold open={ask&&!closing}><div className="am-ask"><span>{bg?'This stops its '+bg+' background task'+(bg>1?'s':'')+' and closes '+node.name+'.':'This closes '+node.name+'.'}</span><Button variant="ghost-inset" size="sm" onClick={()=>setAsk(false)}>Keep</Button><Button variant="ghost-inset" size="sm" className="am-go" onClick={()=>{setAsk(false);remove(node)}}>Remove</Button></div></Fold>}
  {history.length>0&&<Fold open={open}>
  {history.length>5&&<Button variant="ghost-inset" size="sm" onClick={()=>setAll(!all)}>{all?'Show latest':'+'+(history.length-5)+' earlier steps'}</Button>}
  {history.slice(all?0:-5).map((step,i)=><div className="am-step" key={history.length-Math.min(history.length,all?history.length:5)+i}><Activity size={16}/><Work text={step} active={false}/></div>)}
@@ -86,6 +91,23 @@ function Branch({children,animate,leaving=false}:{children:ReactNode;animate:boo
  return ()=>a.cancel()
  },[leaving])
  return <div className="am-branch" ref={el} data-new={animate&&!leaving} data-leaving={leaving||undefined}><svg className="am-arc" width="26" height="20" viewBox="0 0 26 20" aria-hidden="true"><path d="M0.5 0A10 10 0 0 0 10.5 10H14.5A10 10 0 0 1 24.5 20" pathLength={1} fill="none" stroke="currentColor"/></svg>{children}</div>
+}
+const MODELS=[['claude','Opus 4.7'],['codex','GPT 6.1'],['gemini','Gemini Pro']]
+function AddManager({at,close,add}:{at:{right:number;top:number};close:()=>void;add:(m:{name:string;job:string;agent:string;model:string})=>void}){
+ const el=useRef<HTMLFormElement>(null)
+ const [name,setName]=useState(''),[job,setJob]=useState(''),[pick,setPick]=useState(0)
+ useEffect(()=>{el.current?.querySelector('input')?.focus()
+ const key=(e:KeyboardEvent)=>{if(e.key==='Escape')close()}
+ const down=(e:PointerEvent)=>{const n=e.target as Element;if(!el.current?.contains(n)&&!n.closest('.am-add'))close()}
+ addEventListener('keydown',key);addEventListener('pointerdown',down);return ()=>{removeEventListener('keydown',key);removeEventListener('pointerdown',down)}},[])
+ const ok=name.trim().length>0
+ return createPortal(<form ref={el} className="am-detail am-new-manager" role="dialog" aria-label="New manager" data-in="true" style={{right:`calc(${at.right}px / var(--z,1))`,top:`calc(${at.top}px / var(--z,1))`,transformOrigin:'right top'}} onSubmit={e=>{e.preventDefault();if(!ok)return;add({name:name.trim(),job:job.trim(),agent:MODELS[pick][0],model:MODELS[pick][1]});close()}}>
+ <strong>New manager</strong>
+ <label><span>Name</span><input value={name} maxLength={24} onChange={e=>setName(e.target.value)} placeholder="Marketing"/></label>
+ <label><span>What it looks after</span><textarea value={job} rows={3} maxLength={240} onChange={e=>setJob(e.target.value)} placeholder="Posts and replies on X, every day"/></label>
+ <div className="am-models" role="radiogroup" aria-label="Model">{MODELS.map(([agent,model],i)=><button type="button" key={model} role="radio" aria-checked={pick===i} onClick={()=>setPick(i)}><Logo agent={agent}/>{model}</button>)}</div>
+ <footer><small>Stays until you remove it.</small><Button type="submit" size="sm" disabled={!ok}>Start</Button></footer>
+ </form>,document.body)
 }
 function Mark({state}:{state:string}){
  return <span className="am-box" role="img" aria-label={state==='done'?'Done':state==='doing'?'In progress':'Not started'}>{state==='doing'?<Building/>:<span className="am-chk" data-done={state==='done'}>{state==='done'&&<Check strokeWidth={2.5}/>}</span>}</span>
@@ -117,7 +139,8 @@ function Detail({item,x,y,close,openAgent,tell}:{item:any;x:number;y:number;clos
  <footer>{item.state!=='done'&&<Button variant="ghost" size="sm" onClick={tell}>Tell the Director</Button>}<span style={{flex:1}}/><Button variant="ghost" size="sm" onClick={openAgent}>Open {d.agent}<ChevronRight/></Button></footer>
  </div>,document.body)
 }
-export function Team({board,selected,select,tell,controls,paused=false,grow=false}:{board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:any)=>void;controls?:ReactNode;paused?:boolean;grow?:boolean}){
+export function Team({board,selected,select,tell,controls,paused=false,grow=false,add,remove}:{board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:any)=>void;controls?:ReactNode;paused?:boolean;grow?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
+ const [adding,setAdding]=useState<{right:number;top:number}|null>(null)
  const {nodes,areas}=board
  const [root,...rest]=nodes
  const [now,tick]=useState(Date.now)
@@ -139,7 +162,7 @@ export function Team({board,selected,select,tell,controls,paused=false,grow=fals
  const [seen,look]=useState<{item:any;x:number;y:number}|null>(null)
  const waits=nodes.filter(n=>n.state==='Waiting for you').sort((a,b)=>(a.since??a.start)-(b.since??b.start))
  const managers=rest.filter(n=>n.parent===root.id)
- const row=(node:AgentNode,compact=false)=><Row key={node.id} node={node} chosen={selected===node.id} compact={compact} now={now} animate={!initial.has(node.id)} select={select}/>
+ const row=(node:AgentNode,compact=false)=><Row key={node.id} node={node} chosen={selected===node.id} compact={compact} now={now} animate={!initial.has(node.id)} select={select} remove={remove}/>
  function manager(n:AgentNode){
  const children=rest.filter(c=>c.parent===n.id)
  const dense=children.length>4
@@ -160,7 +183,9 @@ export function Team({board,selected,select,tell,controls,paused=false,grow=fals
  const working=(c:MapCheck)=>c.state==='doing'||(c.state!=='done'&&nodes.some(n=>n.id===c.assignee&&n.state==='Working'))
  return <div className="am-team" data-paused={paused} ref={host}>
  <div className="am-toolbar"><Network size={16}/><strong>Agent map</strong><small>{nodes.length}</small><span style={{flex:1}}/>
- {waits.length>0&&<Button variant="ghost" size="sm" className="am-wait" onClick={()=>select(waits[0])}>{waits.length} waiting for you</Button>}{controls}</div>
+ {waits.length>0&&<Button variant="ghost" size="sm" className="am-wait" onClick={()=>select(waits[0])}>{waits.length} waiting for you</Button>}
+ {add&&<Button variant="ghost" size="sm" className="am-add" aria-label="Add a manager" aria-haspopup="dialog" aria-expanded={!!adding} onClick={e=>{const b=e.currentTarget.getBoundingClientRect();setAdding(adding?null:{right:Math.max(8,innerWidth-b.right),top:b.bottom+6})}}><Plus/><span>Manager</span></Button>}{controls}
+ {adding&&add&&<AddManager at={adding} close={()=>setAdding(null)} add={add}/>}</div>
  <div className="am-scroll scrollbar-sleek">
  <div className="am-tree scrollbar-sleek" onKeyDown={e=>{
  const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-agent]')).filter(b=>!b.closest('[inert]'))

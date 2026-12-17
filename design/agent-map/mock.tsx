@@ -19,6 +19,9 @@ const records=[
  ['Invites','GPT 6.1','Stopped','Paused before sending','The invite list is still undecided. I stopped before sending any messages.'],
  ['Speed','GPT 6 Luna','Working','Looking at what is running','I only close what our own agents left running. Anything else I ask you first.']
 ]
+const BASE=records.length
+const social=()=>['Social','Sonnet 4.6','Working','Answering replies on X','I check the account every few minutes, answer replies and keep the queue of posts full. I stay on until you remove me.','Run our X account. Answer replies and keep posts going out.']
+records.push(social())
 const areas=[['Verify timestamps','Ignore late quotes','Replay the market open'],['Fit the laptop view','Check both themes'],['Draft the welcome note','Choose the invite list','Send invites']]
 const info={
  '00':['Clock','Data · Clock · 2:02 PM','Compare the time on every stored price with the exchange clock, including the opening and closing trade.','All times match to the second on a full trading day.','Done. All 24 times matched.'],
@@ -38,10 +41,10 @@ function App(){
  const [sel,set]=useState(0),[dark,change]=useState(true),[map,show]=useState(false),[expanded,fold]=useState([true,false,false]),[checked,mark]=useState(['00','10','20']),[filed,file]=useState(['10','20']),[filing,setFiling]=useState([]),[r,reload]=useState({}),[draft,type]=useState({}),[messages,send]=useState({})
  const [epoch,replay]=useState(Date.now)
  const [shown,showNodes]=useState(1)
- const finishers=React.useRef([]),autos=React.useRef([]);React.useEffect(()=>{const T=autos.current=[[9000,()=>setFiling(['00'])],[9480,()=>{file(x=>[...x,'00']);setFiling([])}],[15000,()=>mark(x=>[...x,'01'])],[22000,()=>setFiling(['01'])],[22480,()=>{file(x=>[...x,'01']);setFiling([])}]].map(([ms,f])=>setTimeout(f,ms));mark(['00','10','20']);file(['10','20']);setOver({});setGone([]);setEnding(false);finishers.current.forEach(clearTimeout);setFiling([]);return ()=>T.forEach(clearTimeout)},[epoch])
+ const finishers=React.useRef([]),autos=React.useRef([]);React.useEffect(()=>{const T=autos.current=[[9000,()=>setFiling(['00'])],[9480,()=>{file(x=>[...x,'00']);setFiling([])}],[15000,()=>mark(x=>[...x,'01'])],[22000,()=>setFiling(['01'])],[22480,()=>{file(x=>[...x,'01']);setFiling([])}]].map(([ms,f])=>setTimeout(f,ms));records.length=BASE;records.push(social());mark(['00','10','20']);file(['10','20']);setOver({});setGone([]);setEnding(false);finishers.current.forEach(clearTimeout);setFiling([]);return ()=>T.forEach(clearTimeout)},[epoch])
  React.useEffect(()=>{showNodes(1);const timers=records.map((_,i)=>setTimeout(()=>showNodes(i+1),i*160));return ()=>timers.forEach(clearTimeout)},[epoch])
  const [over,setOver]=useState({}),[gone,setGone]=useState([]),[ending,setEnding]=useState(false)
- const [gen,setGen]=useState({}),[opt,setOpt]=useState(null),[notes,note]=useState([]),[left,setLeft]=useState({})
+ const [gen,setGen]=useState({}),[opt,setOpt]=useState(null),[notes,note]=useState([]),[left,setLeft]=useState({}),[,redraw]=useState(0)
  const selRef=React.useRef(0);selRef.current=sel
  React.useEffect(()=>{const on=e=>{const d=e.detail
  if(d.start){setOpt({at:Date.now(),text:d.text});note(x=>[...x,'I started Speed to free up the computer. It only closes what our own agents left running.'])}
@@ -49,14 +52,15 @@ function App(){
  const go=()=>{if(selRef.current===10){setTimeout(go,1000);return}setOpt(x=>({...x,leaving:true}));setTimeout(()=>setOpt(null),580)};setTimeout(go,3200)}
  else setOpt(x=>({...x,text:d.text}))};addEventListener('speed',on);return ()=>removeEventListener('speed',on)},[])
  React.useEffect(()=>{const b=document.querySelector('.chat .scroll');if(b&&notes.length)b.scrollTo({top:b.scrollHeight,behavior:'smooth'})},[notes.length])
- const nodes=records.map(([name,model,state,line],i)=>({id:String(i),name,agent:model.startsWith('GPT')?'codex':model.startsWith('Gemini')?'gemini':'claude',state,line:i===1&&shown<9?'Reading exchange timestamps':line,model,start:epoch-89000+5000*i,end:state==='Done'||state==='Stopped'?epoch-4000:undefined,parent:i===0?null:i<=3?'0':String(1+Math.floor((i-4)/2)),steps:i===1?['Read the watchlist','Checked market hours','Loaded sample trades','Matched tickers','Sorted quotes','Compared timestamps','Started replay']:[]}))
+ const nodes=records.map(([name,model,state,line],i)=>({id:String(i),name,agent:model.startsWith('GPT')?'codex':model.startsWith('Gemini')?'gemini':'claude',state,line:i===1&&shown<9?'Reading exchange timestamps':line,model,start:epoch-89000+5000*i,end:state==='Done'||state==='Stopped'?epoch-4000:undefined,parent:i===0?null:i<=3||i>=BASE?'0':String(1+Math.floor((i-4)/2)),kept:i>=BASE,bg:i===BASE?2:1,steps:i===1?['Read the watchlist','Checked market hours','Loaded sample trades','Matched tickers','Sorted quotes','Compared timestamps','Started replay']:[]}))
  Object.assign(nodes[0],{session:gen[0]||0})
  nodes.forEach((n,i)=>{n.session=gen[i]||0;if(r[i]&&r[i]<5){n.line=['','Writing the handover','New session is reading it','Picking up where it stopped','Picking up where it stopped'][r[i]];n.state='Working';n.end=undefined}})
  nodes.forEach((n,i)=>{if(over[i])Object.assign(n,over[i])})
- const speed=nodes.pop()
- const live=nodes.slice(0,shown).filter(n=>!gone.includes(n.id))
+ const speed=nodes.splice(BASE-1,1)[0]
+ const live=nodes.filter((n,k)=>(k<shown||n.kept)&&!gone.includes(n.id))
  if(opt){Object.assign(speed,{parent:'0',state:opt.done?'Done':'Working',line:opt.text,start:opt.at,end:opt.done?opt.end:undefined,leaving:opt.leaving});live.push(speed);if(!opt.done)nodes[0].line='Making room on the computer'}
  const board={run:'preview',nodes:live,areas:areas.map((tasks,i)=>({id:String(i),name:records[i+1][0],manager:String(i+1),checks:tasks.map((text,j)=>{const id=''+i+j,d=info[id];return {id,text,when:'Today',filed:filed.includes(id),fresh:filed.indexOf(id)>1,at:100+filed.indexOf(id),filing:filing.includes(id),state:checked.includes(id)?'done':(i<2&&j===1?'doing':'open'),revision:0,detail:{agent:d[0],meta:d[1],what:d[2],done:d[3],now:id==='01'&&checked.includes(id)?'Done. 500 of 500, the newer price always stayed.':d[4]}}})}))}
+ records.slice(BASE).forEach((x,k)=>{const id=String(BASE+k);if(!gone.includes(id))board.areas.push({id:'k'+id,name:x[0],manager:id,checks:k===0&&x[0]==='Social'?[{id:'s0',text:'Answer replies on X',when:'Today',filed:false,fresh:false,at:0,filing:false,state:'doing',assignee:id,revision:0,detail:{agent:'Social',meta:'Social · always on',what:'Every reply to our account gets an answer the same day. Questions about the product go to you first.',done:'It never ends. Social keeps doing it until you remove Social.',now:'14 replies answered today, 2 waiting for you.'}}]:[]})})
  board.areas[0].checks.push(...older.map(([text,when],k)=>({id:'o'+k,text,when,at:9-k,filed:true,state:'done',revision:0,detail:{agent:'Data',meta:'Data · '+when,what:'Part of getting the pilot ready.',done:'It works on the pilot setup.',now:'Done.'}})))
  const finish=()=>{setEnding(true);autos.current.forEach(clearTimeout)
  const at=(ms,f)=>finishers.current.push(setTimeout(f,ms)),say=(i,v)=>setOver(x=>({...x,[i]:{...x[i],...v}})),end=(i,line)=>say(i,{state:'Done',line,end:Date.now()})
@@ -65,8 +69,14 @@ function App(){
  at(300,()=>{end(4,'500 of 500 held');tick('00','01')});at(1500,()=>tick('02'));at(2300,()=>leave(4,5));at(3300,()=>{end(1,'All prices checked');away('00','01','02')});at(4900,()=>leave(1))
  at(3800,()=>{end(7,'Both themes read well');tick('11')});at(5400,()=>leave(6,7));at(6500,()=>{end(2,'Ready on every screen');away('10','11')});at(8000,()=>leave(2))
  at(6900,()=>{say(3,{state:'Working',line:'You chose the pilot group'});tick('21');say(9,{state:'Working',line:'Sending to 12 people',start:Date.now(),end:undefined})});at(9200,()=>{end(9,'12 of 12 sent');tick('22')});at(10700,()=>leave(8,9));at(11800,()=>{end(3,'Everyone has the note');away('20','21','22')});at(13400,()=>leave(3))
- at(14100,()=>{say(0,{state:'Ready',line:'Everything is done'});note(x=>[...x,'Everything on the list is done, and all 12 people have the note. The teams are closed. What is next?'])})}
+ at(14100,()=>{say(0,{state:'Ready',line:'Everything is done'});note(x=>[...x,'Everything on the list is done, and all 12 people have the note. The teams are closed.'+(records.length>BASE?' The managers you keep on stay on.':'')+' What is next?'])})}
  const pick=i=>{set(i);show(false)}
+ const addManager=({name,job,model})=>{const i=records.length;records.push([name,model,'Working','Getting started','I am set up and I stay on until you remove me.'+(job?' I look after this: '+job:''),job||'Stay on and look after '+name+'.']);redraw(x=>x+1);note(x=>[...x,name+' is on the map. It stays on until you remove it or tell me to.']);pick(i)
+ if(job)setTimeout(()=>setOver(x=>({...x,[i]:{...x[i],line:job.length>44?job.slice(0,42).trimEnd()+'…':job}})),2600)}
+ const removeManager=n=>{const i=Number(n.id),name=records[i][0],k=n.bg||0;setOver(x=>({...x,[i]:{...x[i],closing:true,state:'Working',line:k?'Stopping '+k+' background task'+(k>1?'s':''):'Closing'}}))
+ setTimeout(()=>setOver(x=>({...x,[i]:{...x[i],state:'Done',line:k?'Background tasks stopped':'Closed',end:Date.now()}})),1900)
+ setTimeout(()=>setOver(x=>({...x,[i]:{...x[i],leaving:true}})),2900)
+ setTimeout(()=>{setGone(x=>[...x,String(i)]);if(selRef.current===i)pick(0);note(x=>[...x,name+' is removed.'+(k?' Its '+k+' background task'+(k>1?'s are':' is')+' stopped.':'')])},3480)}
  const agent=records[sel], phase=r[sel]||0
  function run(){const s=sel,set5=i=>reload(x=>({...x,[s]:i}));set5(1);setTimeout(()=>set5(2),1900);setTimeout(()=>{set5(3);setGen(x=>({...x,[s]:(x[s]||0)+1}));if(s===0)note(x=>[...x,0])},3900);setTimeout(()=>setLeft(x=>({...x,[s]:4})),4500);setTimeout(()=>set5(4),5400);setTimeout(()=>set5(0),8200)}
  const used=left[sel]??86
@@ -81,7 +91,7 @@ function App(){
  <div className="events">{[1,2,3].map((i)=><button key={i} onClick={()=>pick(i)}><Icon i={i}/>{records[i][0]}<span>{['','Quote accuracy','Watchlist layout','Pilot invitations'][i]}</span><ChevronRight/></button>)}</div>
  {say('What still needs me?',<><strong>Choose the invite list.</strong> Growth can prepare the pilot group or the full waitlist. I recommend the pilot group until the price checks pass.</>,'2:18 PM')}
  <Button className="question" variant="outline" size="sm" onClick={()=>pick(3)}><MessagesSquare/>Open Growth<ChevronRight/></Button>
- </>:<>{say(['','Check quote accuracy before the pilot.','Make sure the watchlist works on small screens.','Prepare the welcome note. Hold all invites.','Can late quotes replace newer prices?','Compare the timestamps with the exchange.','Check the watchlist at every width.','Check the labels in both themes.','Draft a short welcome note.','Wait until we agree on the list.','Free up the computer.'][sel],agent[4],'2:18 PM')}
+ </>:<>{say(['','Check quote accuracy before the pilot.','Make sure the watchlist works on small screens.','Prepare the welcome note. Hold all invites.','Can late quotes replace newer prices?','Compare the timestamps with the exchange.','Check the watchlist at every width.','Check the labels in both themes.','Draft a short welcome note.','Wait until we agree on the list.','Free up the computer.'][sel]??agent[5],agent[4],'2:18 PM')}
  <Button variant="outline" size="sm" onClick={()=>pick(sel<4||sel>9?0:Math.floor((sel-4)/2)+1)}><ArrowLeft/>{records[sel<4||sel>9?0:Math.floor((sel-4)/2)+1][0]}</Button></>}
  {sel===0&&notes.map((x,k)=>x===0?<div className="carry" key={'n'+k}><span>New session, same work</span></div>:<div key={'n'+k} className="pair note"><div className="author"><Icon i={0}/><strong>Director</strong><small>now</small></div><p>{x}</p></div>)}
  {sel>0&&gen[sel]?<div className="carry" key={'c'+gen[sel]}><span>New session, same work</span></div>:null}
@@ -90,6 +100,6 @@ function App(){
  <footer><div className="summary" aria-live="polite">{phase?<><CheckCheck/><span>{['','Writing the handover','New session is reading it','Switching over','Everything carried over'][phase]}</span></>:over[sel]?<span>{over[sel].line}</span>:<><Status i={sel}/><span>{agent[3]}</span></>}</div>
  <div className="composer"><textarea value={draft[sel]||''} onChange={e=>type({...draft,[sel]:e.target.value})} placeholder={'Message '+agent[0]} aria-label={'Message '+agent[0]} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();post()}}}/><div className="bottom"><Icon i={sel}/>{agent[1]}<span className="spacer"/><Count to={used}/><Button aria-label="Add preview message" variant="composer-primary" size="icon-round" disabled={!draft[sel]?.trim()} onClick={post}><ArrowUp/></Button></div></div>
  </footer></section>
- <aside><Team key={epoch} grow board={board} selected={String(sel)} select={n=>pick(Number(n.id))} tell={item=>{pick(0);type(x=>({...x,0:'About "'+item.text+'": '}));setTimeout(()=>{const b=document.querySelector('.composer textarea');b?.focus();b?.setSelectionRange(999,999)},60)}} controls={<><Button className="short" variant="ghost" size="sm" onClick={()=>show(false)}>Chat</Button><Button variant="link" size="sm" disabled={ending} onClick={finish}>Finish all</Button><Button variant="link" size="sm" onClick={()=>replay(Date.now())}>Replay</Button><Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={()=>{document.documentElement.classList.toggle('dark');change(!dark)}}>{dark?<Sun/>:<Moon/>}</Button></>}/></aside></main>
+ <aside><Team key={epoch} grow add={addManager} remove={removeManager} board={board} selected={String(sel)} select={n=>pick(Number(n.id))} tell={item=>{pick(0);type(x=>({...x,0:'About "'+item.text+'": '}));setTimeout(()=>{const b=document.querySelector('.composer textarea');b?.focus();b?.setSelectionRange(999,999)},60)}} controls={<><Button className="short" variant="ghost" size="sm" onClick={()=>show(false)}>Chat</Button><Button variant="link" size="sm" disabled={ending} onClick={finish}>Finish all</Button><Button variant="link" size="sm" onClick={()=>replay(Date.now())}>Replay</Button><Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={()=>{document.documentElement.classList.toggle('dark');change(!dark)}}>{dark?<Sun/>:<Moon/>}</Button></>}/></aside></main>
 }
 createRoot(document.getElementById('root')).render(<App/>)
