@@ -1,4 +1,4 @@
-import {AgentsSwitch} from '../../agent-map/switch'
+import { AgentsSwitch } from '../../agent-map/switch'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Ellipsis, X } from 'lucide-react'
 import {
@@ -146,7 +146,7 @@ export function TabGroupPaneActionsMenu({
 
   return (
     <>
-      {isFocused&&<AgentsSwitch/>}
+      {isFocused && <AgentsSwitch />}
       <Tooltip>
         <DropdownMenu modal={false} open={open} onOpenChange={handleOpenChange}>
           <TooltipTrigger asChild>

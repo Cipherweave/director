@@ -168,7 +168,7 @@ export function ResizeHandle({
   secondPaneMinWidth?: number
   /** Changes when the layout beside the seam changes, so tab rows are found again. */
   layoutKey?: unknown
-  onDoubleClick?:()=>void
+  onDoubleClick?: () => void
   onResizeStart: () => void
   onResizeEnd?: () => void
   onRatioChange: (ratio: number) => void
@@ -417,7 +417,8 @@ export function ResizeHandle({
       className={`tab-group-split-resize-handle ${
         isHorizontal ? 'is-vertical' : 'is-horizontal'
       }${gutter ? ' is-gutter panel-drag-handle' : ''}${dragging ? ' is-dragging' : ''}`}
-      role="separator" onDoubleClick={onDoubleClick}
+      role="separator"
+      onDoubleClick={onDoubleClick}
       tabIndex={0}
       // Side-by-side panes are split by a vertical line.
       aria-orientation={isHorizontal ? 'vertical' : 'horizontal'}

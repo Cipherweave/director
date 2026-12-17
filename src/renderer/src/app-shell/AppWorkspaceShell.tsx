@@ -1,5 +1,5 @@
-import {useSplit} from '../components/agent-map/splits'
-import {useAgentMap} from '../components/agent-map/switch'
+import { useSplit } from '../components/agent-map/splits'
+import { useAgentMap } from '../components/agent-map/switch'
 import { memo, Suspense, useCallback, useRef, useState } from 'react'
 import { lazyWithRetry as lazy } from '@/app-shell/startup/lazy-with-retry'
 import { useTranslate } from '@/i18n/use-translate'
@@ -31,7 +31,7 @@ import type { FloatingWorkspacePanelState } from '../components/floating-termina
 // Skips the shell render each workspace switch causes; its props only change on toggle.
 const MemoFloatingTerminalToggleButton = memo(FloatingTerminalToggleButton)
 
-const AgentMapPanel=lazy(()=>import('../components/agent-map/Panel'))
+const AgentMapPanel = lazy(() => import('../components/agent-map/Panel'))
 const Landing = lazy(() => import('../components/onboarding/landing/Landing'))
 const WorktreeCreationPanel = lazy(
   () => import('../components/worktree-creation/WorktreeCreationPanel')
@@ -157,8 +157,8 @@ export function AppWorkspaceShell(props: {
   )
 
   // Without a docked left rail or open sidebar, inset the card's left edge so its rounded corners stay framed.
-  const chat=useSplit('chat')
- const mapOpen=useAgentMap() && layout.terminalWorkbenchVisible
+  const chat = useSplit('chat')
+  const mapOpen = useAgentMap() && layout.terminalWorkbenchVisible
   const insetCardLeft =
     layout.appRailWidth === 0 &&
     !(layout.showSidebar && layout.sidebarOpen) &&
@@ -192,7 +192,8 @@ export function AppWorkspaceShell(props: {
           and sidebar look the same either way; the content column paints nothing of its own. */}
       <div
         className="app-shell-frame flex flex-row flex-1 min-h-0 overflow-hidden"
-        data-shell-card="" data-map-open={mapOpen?"":undefined}
+        data-shell-card=""
+        data-map-open={mapOpen ? '' : undefined}
         data-shell-card-no-status-bar={layout.statusBarShown === false ? '' : undefined}
         data-workspace-window={layout.workspaceWindowMode ? '' : undefined}
         data-bot-window={layout.botWindowMode ? '' : undefined}
@@ -249,7 +250,7 @@ export function AppWorkspaceShell(props: {
               {/* Why: overflow-clip (not hidden) so focus or scrollIntoView can't scroll the frame and expose a strip below the page. */}
               <div className="relative flex flex-1 min-w-0 min-h-0 overflow-clip">
                 {/* Match the open sidebar header’s alignment to prevent toggle jitter. */}
-                {!mapOpen&&showsFloatingRightSidebarToggle(layout) && (
+                {!mapOpen && showsFloatingRightSidebarToggle(layout) && (
                   <div
                     className="absolute top-0 z-10 flex h-(--app-header-height) items-center"
                     style={
@@ -265,7 +266,8 @@ export function AppWorkspaceShell(props: {
                 )}
                 <div
                   ref={pageColumnRef}
-                  data-app-page-column="" style={{flex:mapOpen?chat.ratio:undefined}}
+                  data-app-page-column=""
+                  style={{ flex: mapOpen ? chat.ratio : undefined }}
                   // Isolate non-workspace pages so sticky headers stay below the rail, sidebar handles, and floating panels.
                   className={
                     layout.terminalWorkbenchVisible
@@ -307,31 +309,37 @@ export function AppWorkspaceShell(props: {
                   </Suspense>
                   <SharedBotPendingPageHost />
                 </div>
-{mapOpen&&<Suspense fallback={null}><AgentMapPanel/></Suspense>}
+                {mapOpen && (
+                  <Suspense fallback={null}>
+                    <AgentMapPanel />
+                  </Suspense>
+                )}
               </div>
             </div>
           </div>
         </div>
         {/* Retain the shell for stable layout while heavy panels disconnect; tasks can unmount it. */}
         {shouldMountRightSidebar ? (
-          <div style={{display:mapOpen?"none":"contents"}}><RightSidebarLazyHost layout={layout}>
-            <RecoverableRenderErrorBoundary
-              boundaryId="right-sidebar"
-              surface="right-sidebar"
-              resetKey={
-                layout.rightSidebarTab === 'explorer'
-                  ? `${layout.rightSidebarTab}:${layout.rightSidebarExplorerView}`
-                  : layout.rightSidebarTab
-              }
-              title={t('auto.App.ed6b168d00', 'The right sidebar hit an error.')}
-              description={t(
-                'auto.App.8d1e160ed1',
-                'Retry the sidebar or switch tabs to reload this surface.'
-              )}
-            >
-              <RightSidebar />
-            </RecoverableRenderErrorBoundary>
-          </RightSidebarLazyHost></div>
+          <div style={{ display: mapOpen ? 'none' : 'contents' }}>
+            <RightSidebarLazyHost layout={layout}>
+              <RecoverableRenderErrorBoundary
+                boundaryId="right-sidebar"
+                surface="right-sidebar"
+                resetKey={
+                  layout.rightSidebarTab === 'explorer'
+                    ? `${layout.rightSidebarTab}:${layout.rightSidebarExplorerView}`
+                    : layout.rightSidebarTab
+                }
+                title={t('auto.App.ed6b168d00', 'The right sidebar hit an error.')}
+                description={t(
+                  'auto.App.8d1e160ed1',
+                  'Retry the sidebar or switch tabs to reload this surface.'
+                )}
+              >
+                <RightSidebar />
+              </RecoverableRenderErrorBoundary>
+            </RightSidebarLazyHost>
+          </div>
         ) : null}
         {/* Why: outside the content column so the parked launcher stays above the right sidebar too; hide while Settings is shown (unless open) so it never covers Settings switches. */}
         {floatingWorkspace.showToggleButton &&

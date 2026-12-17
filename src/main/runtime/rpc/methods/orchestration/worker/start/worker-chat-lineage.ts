@@ -34,8 +34,15 @@ export function startsInChatLineage(
   if (earlier.some((id) => db.getDispatchContextById(id)?.chat_lineage === 1)) {
     return true
   }
-  const creator=resolveDispatchCreator(runtime,params.from,caller)
-  return (creator.kind !== 'system' && !!creator.orcaSessionId && Boolean(db.db.prepare('SELECT 1 FROM agent_boards WHERE session=?').get(creator.orcaSessionId))) || db.creatorStartsChatWorkers(creator)
+  const creator = resolveDispatchCreator(runtime, params.from, caller)
+  return (
+    (creator.kind !== 'system' &&
+      !!creator.orcaSessionId &&
+      Boolean(
+        db.db.prepare('SELECT 1 FROM agent_boards WHERE session=?').get(creator.orcaSessionId)
+      )) ||
+    db.creatorStartsChatWorkers(creator)
+  )
 }
 
 /** The start's mode: the host's settings, unless the caller's lineage starts its workers as chats. */

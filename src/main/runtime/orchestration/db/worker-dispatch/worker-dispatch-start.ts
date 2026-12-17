@@ -14,7 +14,7 @@ import {
 import { getProvenRemoteDispatchCreator } from '../remote-owned/remote-placement-hold'
 import { transitionLifecycleWithDb } from '../lifecycle-transition'
 import { taskNotFoundError } from '../../coordinator/dispatch/task-dispatch-refusal'
-import { claimTaskForStart } from '../tasks/task-start-claim'
+import { claimTaskForStart, reopenSettledAdoptedTask } from '../tasks/task-start-claim'
 import {
   assertWorkerFollowUpUnclaimed,
   takeFollowUpMail
@@ -202,7 +202,10 @@ export function createStartingWorkerDispatch(
       taskId: task.id,
       contractVersion: CURRENT_CONTRACT_VERSION,
       launchTokenHash: params.launchTokenHash ?? null,
-      depth: this.resolveChildDispatchDepth(params.creator, mapped ? Math.min(2,params.maxDepth) : params.maxDepth),
+      depth: this.resolveChildDispatchDepth(
+        params.creator,
+        mapped ? Math.min(2, params.maxDepth) : params.maxDepth
+      ),
       retryOfDispatchId: params.retryOf ?? null,
       priorFailures,
       creatorDispatchId,
@@ -214,10 +217,21 @@ export function createStartingWorkerDispatch(
         earlierDispatches.find((row) => row.for_message_id)?.for_message_id ??
         null,
       chatLineage:
-        mapped || params.chatLineage === true || earlierDispatches.some((row) => row.chat_lineage === 1),
+        mapped ||
+        params.chatLineage === true ||
+        earlierDispatches.some((row) => row.chat_lineage === 1),
       ...creator
     })
-    if(mapped) bindRole(this,task.run_id,id,task.id,creatorDispatchId,params.retryOf ?? params.followUpOf)
+    if (mapped) {
+      bindRole(
+        this,
+        task.run_id,
+        id,
+        task.id,
+        creatorDispatchId,
+        params.retryOf ?? params.followUpOf
+      )
+    }
     if (params.takesMailOf) {
       takeFollowUpMail(this, params.takesMailOf, id)
     }
@@ -290,31 +304,4 @@ export function attachWorkerDispatchStart(ctor: { prototype: object }): void {
   Object.assign(ctor.prototype, {
     createStartingWorkerDispatch
   })
-}
-
-/** A Task its paired coordinator reopened gets a new attempt here once its latest attempt settled. */
-function reopenSettledAdoptedTask(
-  db: OrchestrationDb,
-  task: TaskRow,
-  runId: string | undefined
-): void {
-  if (task.run_id !== runId) {
-    throw taskNotFoundError(`Task ${task.id} was not found in Run ${runId ?? ''}.`, {
-      taskId: task.id
-    })
-  }
-  const latest = db.getDispatchContext(task.id)
-  const worker = latest ? db.getWorkerDispatch(latest.id) : undefined
-  const settled = worker
-    ? ['succeeded', 'failed', 'stopped', 'abandoned'].includes(worker.state)
-    : !latest || ['completed', 'failed', 'circuit_broken'].includes(latest.status)
-  // A pending Task still waits on its dependencies; the ordinary promotion readies it.
-  if (settled && task.status !== 'ready' && task.status !== 'pending') {
-    transitionLifecycleWithDb(db.db, {
-      entity: 'task',
-      id: task.id,
-      from: task.status,
-      to: 'ready'
-    })
-  }
 }

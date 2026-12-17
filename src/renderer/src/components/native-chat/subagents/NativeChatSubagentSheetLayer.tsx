@@ -50,7 +50,8 @@ export function NativeChatSubagentSheetPromptSlot({
   children: React.ReactNode
 }): React.ReactNode {
   const host = useContext(NativeChatSubagentSheetHost)
-  const openId = useNativeChatOpenSubagent(host?.paneKey ?? '')?.agentId
+  const active = useNativeChatOpenSubagent(host?.paneKey ?? '')
+  const openId = active?.viewOnly ? undefined : active?.agentId
   const slot = host?.promptSlot ?? null
   const paneKey = host?.paneKey
   const inSheet = slot !== null && agentId !== undefined && agentId === openId
