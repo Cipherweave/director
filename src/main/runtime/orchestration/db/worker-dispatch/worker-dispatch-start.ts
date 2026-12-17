@@ -1,3 +1,4 @@
+import { mappedRun, bindRole } from '../../agent-map/store'
 import type { DispatchContextRow, TaskRow, WorkerDispatchRow } from '../orchestration-records'
 import { OrchestrationError } from '../../orchestration-error'
 import { ensureMutationReceiptCapacity } from '../mutation-receipts/mutation-receipt-capacity'
@@ -194,13 +195,14 @@ export function createStartingWorkerDispatch(
       ...earlierDispatches.filter((row) => row.run_id === task.run_id),
       retryRemoteEarlier
     ])
+    const mapped = mappedRun(this, task.run_id)
     insertStartingDispatchContextRow(this.db, {
       id,
       runId: task.run_id,
       taskId: task.id,
       contractVersion: CURRENT_CONTRACT_VERSION,
       launchTokenHash: params.launchTokenHash ?? null,
-      depth: this.resolveChildDispatchDepth(params.creator, params.maxDepth),
+      depth: this.resolveChildDispatchDepth(params.creator, mapped ? Math.min(2,params.maxDepth) : params.maxDepth),
       retryOfDispatchId: params.retryOf ?? null,
       priorFailures,
       creatorDispatchId,
@@ -212,9 +214,10 @@ export function createStartingWorkerDispatch(
         earlierDispatches.find((row) => row.for_message_id)?.for_message_id ??
         null,
       chatLineage:
-        params.chatLineage === true || earlierDispatches.some((row) => row.chat_lineage === 1),
+        mapped || params.chatLineage === true || earlierDispatches.some((row) => row.chat_lineage === 1),
       ...creator
     })
+    if(mapped) bindRole(this,task.run_id,id,task.id,creatorDispatchId,params.retryOf ?? params.followUpOf)
     if (params.takesMailOf) {
       takeFollowUpMail(this, params.takesMailOf, id)
     }

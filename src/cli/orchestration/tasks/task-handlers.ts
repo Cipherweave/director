@@ -1,3 +1,4 @@
+import {ChecklistParams} from '../../../shared/agent-map/params'
 import type { CommandHandler } from '../../dispatch/dispatch'
 import { printResult } from '../../output/command-result-output'
 import { printOrchestrationResult } from '../agent-view'
@@ -43,6 +44,16 @@ function isTaskStatusValue(value: string): value is (typeof TASK_STATUS_VALUES)[
 }
 
 export const ORCHESTRATION_TASK_HANDLERS: Record<string, CommandHandler> = {
+  'orchestration checklist':async({flags,client,cwd,json})=>{
+ const str=(key:string)=>getRequiredStringFlag(flags,key)
+ const add=flags.has('add')||flags.has('area')||flags.has('assign')
+ const edit=flags.has('id')||flags.has('set')||flags.has('revision')
+ if(add&&edit)throw new RuntimeClientError('invalid_argument','Choose add or update.')
+ const change=add?{action:'add',area:str('area'),text:str('add'),assign:getPresentNonBlankStringFlag(flags,'assign')}:edit?{action:'set',id:str('id'),state:str('set'),revision:Number(str('revision'))}:{action:'list'}
+ const params=ChecklistParams.parse({run:getPresentNonBlankStringFlag(flags,'run'),callerTerminalHandle:await resolveCoordinatorTerminalHandle(flags,cwd,client),change})
+ const result=await callOrchestrationMutation<unknown>(client,flags,'orchestration.checklist',params)
+ printResult(result,json,r=>escapeTerminalControlCharacters(JSON.stringify(r,null,2)))
+ },
   'orchestration task-create': async ({ flags, client, cwd, json }) => {
     // Validate flags before the caller lookup so a bad flag fails without any RPC.
     const params = {

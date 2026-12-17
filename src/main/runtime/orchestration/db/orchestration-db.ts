@@ -1,3 +1,4 @@
+import { mapSchema } from '../agent-map/store'
 import { CrewChanges } from '../crew/crew-changes'
 import Database from '../../../sqlite/sync-database'
 import { isSqliteCorruption } from '../../../sqlite/sqlite-read-failure'
@@ -137,6 +138,7 @@ class OrchestrationDbCore {
     // Read before migrate, which drops the capture triggers it may need to rebuild around.
     const removedWorkCaptureWasIntact = isRemovedWorkCaptureIntact(this.db)
     migrate.call(this as unknown as OrchestrationDb)
+    this.db.exec(mapSchema)
     migratePairedServerAccessFromAllowances(this.db)
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: attached schema methods are installed before any DB instance is constructed.
     installWorkerDockSchema.call(this as unknown as OrchestrationDb)

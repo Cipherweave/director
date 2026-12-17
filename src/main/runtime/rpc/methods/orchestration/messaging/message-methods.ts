@@ -1,3 +1,4 @@
+import { AGENT_MAP_METHODS } from '../agent-map/methods'
 import { ORCHESTRATION_REPLY_METHOD } from './reply-method'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { inspectedRunAccess, taskCreateAccess, taskUpdateAccess } from '../access/run-access-rules'
@@ -15,6 +16,7 @@ import {
 import { TaskUpdateParams } from './task-update-params'
 
 export const ORCHESTRATION_MESSAGE_METHODS = [
+  ...AGENT_MAP_METHODS,
   ORCHESTRATION_REPLY_METHOD,
   defineOrchestrationMethod({
     name: 'orchestration.inbox',

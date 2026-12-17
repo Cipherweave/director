@@ -12,6 +12,12 @@ const REPLY_FLAGS = ['id', 'body', 'body-file', 'run', 'from', 'on', 'retry-requ
 
 export const ORCHESTRATION_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['orchestration','checklist'],
+    summary:'List, add or update checks in the current agent map',
+    usage:'orca orchestration checklist [--area <name> --add <text> [--assign <dispatch_id>] | --id <check_id> --set <open|doing|done> --revision <number>] [--run <run_id>] [--json]',
+    allowedFlags:[...GLOBAL_FLAGS,'area','add','assign','id','set','revision','run','retry-request']
+  },
+  {
     path: ['orchestration', 'run-create'],
     summary: 'Create and bind a lightweight orchestration Run',
     usage:

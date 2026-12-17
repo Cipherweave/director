@@ -1,3 +1,4 @@
+import {useAgentMap} from '../agent-map/switch'
 import type { TabGroupLayoutNode } from '../../../../shared/workspace-layout/tab-groups/tab-types'
 import TabGroupPanel from './TabGroupPanel'
 import {
@@ -16,6 +17,9 @@ import { appStoreActions } from '@/store/actions'
 // A tab floor, both scroll buttons, + and pane actions.
 const STRIP_FLOOR_WIDTH = 160
 
+function contains(node:TabGroupLayoutNode,id:string):boolean{
+ return node.type==='leaf'?node.groupId===id:contains(node.first,id)||contains(node.second,id)
+}
 function SplitNode({
   node,
   nodePath,
@@ -43,7 +47,8 @@ function SplitNode({
   isTabDragActive: boolean
   hoveredTabInsertion: HoveredTabInsertion | null
 }): React.JSX.Element {
-  const recordFeatureInteraction = appStoreActions.recordFeatureInteraction
+  const single=useAgentMap() && isWorktreeActive && focusedGroupId
+ const recordFeatureInteraction = appStoreActions.recordFeatureInteraction
 
   if (node.type === 'leaf') {
     const edges = edgesByGroupId.get(node.groupId) ?? ALL_OUTER_EDGES
@@ -54,7 +59,7 @@ function SplitNode({
       <TabGroupPanel
         groupId={node.groupId}
         worktreeId={worktreeId}
-        isVisible={isWorktreeActive}
+        isVisible={isWorktreeActive&&(!single||single===node.groupId)}
         // Retain hidden PTYs/layouts, but grant global terminal shortcuts only to the visible focused group.
         isFocused={isWorktreeActive && node.groupId === focusedGroupId}
         hasSplitGroups={hasSplitGroups}
@@ -86,7 +91,7 @@ function SplitNode({
       className="flex flex-1 min-w-0 min-h-0 overflow-hidden"
       style={{ flexDirection: isHorizontal ? 'row' : 'column' }}
     >
-      <div className="flex min-w-0 min-h-0 overflow-hidden" style={{ flex: `${ratio} 1 0%` }}>
+      <div className="flex min-w-0 min-h-0 overflow-hidden" style={{display:single&&!contains(node.first,single)?"none":undefined,flex: single?1:`${ratio} 1 0%` }}>
         <SplitNode
           node={node.first}
           nodePath={nodePath.length > 0 ? `${nodePath}.first` : 'first'}
@@ -102,7 +107,7 @@ function SplitNode({
           hoveredTabInsertion={hoveredTabInsertion}
         />
       </div>
-      <ResizeHandle
+      {!single&&<ResizeHandle
         direction={node.direction}
         ratio={ratio}
         // Groups resize from a 1px seam whose grab area reaches past the line.
@@ -115,11 +120,11 @@ function SplitNode({
         onRatioChange={(nextRatio) =>
           setGroupRatioThroughLayoutOwner(worktreeId, nodePath, nextRatio)
         }
-      />
+      />}
       <div
         className="flex min-w-0 min-h-0 overflow-hidden"
         style={{
-          flex: `${1 - ratio} 1 0%`,
+          display:single&&!contains(node.second,single)?"none":undefined,flex:single?1: `${1 - ratio} 1 0%`,
           minWidth:
             secondPaneMinWidth === undefined
               ? undefined

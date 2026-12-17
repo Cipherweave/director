@@ -92,14 +92,16 @@ export function NativeChatSubagentTranscripts({
     props.session.sessionId ?? null
   )
   const host = useContext(NativeChatSubagentSheetHost)
-  const stop = host?.stop
+  const active=useNativeChatOpenSubagent(paneKey)
+ const viewOnly=active?.viewOnly
+ const stop = viewOnly?undefined:host?.stop
   // A terminal chat's waiting prompt is always its main agent's.
-  const waiting =
+  const waiting = viewOnly?undefined:
     host?.waiting !== undefined ? host.waiting : props.awaitingInput ? null : undefined
-  const openId = useNativeChatOpenSubagent(paneKey)?.agentId ?? null
+  const openId = active?.agentId ?? null
   const open = useCallback(
-    (agentId: string | null) => openNativeChatSubagent(paneKey, agentId),
-    [paneKey]
+    (agentId: string | null) => openNativeChatSubagent(paneKey, agentId,viewOnly),
+    [paneKey,viewOnly]
   )
   const main = useMemo<NativeChatSubagentView>(() => ({ agentId: null, open }), [open])
   const titleId = useId()
@@ -207,6 +209,7 @@ export function NativeChatSubagentTranscripts({
             <NativeChatInSubagentSheet value>
               {/* The conversation's waiting mail draws in the conversation, not in a subagent's rows. */}
               <NativeChatWaitingAgentMailRowsContext value={null}>
+                {viewOnly&&<span className="px-3 text-xs text-muted-foreground">View only</span>}
                 <NativeChatMessageList
                   key={openId}
                   session={props.session}
