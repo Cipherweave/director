@@ -14,6 +14,7 @@ type LaunchChoice = {
 }
 
 export type WorkerStartAgentReceipt = WorkerStartReceipt & {
+  resources?: string
   runId?: string
   readyBy?: string
   blockedReason?: string
@@ -54,6 +55,7 @@ export function isLiveWorkerStart(value: WorkerStartAgentReceipt): boolean {
 }
 
 type WorkerStartFields = {
+  resources?: string
   dispatchId: string
   taskId: string
   runId?: string
@@ -88,6 +90,7 @@ export const WORKER_START_VIEW: OrchestrationAgentView<WorkerStartAgentReceipt, 
       const residual = (value.residualResources ?? []).map(describeEffect)
       const unobserved = isUnobservedTurnStart(value)
       return {
+        resources: value.resources,
         dispatchId: value.dispatchId,
         taskId: value.taskId,
         runId: value.runId ?? value.run?.id,

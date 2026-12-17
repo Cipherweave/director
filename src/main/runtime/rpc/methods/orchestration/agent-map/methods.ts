@@ -1,3 +1,4 @@
+import { resources } from '../../../../../memory/map-resources'
 import { z } from 'zod'
 import {
   ChecklistParams,
@@ -202,6 +203,14 @@ export async function readBoard(ctx: RpcContext, run: string): Promise<AgentBoar
   return { nodes, run, areas: areas(db, run) }
 }
 export const AGENT_MAP_METHODS = [
+  defineOrchestrationMethod({
+    name: 'orchestration.resources',
+    permission: 'workspace',
+    share: 'not-shared',
+    params: z.strictObject({}),
+    access: { kind: 'reads', targets: {} },
+    handler: (_, ctx) => resources(ctx.runtime)
+  }),
   defineOrchestrationMethod({
     name: 'orchestration.agentMap',
     permission: 'workspace',

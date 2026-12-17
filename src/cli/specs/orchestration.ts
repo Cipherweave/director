@@ -12,6 +12,12 @@ const REPLY_FLAGS = ['id', 'body', 'body-file', 'run', 'from', 'on', 'retry-requ
 
 export const ORCHESTRATION_COMMAND_SPECS: CommandSpec[] = [
   {
+    path: ['orchestration', 'resources'],
+    summary: 'Show computer usage, agent capacity and remaining limits',
+    usage: 'orca orchestration resources [--json]',
+    allowedFlags: [...GLOBAL_FLAGS]
+  },
+  {
     path: ['orchestration', 'checklist'],
     summary: 'List, add or update checks in the current agent map',
     usage:

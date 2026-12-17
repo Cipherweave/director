@@ -44,6 +44,10 @@ function isTaskStatusValue(value: string): value is (typeof TASK_STATUS_VALUES)[
 }
 
 export const ORCHESTRATION_TASK_HANDLERS: Record<string, CommandHandler> = {
+  'orchestration resources': async ({ client, json }) => {
+    const response = await client.call<{ summary: string }>('orchestration.resources', {})
+    printResult(response, json, (r) => r.summary)
+  },
   'orchestration checklist': async ({ flags, client, cwd, json }) => {
     const str = (key: string) => getRequiredStringFlag(flags, key)
     const add =

@@ -151,6 +151,9 @@ async function setupAutoUpdaterWithAppProxy(
   nativeSettings: NativeSettingsProjection,
   options?: UpdaterSetupHooks
 ): Promise<void> {
+  if (process.env.ORCA_MAP_ROOT) {
+    return
+  }
   const [
     updaterService,
     { applyProxyToElectronUpdaterSession },

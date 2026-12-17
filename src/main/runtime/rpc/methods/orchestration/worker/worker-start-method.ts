@@ -1,3 +1,5 @@
+import { isPersonRpcCaller } from '../../../callers/rpc-caller-identity'
+import { workerCapacity, withCapacity } from './start/worker-capacity'
 import { stopHelperAfterStart } from './worker-stop'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { z } from 'zod'
@@ -57,7 +59,11 @@ export const ORCHESTRATION_WORKER_START_METHODS = [
     requires: ['accounts'],
     ...notShared('workspace'),
     params: WorkerStartParams,
-    handler: async (params, ctx) => startWorker(params, ctx)
+    handler: async (params, ctx) =>
+      startWorker(
+        params.force && !isPersonRpcCaller(ctx) ? { ...params, force: false } : params,
+        ctx
+      )
   })
 ]
 
@@ -99,6 +105,7 @@ export async function startWorker(
     followUp?.of
   )
   const { mode, chatLineage } = decideStartMode(runtime, db, params, orchestrationCaller, followUp)
+  const capacity = await workerCapacity(runtime, params.force === true && !orchestrationCaller)
   if (params.on) {
     // Remote workers are terminal-only; carry the mode receipt to explain structured-preference fallback.
     const receipt = await startFederatedWorker({
@@ -113,7 +120,7 @@ export async function startWorker(
       callerScope: ctx.callerScope
     })
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
-    const placed = receipt && typeof receipt === 'object' ? { ...receipt, mode } : receipt
+    const placed = withCapacity(receipt, capacity, undefined, mode)
     return withLink(withRun(withKeepOpenDefault(runtime, params.worktree, placed)))
   }
   const receipt = await startLocalWorker({
@@ -141,9 +148,7 @@ export async function startWorker(
   void noteTerminalFallbackOnItem(runtime, note, receipt).catch(warnItemNote)
   const next = withKeepOpenDefault(runtime, params.worktree, withWorkerStartNext(receipt))
   const started = withTerminalUsage(runtime, withLink(withRun(next)))
-  return checked && started && typeof started === 'object'
-    ? { ...started, linkedItem: checked.linkedItem }
-    : started
+  return withCapacity(started, capacity, checked?.linkedItem)
 }
 
 /** What every start checks and binds before it is placed, here or on a paired server. */

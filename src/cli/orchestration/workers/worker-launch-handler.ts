@@ -63,7 +63,14 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
     const parent = getPresentStringFlag(flags, 'parent')
     const item = getOptionalStringFlag(flags, 'item')
     const forQuestion = getOptionalStringFlag(flags, 'for')
+    if (flags.has('force') && !process.stdin.isTTY) {
+      throw new RuntimeClientError(
+        'invalid_argument',
+        'Only a person in an interactive terminal can override capacity.'
+      )
+    }
     const params = {
+      ...(flags.has('force') ? { force: true } : {}),
       task,
       ...(spec ? { spec } : {}),
       ...(taskTitle ? { taskTitle } : {}),
@@ -131,7 +138,7 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
     if (flags.has('full')) {
       printResult(renderedResult, json, (value) =>
         withReceiptNext(
-          `${formatWorkerStart(value)}${value.keptOpen ? '\nKept open after it finishes' : ''}`,
+          `${value.resources ? `${value.resources}\n` : ''}${formatWorkerStart(value)}${value.keptOpen ? '\nKept open after it finishes' : ''}`,
           value
         )
       )

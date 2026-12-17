@@ -94,7 +94,7 @@ export function installWindowTitleStatusSync(runtime: OrcaRuntimeService): { dis
       }
       preventHtmlTitleOverwrite(entry.window)
       try {
-        entry.window.setTitle(title)
+        entry.window.setTitle(process.env.ORCA_MAP_ROOT ? `Orca Agent Map · ${title}` : title)
       } catch {
         // Ignore disposed windows during shutdown.
       }

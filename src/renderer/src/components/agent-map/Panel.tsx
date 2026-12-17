@@ -1,3 +1,4 @@
+import { Computer } from './Computer'
 import { useSplit } from './splits'
 import { useEffect, useState, useRef, lazy, Suspense } from 'react'
 import { Plus, X } from 'lucide-react'
@@ -144,13 +145,16 @@ function Board({ pin, close, leave }: { pin: Pin; close: React.ReactNode; leave:
         </div>
       )}
       {board ? (
-        <Team
-          board={board}
-          selected={selected || board.nodes[0].id}
-          select={pick}
-          paused={offline}
-          controls={controls}
-        />
+        <>
+          <Team
+            board={board}
+            selected={selected || board.nodes[0].id}
+            select={pick}
+            paused={offline}
+            controls={controls}
+          />
+          <Computer pin={pin} selected={selected} board={board} offline={offline} />
+        </>
       ) : (
         <div className="flex items-center justify-end">
           {!offline && 'Loading…'}
@@ -202,6 +206,9 @@ export default function Panel() {
               <div className="m-auto flex flex-col items-center gap-3 text-sm">
                 <p>Start a run to see your team and checklist.</p>
                 <Button onClick={() => setForm(true)}>Start a Director</Button>
+                <Button variant="ghost" onClick={() => setForm(true)}>
+                  Optimize
+                </Button>
               </div>
             ) : workspace ? (
               <Suspense fallback={null}>

@@ -39,7 +39,16 @@ export default function Director({
     }
   }
   const [goal, setGoal] = useState('')
-  const [choice, choose] = useState<{ agent: TuiAgent; draft?: AgentPickerDraft }>()
+  const [settings, expand] = useState(false)
+  const [choice, choose] = useState<{ agent: TuiAgent; draft?: AgentPickerDraft } | undefined>(
+    () => {
+      try {
+        return JSON.parse(localStorage.getItem('agentMap.choice') ?? 'null') ?? undefined
+      } catch {
+        return undefined
+      }
+    }
+  )
   const detection = useAgentDetectionTargetForWorktree(workspace)
   const model = useNewTabAgentMenuRows(workspace, true, detection)
   return (
@@ -48,12 +57,43 @@ export default function Director({
       onSubmit={(e) => {
         e.preventDefault()
         if (choice && goal.trim() && valid && !busy) {
+          localStorage.setItem(
+            'agentMap.choice',
+            JSON.stringify({
+              agent: choice.agent,
+              draft: choice.draft && {
+                agent: choice.agent,
+                surface: choice.draft.surface,
+                choices: { model: choice.draft.choices.model }
+              }
+            })
+          )
           start(choice.agent, choice.draft?.choices.model ?? undefined, goal.trim(), roles)
         }
       }}
     >
-      <strong>Start a Director</strong>
-      <span>Model</span>
+      <div className="flex items-center justify-between">
+        <strong>Start a Director</strong>
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          aria-expanded={settings}
+          onClick={() => expand(!settings)}
+        >
+          Roles
+        </Button>
+      </div>
+      <Textarea
+        className="min-h-36 resize-y"
+        aria-label="Goal"
+        placeholder="What should we work on?"
+        disabled={busy}
+        value={goal}
+        onChange={(e) => setGoal(e.target.value)}
+        maxLength={8000}
+        required
+      />
       <AgentLaunchPicker
         model={model}
         worktreeId={workspace}
@@ -63,46 +103,37 @@ export default function Director({
         disabled={busy}
         onPick={(agent, draft) => choose({ agent, draft })}
       />
-      <label>
-        Goal
-        <Textarea
-          className="mt-1"
-          disabled={busy}
-          value={goal}
-          onChange={(e) => setGoal(e.target.value)}
-          maxLength={8000}
-          required
-        />
-      </label>
-      <details>
-        <summary className="cursor-pointer">Role settings</summary>
-        <p className="mt-2 text-xs text-muted-foreground">
-          Saved for new runs. Clear a field to add no instructions. Workers receive just their task.
-        </p>
-        {(['director', 'manager'] as const).map((role) => (
-          <label key={role} className="mt-3 block">
-            {role === 'director' ? 'Director' : 'Manager'}
-            <Textarea
-              className="mt-1 min-h-28"
-              disabled={busy}
-              value={roles[role]}
-              onChange={(e) => edit(role, e.target.value)}
-              aria-invalid={!roleFits(roles[role])}
-            />
-          </label>
-        ))}
-        <Button
-          type="button"
-          variant="ghost"
-          disabled={busy}
-          onClick={() => {
-            edit('director', defaultRoles.director)
-            edit('manager', defaultRoles.manager)
-          }}
-        >
-          Restore defaults
-        </Button>
-      </details>
+      {settings && (
+        <div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            Saved for new runs. Clear a field to add no instructions. Workers receive just their
+            task.
+          </p>
+          {(['director', 'manager'] as const).map((role) => (
+            <label key={role} className="mt-3 block">
+              {role === 'director' ? 'Director' : 'Manager'}
+              <Textarea
+                className="mt-1 min-h-28"
+                disabled={busy}
+                value={roles[role]}
+                onChange={(e) => edit(role, e.target.value)}
+                aria-invalid={!roleFits(roles[role])}
+              />
+            </label>
+          ))}
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={() => {
+              edit('director', defaultRoles.director)
+              edit('manager', defaultRoles.manager)
+            }}
+          >
+            Restore defaults
+          </Button>
+        </div>
+      )}
       {!valid && <p role="alert">Use up to 120 words and 4,000 characters per role.</p>}
       <Button disabled={busy || !choice || !goal.trim() || !valid} type="submit">
         {busy ? 'Starting…' : 'Start'}

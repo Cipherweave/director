@@ -286,6 +286,21 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
     this.readingsStore?.stop()
   }
 
+  mapUsage() {
+    return {
+      ...this.state,
+      antigravity: this.publishedAntigravity(),
+      inactiveClaudeAccounts: this.buildInactiveArray(
+        this.inactiveClaudeCache,
+        this.inactiveClaudeFetching
+      ),
+      inactiveCodexAccounts: this.buildInactiveArray(
+        this.inactiveCodexCache,
+        this.inactiveCodexFetching
+      ),
+      antigravityAccounts: this.antigravityAccounts
+    }
+  }
   async getState(): Promise<RateLimitState> {
     return (await this.getStateForAccountStream()).rateLimits
   }
@@ -297,8 +312,7 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
     return {
       usageRevision: this.usagePublication.revision,
       rateLimits: {
-        ...this.state,
-        antigravity: this.publishedAntigravity(),
+        ...this.mapUsage(),
         ...persisted,
         opencodeGoApiKeyConfigured: this.openCodeGoApiKeyConfigured,
         grokAuthConfigured: this.grokAuthConfigured,
@@ -307,15 +321,6 @@ export class RateLimitService extends RateLimitServiceTargetUsageRead {
         claudeTarget: this.claudeFetchTarget,
         codexTarget: this.codexFetchTarget,
         antigravityTarget: this.antigravityFetchTarget,
-        inactiveClaudeAccounts: this.buildInactiveArray(
-          this.inactiveClaudeCache,
-          this.inactiveClaudeFetching
-        ),
-        inactiveCodexAccounts: this.buildInactiveArray(
-          this.inactiveCodexCache,
-          this.inactiveCodexFetching
-        ),
-        antigravityAccounts: this.antigravityAccounts,
         inactiveAntigravityReads: this.publishedInactiveAntigravityReads()
       }
     }

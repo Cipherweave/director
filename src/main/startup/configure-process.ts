@@ -198,6 +198,11 @@ export function patchPackagedProcessPath(): void {
 }
 
 export function configureDevUserDataPath(isDev: boolean): void {
+  if (process.env.ORCA_MAP_ROOT) {
+    app.setName('Orca Agent Map')
+    app.setPath('userData', join(process.env.ORCA_MAP_ROOT, 'profile'))
+    return
+  }
   const e2eConfig = getMainE2EConfig()
   if (e2eConfig.userDataDir) {
     // Isolate each E2E launch from persisted profiles while leaving the real packaged profile untouched.
@@ -252,6 +257,9 @@ export function configureOrcaUserDataPathEnv(): void {
 }
 
 export function shouldInstallManagedHooks(isDev: boolean): boolean {
+  if (process.env.ORCA_MAP_ROOT) {
+    return false
+  }
   void isDev
   // Codex hooks now target Orca-owned homes; retain installation until every agent has its own seam.
   return true

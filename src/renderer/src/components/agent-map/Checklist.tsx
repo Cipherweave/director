@@ -8,12 +8,15 @@ import { structuredAgentSessionDraftScopeKey } from '../native-chat/drafts/nativ
 import type { AgentBoard, AgentNode, MapCheck } from '../../../../shared/agent-map/types'
 import { Building, Clipped, Fold, Work } from './Rows'
 
-type Entry = { item: MapCheck; owner: AgentNode }
+type Entry = { area: { name: string }; item: MapCheck; owner: AgentNode }
 type PickNode = (node: AgentNode) => void
 function date(value?: number) {
   return value ? new Date(value).toLocaleString() : undefined
 }
 function day(time: number) {
+  if (!time) {
+    return ''
+  }
   const now = new Date()
   const then = new Date(time)
   if (now.toDateString() === then.toDateString()) {
@@ -24,6 +27,7 @@ function day(time: number) {
     : then.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })
 }
 function Task({
+  area,
   item,
   owner,
   root,
@@ -45,15 +49,14 @@ function Task({
   const [point, anchor] = useState<DOMRect>()
   const done = item.state === 'done'
   const details = [
-    ['What and why', item.why],
     ['Done when', item.doneWhen],
-    ['Where it stands', item.progress ?? (done ? 'Done' : working ? 'In progress' : 'Open')],
-    ['Files and links', item.files],
-    ['Owner', owner.name],
-    ['Added', date(item.created)],
-    ['Updated', date(item.updated)],
-    ['Completed', date(item.completed)],
-    ['Proof', item.proof]
+    [
+      'Where it stands',
+      [item.progress ?? (done ? 'Done' : working ? 'In progress' : 'Open'), item.proof]
+        .filter(Boolean)
+        .join(' ')
+    ],
+    ['Files', item.files]
   ]
   function go(node: AgentNode, tell = false) {
     if (tell && root.session) {
@@ -101,7 +104,11 @@ function Task({
             )}
           </span>
           <Work text={item.text} active={working} />
-          {done && item.completed && <small>{fresh ? 'New' : day(item.completed)}</small>}
+          {done && item.completed && (
+            <small className={fresh ? 'am-new-tag' : undefined}>
+              {fresh ? 'New' : day(item.completed)}
+            </small>
+          )}
         </Button>
       </PopoverTrigger>
       <PopoverContent
@@ -112,7 +119,18 @@ function Task({
         sideOffset={8}
         className="am-detail max-h-[min(80vh,var(--radix-popover-content-available-height))] w-80 max-w-[calc(100vw-24px)] overflow-y-auto p-4 text-sm [overflow-wrap:anywhere]"
       >
-        <strong>{item.text}</strong>
+        <div className="flex items-center gap-2">
+          <span className="am-square shrink-0">
+            {done ? <Check /> : working ? <Building /> : null}
+          </span>
+          <strong>{item.text}</strong>
+        </div>
+        <p className="mt-1 text-xs text-muted-foreground">
+          {[area.name, owner.name, day(item.completed ?? item.updated ?? item.created ?? 0)]
+            .filter(Boolean)
+            .join(' · ')}
+        </p>
+        {item.why && <p className="mt-3 whitespace-pre-wrap">{item.why}</p>}
         <dl>
           {details.map(
             ([name, value]) =>
@@ -124,12 +142,12 @@ function Task({
               )
           )}
         </dl>
-        <footer className="mt-3 flex flex-wrap gap-2">
-          <Button size="sm" variant="outline" className="min-w-0" onClick={() => go(owner)}>
-            <span className="truncate">Open {owner.name}</span>
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => go(root, true)}>
+        <footer className="mt-3 flex items-center justify-between gap-1">
+          <Button size="sm" variant="ghost" onClick={() => go(root, true)}>
             Tell the Director
+          </Button>
+          <Button size="sm" variant="ghost" className="min-w-0" onClick={() => go(owner)}>
+            <span className="truncate">Open {owner.name}</span>
           </Button>
         </footer>
       </PopoverContent>
@@ -250,12 +268,9 @@ export function Checklist({
                   </span>
                   <strong>{name}</strong>
                   {missing && <small>Manager not started</small>}
+                  {past && count > 0 && <small className="am-new-tag">{count} new</small>}
                   <small>
-                    {past
-                      ? count
-                        ? `${count} new`
-                        : items.length
-                      : items.filter((item) => !completed(item)).length}
+                    {past ? items.length : items.filter((item) => !completed(item)).length}
                   </small>
                 </Button>
               </Clipped>

@@ -135,6 +135,7 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
       'orchestration check',
       'orchestration reply',
       'orchestration inbox',
+      'orchestration resources',
       'orchestration checklist',
       'orchestration task-create',
       'orchestration task-list',

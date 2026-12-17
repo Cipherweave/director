@@ -18,6 +18,7 @@ export const OptionalWorkerLaunchPreference = lazyZodSchema(() =>
 export const WorkerStartParams = lazyZodSchema(() =>
   z
     .object({
+      force: z.boolean().optional(),
       task: OptionalString,
       spec: OptionalString,
       taskTitle: OptionalString,

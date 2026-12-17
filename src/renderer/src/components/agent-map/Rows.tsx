@@ -161,7 +161,7 @@ export function Row({
                 )}
               </span>
               <Logo agent={node.agent} />
-              <strong>{node.name}</strong>
+              <strong>{/^Speed [a-f0-9-]{36}$/i.test(node.name) ? 'Speed' : node.name}</strong>
               {node.helper && <small>View only</small>}
               {!compact && <small className="am-model">{node.model || node.agent}</small>}
               <span className="am-state">{node.state}</span>

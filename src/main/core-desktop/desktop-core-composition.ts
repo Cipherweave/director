@@ -314,6 +314,8 @@ export async function composeDesktopCore(
   // Await duplicate-pane repair behind queued writes; all later phases must read the repaired tree.
   await repairDuplicatePtyPanesOnStart(store, runtime)
   registerAgentCliConsent(runtime, store)
-  runtime.agentCliAutoUpdate().activate()
+  if (!process.env.ORCA_MAP_ROOT) {
+    runtime.agentCliAutoUpdate().activate()
+  }
   logStartupMilestone('services-initialized')
 }
