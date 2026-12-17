@@ -185,3 +185,7 @@ main[data-cut]{grid-template-columns:minmax(0,calc(var(--chat)*1%)) minmax(0,1fr
 .am-team[data-tall] .sys{height:var(--strip)!important;max-height:80%!important}
 }
 @media(max-width:1099px){.drag{display:none}}
+
+/* Ali 18:50: the line between chat and map is the same line as every other one (it was the page colour showing through a gap, nearly white in light) */
+main{gap:0!important}main>aside{border-left:1px solid var(--border)}
+@media(max-width:1099px){main>aside{border-left:0;border-top:1px solid var(--border)}}
