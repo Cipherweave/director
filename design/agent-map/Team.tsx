@@ -100,8 +100,8 @@ function Task({item,state,open,onOpen,leaving=false}:{item:any;state:string;open
 function Detail({item,x,y,close,openAgent,tell}:{item:any;x:number;y:number;close:()=>void;openAgent:()=>void;tell:()=>void}){
  const el=useRef<HTMLDivElement>(null)
  const [at,put]=useState<{left:number;top:number;origin:string}|null>(null)
- useLayoutEffect(()=>{const b=el.current!,w=b.offsetWidth,h=b.offsetHeight,fitsRight=x+12+w<innerWidth-8,fitsDown=y+10+h<innerHeight-8
- const left=Math.max(8,fitsRight?x+12:x-12-w),top=fitsDown?y+10:Math.max(8,Math.min(y-h-10,innerHeight-h-8))
+ useLayoutEffect(()=>{const b=el.current!,z=Number(getComputedStyle(b).zoom)||1,w=b.offsetWidth*z,h=b.offsetHeight*z,fitsRight=x+12+w<innerWidth-8,fitsDown=y+10+h<innerHeight-8
+ const left=Math.max(8,Math.min(fitsRight?x+12:x-12-w,innerWidth-w-8))/z,top=(fitsDown?y+10:Math.max(8,Math.min(y-h-10,innerHeight-h-8)))/z
  put({left,top,origin:(fitsRight?'left ':'right ')+(fitsDown?'top':'bottom')})},[item.id,x,y])
  useEffect(()=>{const from=document.activeElement as HTMLElement|null;el.current?.focus({preventScroll:true})
  const key=(e:KeyboardEvent)=>{if(e.key==='Escape'){close();from?.focus({preventScroll:true})}}
@@ -185,7 +185,7 @@ export function Team({board,selected,select,tell,controls,paused=false,grow=fals
  const here=area.checks.filter((c:any)=>!c.filed)
  if(!here.length&&!nodes.some(n=>n.id===area.manager))return null
  return <div key={key}><Button variant="ghost-inset" className="am-area" aria-expanded={open} onClick={()=>toggle({...fold,[key]:!open})}>
- <ChevronRight/><span className="am-box">{area.checks.some(working)&&<Building/>}</span><strong>{name}</strong>{!area.manager&&<small>Manager not started</small>}<small>{here.filter(c=>c.state!=='done').length}</small></Button>
+ <ChevronRight/><span className="am-box">{area.checks.some(working)?<Building/>:<svg className="am-idle" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><rect x="1" y="9" width="6" height="6" rx="1"/><rect x="9" y="9" width="6" height="6" rx="1"/><rect x="1" y="1" width="6" height="6" rx="1"/><rect x="9" y="1" width="6" height="6" rx="1"/></svg>}</span><strong>{name}</strong>{!area.manager&&<small>Manager not started</small>}<small>{here.filter(c=>c.state!=='done').length}</small></Button>
  <Fold open={open}>{here.map((item:any)=><Task key={item.id} item={item} leaving={item.filing} state={item.state==='done'?'done':working(item)?'doing':'open'} open={seen?.item.id===item.id} onOpen={(item,x,y)=>look(seen?.item.id===item.id?null:{item,x,y})}/>)}</Fold></div>
  })}
  {seen&&(()=>{const item=checks.find(c=>c.id===seen.item.id)??seen.item;return <Detail item={{...item,state:item.state==='done'?'done':working(item)?'doing':'open'}} x={seen.x} y={seen.y} close={()=>look(null)} openAgent={()=>{const n=nodes.find(n=>n.name===item.detail.agent);if(n)select(n);look(null)}} tell={()=>{tell(item);look(null)}}/>})()}

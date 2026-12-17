@@ -43,3 +43,21 @@ function build(team){const sys=el("div","sys");
   const tell=d=>dispatchEvent(new CustomEvent("speed",{detail:d}));
   const st=[["Looking at what is running",""],["Closing 3 finished servers",""],["Clearing old test data",""]];let i=0;const step=()=>{if(i<st.length){const x=st[i++];nb.textContent=x[0];ns.textContent="Speed is working";tell({start:i===1,text:x[0]});if(i===3){base.Memory=61;D[0].add(61)}setTimeout(step,2600)}else{nb.textContent="Room for 4 more agents";ns.textContent="Freed 5.9 GB";tell({done:true,text:"Freed 5.9 GB",say:"Speed freed 5.9 GB. There is room for 4 more agents now."});go.disabled=false;go.textContent="Optimize"}};step()}}
 const wait=()=>{const t=document.querySelector(".am-team"),n=t&&t.querySelectorAll(".am-top").length;n>3&&t.querySelector(".am-list")?build(t):setTimeout(wait,120)};wait()})();
+/* stretch the panes: positions kept on this computer, double click puts a line back */
+(()=>{const K="director-panes",D={chat:40,list:33.333,strip:0};let v={...D};try{v={...D,...JSON.parse(localStorage.getItem(K)||"{}")}}catch{}
+const go=()=>{const main=document.querySelector("main"),team=document.querySelector(".am-team"),sys=team&&team.querySelector(".sys"),list=team&&team.querySelector(".am-list");if(!main||!sys||!list)return setTimeout(go,150);
+ const mk=(c,l)=>{const d=document.createElement("div");d.className="drag "+c;d.tabIndex=0;d.setAttribute("role","separator");d.setAttribute("aria-label",l);d.setAttribute("aria-orientation",c==="x"?"vertical":"horizontal");document.body.append(d);return d};
+ const a=mk("x","Chat and agent map"),b=mk("x","Agent map and checklist"),c=mk("y","Computer and limits");
+ const lim=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
+ const put=()=>{main.dataset.cut="";team.dataset.cut="";main.style.setProperty("--chat",v.chat);team.style.setProperty("--list",v.list);if(v.strip){team.dataset.tall="";team.style.setProperty("--strip",v.strip+"px")}else{delete team.dataset.tall}};
+ const place=()=>{const t=team.getBoundingClientRect(),l=list.getBoundingClientRect(),s=sys.getBoundingClientRect();a.style.cssText=`left:${t.left}px;top:${t.top}px;height:${t.height}px`;b.style.cssText=`left:${l.left}px;top:${t.top}px;height:${t.height}px`;c.style.cssText=`left:${t.left}px;top:${s.top}px;width:${t.width}px`};
+ const save=()=>{try{localStorage.setItem(K,JSON.stringify(v))}catch{}};
+ const set=(k,n)=>{v[k]=n;put();place()};
+ const at={chat:e=>{const m=main.getBoundingClientRect();return lim((e.clientX-m.left)/m.width*100,22,62)},list:e=>{const t=team.getBoundingClientRect();return lim((t.right-e.clientX)/t.width*100,18,60)},strip:e=>{const t=team.getBoundingClientRect();return Math.round(lim(t.bottom-e.clientY,48,t.height*.8))}};
+ [[a,"chat",1],[b,"list",-1],[c,"strip",-1]].forEach(([h,k,dir])=>{
+  h.addEventListener("pointerdown",e=>{if(e.button)return;e.preventDefault();h.setPointerCapture(e.pointerId);h.dataset.on="";document.body.dataset.drag=k==="strip"?"y":"x";
+   const mv=e=>set(k,at[k](e)),up=()=>{h.removeEventListener("pointermove",mv);delete h.dataset.on;delete document.body.dataset.drag;save()};h.addEventListener("pointermove",mv);h.addEventListener("pointerup",up,{once:true});h.addEventListener("pointercancel",up,{once:true})});
+  h.addEventListener("dblclick",()=>{set(k,D[k]);save()});
+  h.addEventListener("keydown",e=>{const step=k==="strip"?16:1.5,way={ArrowLeft:-1,ArrowRight:1,ArrowUp:-1,ArrowDown:1}[e.key];if(!way)return;if((k==="strip")!==(e.key==="ArrowUp"||e.key==="ArrowDown"))return;e.preventDefault();
+   const now=k==="strip"?(v.strip||sys.getBoundingClientRect().height):v[k],t=team.getBoundingClientRect();set(k,k==="strip"?Math.round(lim(now-way*step,48,t.height*.8)):lim(now+way*dir*step,k==="chat"?22:18,k==="chat"?62:60));save()})});
+ put();place();new ResizeObserver(place).observe(sys);new ResizeObserver(place).observe(list);addEventListener("resize",place)};go()})();

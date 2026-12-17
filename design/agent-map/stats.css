@@ -165,3 +165,23 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 .am-new-tag{flex:none;height:16px;padding:0 5px;border-radius:4px;font:500 10.5px/16px Geist,sans-serif;color:var(--foreground);background:color-mix(in srgb,var(--foreground) 11%,var(--background));animation:am-in 320ms cubic-bezier(.2,0,0,1)}
 .am-area .am-new-tag+small{margin-left:auto}
 .am-area.am-sub:before{right:0}.am-task>small{padding-left:6px}
+
+/* an area that is not being worked on keeps its mark, quiet, so the names line up */
+.am-area .am-idle{width:16px;height:16px;color:var(--muted-foreground);opacity:.32}
+
+/* Ali 18:35: stretch the panes. Three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
+.drag{position:fixed;z-index:60;touch-action:none;background:transparent}
+.drag:after{content:"";position:absolute;background:var(--foreground);opacity:0;transition:opacity 120ms ease}
+.drag.x{width:9px;margin-left:-4px;cursor:col-resize}.drag.x:after{left:4px;top:0;bottom:0;width:1px}
+.drag.y{height:9px;margin-top:-4px;cursor:row-resize}.drag.y:after{top:4px;left:0;right:0;height:1px}
+.drag:hover:after,.drag:focus-visible:after{opacity:.28}.drag[data-on]:after{opacity:.5}.drag:focus{outline:none}
+body[data-drag]{user-select:none;cursor:col-resize}body[data-drag=y]{cursor:row-resize}body[data-drag] *{pointer-events:none}
+@media(min-width:1100px){
+main[data-cut]{grid-template-columns:minmax(0,calc(var(--chat)*1%)) minmax(0,1fr)!important}
+.am-team[data-cut] .am-list{width:calc(var(--list)*1%)!important}
+.am-team[data-cut] .am-tree{flex:0 0 calc(100% - var(--list)*1%)!important}
+.am-team[data-cut] .am-toolbar{width:calc(100% - var(--list)*1%)!important}
+.am-team[data-cut] .sys{grid-template-columns:calc(100% - var(--list)*1%) calc(var(--list)*1%)!important}
+.am-team[data-tall] .sys{height:var(--strip)!important;max-height:80%!important}
+}
+@media(max-width:1099px){.drag{display:none}}
