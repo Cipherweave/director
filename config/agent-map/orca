@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-set -eu
-base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-export ORCA_USER_DATA_PATH="$base/data/profile" ORCA_APP_EXECUTABLE="$base/runtime/orca-agent-map"
-exec node "$base/runtime/resources/app/out/cli/index.js" "$@"

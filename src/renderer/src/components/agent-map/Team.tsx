@@ -11,6 +11,8 @@ export function Team({
   selected,
   select,
   controls,
+  onTell,
+  empty,
   paused = false,
   grow = false
 }: {
@@ -18,6 +20,8 @@ export function Team({
   selected: string
   select: (n: AgentNode) => void
   controls?: ReactNode
+  empty?: ReactNode
+  onTell?: (id: string, text: string) => void
   paused?: boolean
   grow?: boolean
 }) {
@@ -81,7 +85,7 @@ export function Team({
   const waits = nodes
     .filter((n) => n.state === 'Waiting for you')
     .sort((a, b) => (a.since ?? a.start) - (b.since ?? b.start))
-  const managers = rest.filter((n) => n.parent === root.id)
+  const managers = rest.filter((n) => n.parent === root?.id)
   const row = (
     node: AgentNode,
     compact = false,
@@ -89,7 +93,7 @@ export function Team({
   ) => (
     <Row
       branch={branch}
-      key={node.id}
+      key={node.session ?? node.id}
       node={node}
       chosen={selected === node.id}
       compact={compact}
@@ -203,7 +207,13 @@ export function Team({
             }
           }}
         >
-          <div className="am-root">{row(root)}</div>
+          {root ? (
+            <div className="am-root" key={root.session}>
+              {row(root)}
+            </div>
+          ) : (
+            empty
+          )}
           {managers.length > 0 && (
             <div className="am-columns" data-pair={columns === 2}>
               {Array.from({ length: columns }, (_, i) => (
@@ -215,7 +225,7 @@ export function Team({
       </div>
       <ResizeHandle direction={stack ? 'vertical' : 'horizontal'} gutter {...split} />
       <div className="am-right" style={{ flex: 1 - split.ratio }}>
-        <Checklist board={board} select={select} now={now} />
+        <Checklist onTell={onTell} board={board} select={select} now={now} />
       </div>
     </div>
   )

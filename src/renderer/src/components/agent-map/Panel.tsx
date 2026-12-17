@@ -1,3 +1,5 @@
+import { appendToNativeChatComposerDraft } from '../native-chat/drafts/native-chat-composer-draft-store'
+import { structuredAgentSessionDraftScopeKey } from '../native-chat/drafts/native-chat-draft-scope'
 import { Computer } from './Computer'
 import { useSplit } from './splits'
 import { useEffect, useState, useRef, lazy, Suspense } from 'react'
@@ -147,6 +149,12 @@ function Board({ pin, close, leave }: { pin: Pin; close: React.ReactNode; leave:
       {board ? (
         <>
           <Team
+            onTell={(id, text) =>
+              appendToNativeChatComposerDraft(structuredAgentSessionDraftScopeKey(id), {
+                text: `${text}\n`,
+                images: []
+              })
+            }
             board={board}
             selected={selected || board.nodes[0].id}
             select={pick}

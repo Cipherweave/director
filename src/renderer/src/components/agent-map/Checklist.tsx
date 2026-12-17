@@ -3,8 +3,6 @@ import { ChevronRight, Check, ListChecks } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverAnchor, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
-import { appendToNativeChatComposerDraft } from '../native-chat/drafts/native-chat-composer-draft-store'
-import { structuredAgentSessionDraftScopeKey } from '../native-chat/drafts/native-chat-draft-scope'
 import type { AgentBoard, AgentNode, MapCheck } from '../../../../shared/agent-map/types'
 import { Building, Clipped, Fold, Work } from './Rows'
 
@@ -31,6 +29,7 @@ function Task({
   item,
   owner,
   root,
+  onTell,
   select,
   working,
   filing,
@@ -40,6 +39,7 @@ function Task({
   fresh: boolean
   seen: () => void
   root: AgentNode
+  onTell?: (id: string, text: string) => void
   select: PickNode
   working: boolean
   filing: boolean
@@ -60,10 +60,7 @@ function Task({
   ]
   function go(node: AgentNode, tell = false) {
     if (tell && root.session) {
-      appendToNativeChatComposerDraft(structuredAgentSessionDraftScopeKey(root.session), {
-        text: `${item.text}\n`,
-        images: []
-      })
+      onTell?.(root.session, item.text)
     }
     setOpen(false)
     select(node)
@@ -158,10 +155,12 @@ function Task({
 export function Checklist({
   board,
   now,
+  onTell,
   select
 }: {
   board: AgentBoard
   now: number
+  onTell?: (id: string, text: string) => void
   select: PickNode
 }) {
   const { nodes, areas } = board
@@ -181,8 +180,15 @@ export function Checklist({
     }))
   )
   const completed = ({ item }: Entry) => item.state === 'done'
+  const archived = new Set(nodes.filter((n) => n.archived).map((n) => n.id))
   const history = entries
-    .filter((e) => completed(e) && (!e.item.completed || now - e.item.completed >= 600000))
+    .filter(
+      (e) =>
+        completed(e) &&
+        (!e.item.completed ||
+          now - e.item.completed >= 600000 ||
+          archived.has(e.area.manager ?? ''))
+    )
     .sort((a, b) => (b.item.completed ?? 0) - (a.item.completed ?? 0))
   const working = ({ item }: Entry) =>
     item.state === 'doing' ||
@@ -199,7 +205,11 @@ export function Checklist({
         items: entries.filter((e) => e.area === a && !history.includes(e)),
         missing: !a.manager
       }))
-      .filter((g) => g.items.length || !areas.find((a) => a.id === g.id)?.checks.length)
+      .filter(
+        (g) =>
+          g.items.length ||
+          !areas.some((a) => a.id === g.id && (a.checks.length || archived.has(a.manager ?? '')))
+      )
   ]
   return (
     <>
@@ -239,6 +249,7 @@ export function Checklist({
                 key={item.id}
                 {...entry}
                 root={root}
+                onTell={onTell}
                 select={select}
                 working={working(entry)}
                 fresh={unread(item)}

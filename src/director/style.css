@@ -1,0 +1,265 @@
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--app-font-family);
+  font-size: 14px;
+  background: var(--background);
+  color: var(--foreground);
+}
+#root,
+.chat,
+.start {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+main {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+.bar,
+.line,
+.bar strong {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.bar {
+  height: 48px;
+  padding: 0 14px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  font-weight: 600;
+}
+.bar small,
+.welcome p,
+.account small,
+.messages small {
+  color: var(--muted-foreground);
+  font-size: var(--text-settings-detail, 12.5px);
+  font-weight: 400;
+}
+.top {
+  height: 40px;
+  padding: 0 6px;
+}
+.bar strong,
+.bar small,
+.top button {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.top button {
+  max-width: 40%;
+}
+.bar strong {
+  min-width: 0;
+}
+.line {
+  justify-content: space-between;
+}
+.grow {
+  flex: 1;
+}
+.am-tree:has(.start),
+.am-tree:has(.launch) {
+  display: flex;
+  padding: 14px;
+}
+.start,
+.launch {
+  margin: auto;
+}
+.start {
+  width: 100%;
+  max-width: 384px;
+  gap: 12px;
+  flex: none;
+  min-height: max-content;
+}
+.start textarea {
+  min-height: 110px;
+}
+.welcome {
+  width: min(448px, 90%);
+  margin: auto;
+}
+.welcome h1 {
+  font-size: var(--text-2xl);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.welcome p {
+  margin: 6px 0 24px;
+  font-size: 14px;
+}
+.welcome .account {
+  width: 100%;
+  height: 60px;
+  gap: 12px;
+}
+.account + .account {
+  border-top: 1px solid var(--border);
+}
+dialog {
+  margin: auto;
+  max-width: min(560px, 90vw);
+  padding: 20px;
+  background: var(--popover);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+dialog pre,
+.messages p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+dialog pre {
+  font-size: 12px;
+  padding: 14px 0;
+}
+.messages {
+  flex: 1;
+  overflow: auto;
+  padding: 20px;
+  line-height: 1.55;
+}
+.messages article,
+.messages section {
+  margin-bottom: 20px;
+}
+.messages article[data-self='true'] {
+  margin-left: auto;
+  width: fit-content;
+  max-width: 88%;
+  border-radius: var(--radius);
+  padding: 8px 14px;
+  background: var(--accent);
+}
+.messages section {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.messages section p {
+  margin: 0 0 12px;
+}
+.compose {
+  position: relative;
+  margin: 14px;
+}
+.compose textarea {
+  min-height: 92px;
+  padding: 12px 54px 12px 12px;
+  resize: vertical;
+}
+.compose button {
+  position: absolute;
+  bottom: 10px;
+  right: 10px;
+}
+.error {
+  color: var(--destructive);
+  padding: 6px;
+}
+button.back {
+  display: none;
+}
+@media (max-width: 760px) {
+  main[data-chat='true'] .agent-map-panel {
+    display: none;
+  }
+  button.back {
+    display: flex;
+  }
+}
+.swap {
+  animation: agent-swap 380ms ease-out;
+}
+.lead-swap {
+  animation: director-swap 520ms ease-out;
+}
+.lead-swap .am-mark {
+  animation: jump 500ms ease-out;
+  position: relative;
+}
+.lead-swap .am-mark::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  border: 1px solid;
+  animation: pulse-dot 520ms ease-out;
+  opacity: 0;
+}
+.am-team:has(.lead-swap) .am-columns {
+  animation: light-trunk 620ms ease-out;
+}
+@keyframes agent-swap {
+  40% {
+    opacity: 0;
+    transform: translateX(-16px);
+  }
+  41% {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+}
+@keyframes director-swap {
+  32% {
+    opacity: 0;
+    transform: translateY(24px);
+  }
+  38% {
+    opacity: 0;
+    transform: translateY(26px);
+  }
+  80% {
+    transform: translateY(-2px);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes pulse-dot {
+  45% {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(2);
+  }
+}
+@keyframes jump {
+  60% {
+    transform: translateY(-5px);
+  }
+}
+@keyframes light-trunk {
+  50% {
+    --wire: var(--foreground);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .swap,
+  .lead-swap,
+  .lead-swap *,
+  .lead-swap *::before,
+  .am-columns {
+    animation: none !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .am-roll > .am-out {
+    display: none;
+  }
+}

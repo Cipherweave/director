@@ -1,3 +1,12 @@
+# Director
+
+Built on Orca by Lovecast Inc. The original [MIT license](LICENSE) applies.
+
+The Ubuntu and WSLg release uses the Director entry in `src/director`. Build into a fresh absolute directory with `bash config/agent-map/stage.sh /absolute/path/to/stage` after installing the workspace dependencies. Run its `start.sh` from the terminal where Claude Code or Codex is already set up. The Director CLI is private to that installation. No global shell installation is required.
+
+<details>
+<summary>Original upstream documentation and credits</summary>
+
 <h1 align="center">
   <a href="https://orca.dev"><img src="resources/build/icon.png" alt="Orca" width="64" valign="middle" /></a> Orca
 </h1>
@@ -338,3 +347,5 @@ Windows code signing sponsored/provided by [SignPath.io](https://signpath.io), c
 ## License
 
 Orca is free and open source under the [MIT License](LICENSE).
+
+</details>

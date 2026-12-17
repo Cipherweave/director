@@ -79,7 +79,7 @@ export function Computer({
       return
     }
     const title = `Speed ${createNonSecureContextUuid()}`
-    const text = `Make the computer faster. Announce the start in a sentence. Check orca orchestration resources --json. If there is room start one read-only worker in this run with --task-title "${
+    const text = `Make the computer faster. Announce the start in a sentence. Check "$DIRECTOR_CLI" orchestration resources --json. If there is room start one read-only worker in this run with --task-title "${
       title
     }". First list memory, CPU and disk use. Report steps with task-update --note. Only propose releasing finished agents of this run via the Computer panel. Make no changes, stop nothing, and list all other suggestions for review here. Report measured changes after a fresh reading in one sentence.`
     if (tell(text)) {

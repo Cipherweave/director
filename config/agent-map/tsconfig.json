@@ -1,0 +1,16 @@
+{
+  "include": ["../../src/director/**/*.ts", "../../src/director/**/*.tsx"],
+  "compilerOptions": {
+    "target": "ES2023",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    "strict": true,
+    "types": ["node", "vite/client"],
+    "skipLibCheck": true,
+    "noEmit": true,
+    "resolveJsonModule": true,
+    "paths": { "@/*": ["../../src/renderer/src/*"] }
+  }
+}

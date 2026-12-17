@@ -51,7 +51,8 @@ function Tile({
   metric,
   info,
   extra,
-  retry
+  retry,
+  miss
 }: {
   title: string
   value?: number
@@ -59,12 +60,21 @@ function Tile({
   metric?: keyof Point
   info?: string
   extra?: string
+  miss?: number
   retry: () => void
 }) {
   const [hover, set] = useState<number>()
   const active = history.find((p) => p.at === hover)
   const status =
-    value == null ? 'Not available' : value >= 90 ? 'Almost full' : value >= 75 ? 'High' : ''
+    value == null
+      ? (miss ?? 3) < 3
+        ? 'Reading…'
+        : 'Not available'
+      : value >= 90
+        ? 'Almost full'
+        : value >= 75
+          ? 'High'
+          : ''
   const label = `${title} ${value == null ? '' : countText(value)} ${status} ${info ?? ''}`
   return (
     <div
@@ -72,7 +82,7 @@ function Tile({
       role="group"
       tabIndex={0}
       aria-label={label}
-      style={{ color: color(value ?? 0) }}
+      style={{ color: value == null ? 'var(--muted-foreground)' : color(value) }}
     >
       <div className="am-dial" aria-hidden="true">
         <svg viewBox="0 0 64 34" fill="none" strokeWidth="5" strokeLinecap="round">
@@ -91,13 +101,21 @@ function Tile({
       </div>
       <div className="am-metric">
         <div>
-          <b>{title}</b> <em>{status}</em>
+          <b>{title}</b>
+          {value != null && (miss ?? 0) >= 3 && (
+            <Button variant="ghost" size="sm" onClick={retry}>
+              Retry
+            </Button>
+          )}{' '}
+          <em>{status}</em>
         </div>
         {metric && extra && <small>{extra}</small>}
         {value == null ? (
-          <Button variant="ghost" size="sm" onClick={retry}>
-            Retry
-          </Button>
+          (miss ?? 3) < 3 ? null : (
+            <Button variant="ghost" size="sm" onClick={retry}>
+              Retry
+            </Button>
+          )
         ) : metric ? (
           <div className="am-bars" onMouseLeave={() => set(undefined)}>
             {history.map((p) => (
@@ -138,7 +156,7 @@ function Limits({ limits, now }: { limits: Limit[]; now: number }) {
   }
   return (
     <div className="am-quotas">
-      {!groups.size && <small>No reported limits</small>}
+      {!groups.size && <small>Shown after the first agent runs</small>}
       {[...groups].map(([name, rows]) => (
         <section key={name}>
           <strong>

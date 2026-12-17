@@ -53,7 +53,7 @@ async function windows(): Promise<Win> {
     worker = child
     const fail = () => {
       if (worker === child) {
-        retry = Date.now() + 30000
+        retry = Date.now() + 3000
         closeCounters()
       }
     }
@@ -78,13 +78,13 @@ async function windows(): Promise<Win> {
     }
   }
   clearTimeout(idle)
-  idle = setTimeout(closeCounters, 8000)
+  idle = setTimeout(closeCounters, 60000)
   idle.unref()
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      retry = Date.now() + 30000
+      retry = Date.now() + 3000
       closeCounters()
-    }, 4200)
+    }, 12000)
     pending = (v) => {
       pending = undefined
       clearTimeout(timer)
