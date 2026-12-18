@@ -1,3 +1,4 @@
+import { footprint } from './footprint'
 import type {
   RateLimitState,
   ProviderRateLimits,
@@ -118,7 +119,11 @@ async function read() {
   c.cpu ??= cached?.cpu
   c.disk ??= cached?.disk
   c.memory ??= cached?.memory
-  cached = { ...assess({ ...c, limits: quotas(state, c.at) }), miss: { ...misses } }
+  cached = {
+    diskChange: footprint(c.at),
+    ...assess({ ...c, limits: quotas(state, c.at) }),
+    miss: { ...misses }
+  }
   return cached
 }
 export async function measure() {

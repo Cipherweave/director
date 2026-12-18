@@ -5,33 +5,38 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { command, send } from './client'
-import { installCommands, modelLabel, type View, type Program } from './shared'
+import { installation, modelLabel, type View, type Program } from './shared'
 import { Models, useModels, CapacityNotice, overrideAllowed } from './Models'
 import { Logo } from './Conversation'
 
-export function Missing({ view }: { view: View }) {
-  const [copied, set] = useState('')
-  return (['claude', 'codex'] as const)
-    .filter((a) => !view.available.includes(a))
-    .map((agent) => (
-      <section className="missing" key={agent}>
-        <div>Install {agent === 'claude' ? 'Claude Code' : 'Codex'} in your Ubuntu terminal.</div>
-        <div className="line">
-          <code>{installCommands[agent]}</code>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={async () => {
-              await command({ action: 'install', agent })
-              set(agent)
-            }}
-          >
-            {copied === agent ? 'Copied' : 'Copy'}
-          </Button>
-        </div>
-        Run <code>{agent}</code> to sign in. Reopen Director from that terminal.
-      </section>
-    ))
+export function Missing({ view, agent }: { view: View; agent: Program }) {
+  const [copied, set] = useState(false)
+  return (
+    <section className="missing">
+      <div className="line">
+        <Logo name={agent} />
+        <strong>{agent === 'claude' ? 'Claude Code' : 'OpenAI Codex'}</strong>
+        <small>
+          Install in{' '}
+          {view.windows && !view.wsl ? 'PowerShell' : view.wsl ? 'Ubuntu' : 'your terminal'}
+        </small>
+      </div>
+      <div className="line">
+        <code>{installation(view)[agent]}</code>
+        <Button
+          variant="outline"
+          size="sm"
+          onClick={async () => {
+            await command({ action: 'install', agent })
+            set(true)
+          }}
+        >
+          {copied ? 'Copied' : 'Copy'}
+        </Button>
+      </div>
+      Run <code>{agent}</code> to sign in. Then choose Check again.
+    </section>
+  )
 }
 export function Folder() {
   const [path, set] = useState('')

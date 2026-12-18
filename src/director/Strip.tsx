@@ -1,8 +1,8 @@
 import { useState, useEffect } from 'react'
-import { ChevronUp, ChevronDown, Clock3 } from 'lucide-react'
+import { Gauge as Meter, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { useSplit } from '@/components/agent-map/splits'
-import { Tile, Limits, free, gb, type Point } from '@/components/agent-map/ComputerMeters'
+import { Gauge, Limits } from './Meters'
+import { free, gb, type Point } from '@/components/agent-map/ComputerMeters'
 import { capacity, percent } from '../shared/agent-map/resources'
 import { send, command } from './client'
 import type { Sample, View } from './shared'
@@ -15,8 +15,6 @@ export function Strip({
   optimize: () => void
   onCapacity: (reason: string) => void
 }) {
-  const split = useSplit('map')
-  const [height, size] = useState(Number(localStorage.getItem('height')) || 220)
   const [fold, collapse] = useState(localStorage.getItem('fold') === '1')
   const [sample, show] = useState<Sample>()
   const [history, plot] = useState<Point[]>([])
@@ -69,116 +67,102 @@ export function Strip({
       document.removeEventListener('visibilitychange', read)
     }
   }, [attempt, onCapacity])
-  function resize(h: number) {
-    const px = Math.max(140, Math.min(460, h))
-    size(px)
-    localStorage.setItem('height', String(px))
-  }
-  const common = { history, retry: () => refresh((x) => x + 1) }
   const plan = view.plan
   const delta = sample?.diskDelta
+  const retry = () => refresh((x) => x + 1)
+  const chart = (k: keyof Point) => history.map((p) => ({ at: p.at, v: p[k] }))
+  const format = (n: number) => gb(n).replace('.0 GB', ' GB')
   return (
-    <div className="am-resources" style={{ height: fold ? 42 : height }}>
-      {!fold && (
-        <div
-          className="am-size"
-          role="separator"
-          onDoubleClick={() => resize(220)}
-          aria-label="Computer height"
-          aria-valuenow={height}
-          aria-valuemax={460}
-          aria-valuemin={140}
-          tabIndex={0}
-          onKeyDown={(e) => {
-            if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
-              resize(height + (e.key === 'ArrowUp' ? 10 : -10))
-            }
-          }}
-          onPointerDown={(e) => e.currentTarget.setPointerCapture(e.pointerId)}
-          onPointerMove={(e) => {
-            if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-              resize(e.currentTarget.parentElement!.getBoundingClientRect().bottom - e.clientY)
-            }
-          }}
-        />
-      )}
-      <div className="am-machine" style={{ flex: split.ratio }}>
-        <header>
-          <Button
-            variant="ghost"
-            size="sm"
-            aria-expanded={!fold}
-            onClick={() => {
-              localStorage.setItem('fold', fold ? '0' : '1')
-              collapse(!fold)
-            }}
-          >
-            {fold ? <ChevronUp /> : <ChevronDown />}Computer
-          </Button>
-          <small>{offline ? 'Connection lost' : (sample?.summary ?? 'Reading…')}</small>
+    <div className="sys" data-fold={fold}>
+      <div className="sys-a">
+        <div className="sys-h">
+          <Meter />
+          <span>
+            <button
+              aria-expanded={!fold}
+              onClick={() => {
+                localStorage.setItem('fold', fold ? '0' : '1')
+                collapse(!fold)
+              }}
+            >
+              Computer
+            </button>
+          </span>
           {plan && !plan.done ? (
-            <Button variant="outline" size="sm" onClick={() => send('cancel')}>
+            <button className="sys-go" onClick={() => send('cancel')}>
               Stop
-            </Button>
+            </button>
           ) : (
-            <Button variant="outline" size="sm" onClick={optimize}>
+            <button className="sys-go" onClick={optimize}>
               Optimize
-            </Button>
+            </button>
           )}
-        </header>
+        </div>
         {!fold && (
-          <div className="am-sensors">
+          <div className="sys-b">
+            <div className="sys-note">
+              <b>{offline ? 'Connection lost' : (sample?.summary.split(' · ')[0] ?? 'Reading…')}</b>
+              <small>
+                {sample?.reason === 'memory' && (percent(sample.memory) ?? 0) >= 75
+                  ? 'Memory is nearly full'
+                  : sample?.reason}
+              </small>
+              {offline && <Button onClick={retry}>Retry</Button>}
+            </div>
+            {sample?.diskChange && <div role="status">{sample.diskChange}</div>}
             {plan && <div role="status">Speed · {plan.step}</div>}
-            {offline && <Button onClick={common.retry}>Retry</Button>}
-            <div className="am-grid">
-              <Tile
-                {...common}
-                title="Memory"
-                metric="memory"
+            <div className="sys-grid">
+              <Gauge
+                name="Memory"
                 value={percent(sample?.memory)}
-                miss={sample?.miss.memory ?? 0}
-                extra={sample?.memory ? `${gb(sample.memory.free)} free` : undefined}
+                history={chart('memory')}
+                extra={sample?.memory ? `${format(sample.memory.free)} free` : undefined}
                 info={
                   sample?.wsl
                     ? `Windows ${free(sample.windows)} · WSL ${free(sample.wsl)}`
                     : free(sample?.memory)
                 }
+                retry={retry}
               />
-              <Tile
-                {...common}
-                title="CPU"
-                metric="cpu"
+              <Gauge
+                name="CPU"
                 value={sample?.cpu}
-                miss={sample?.miss.cpu ?? 0}
+                history={chart('cpu')}
+                extra={`${navigator.hardwareConcurrency} cores`}
+                retry={retry}
               />
               {sample?.gpu != null && (
-                <Tile {...common} title="GPU" metric="gpu" value={sample.gpu} />
+                <Gauge
+                  name="GPU"
+                  value={sample.gpu}
+                  extra={sample.gpuTemperature != null ? `${sample.gpuTemperature} °C` : undefined}
+                  history={chart('gpu')}
+                />
               )}
-              <Tile
-                {...common}
-                title={sample?.wsl ? 'Disk C:' : 'Disk'}
+              <Gauge
+                name={sample?.windows ? 'Disk C:' : 'Disk'}
                 value={percent(sample?.disk)}
-                miss={sample?.miss.disk ?? 0}
                 info={free(sample?.disk)}
-                extra={
-                  sample?.disk
-                    ? `${gb(sample.disk.free)} free${delta == null ? '' : ` · ${gb(Math.abs(delta))} ${delta < 0 ? 'less' : 'more'} than last week`}`
-                    : undefined
+                extra={sample?.disk ? `${format(sample.disk.free)} free` : undefined}
+                more={
+                  delta == null
+                    ? ''
+                    : `${format(Math.abs(delta))} ${delta < 0 ? 'less' : 'more'} than last week`
                 }
+                retry={retry}
               />
             </div>
           </div>
         )}
       </div>
-      <div className="am-allowance" style={{ flex: 1 - split.ratio }}>
-        <header>
-          <Clock3 size={16} />
-          <strong>Limits</strong>
+      <div className="sys-c">
+        <div className="sys-h">
+          <Clock3 />
+          <span>Limits</span>
           <small>What is left</small>
           {!!view.board.nodes.length && (
-            <Button
-              variant="ghost"
-              size="sm"
+            <button
+              className="sys-go"
               disabled={checking}
               onClick={async () => {
                 tell('')
@@ -208,26 +192,28 @@ export function Strip({
               }}
             >
               {checking ? 'Reading…' : 'Check'}
-            </Button>
+            </button>
           )}
-        </header>
-        {!fold && report && <small className="report">{report}</small>}
-        {!fold &&
-          !report &&
-          view.board.nodes.some((n) => n.agent === 'claude') &&
-          !sample?.limits.some((l) => l.account === 'Claude') && (
-            <small className="report">After Claude replies, use Check to read /usage.</small>
-          )}
-        {!fold &&
-          (view.board.nodes.length && !sample?.limits.length ? (
-            <div className="am-quotas">
-              {!view.board.nodes.some((n) => n.agent === 'claude') && (
-                <small>Use Check to read Codex limits.</small>
-              )}
-            </div>
-          ) : (
-            <Limits limits={sample?.limits ?? []} now={sample?.at ?? 0} />
-          ))}
+        </div>
+        <div className="sys-b" hidden={fold}>
+          {!fold && report && <small className="report">{report}</small>}
+          {!fold &&
+            !report &&
+            view.board.nodes.some((n) => n.agent === 'claude') &&
+            !sample?.limits.some((l) => l.account === 'Claude') && (
+              <small className="report">After Claude replies, use Check to read /usage.</small>
+            )}
+          {!fold &&
+            (view.board.nodes.length && !sample?.limits.length ? (
+              <div className="am-quotas">
+                {!view.board.nodes.some((n) => n.agent === 'claude') && (
+                  <small>Use Check to read Codex limits.</small>
+                )}
+              </div>
+            ) : (
+              <Limits limits={sample?.limits ?? []} now={sample?.at ?? 0} />
+            ))}
+        </div>
       </div>
     </div>
   )

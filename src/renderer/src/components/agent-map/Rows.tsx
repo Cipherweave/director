@@ -173,7 +173,16 @@ export function Row({
               <span className="am-state">{node.state}</span>
               {!compact && node.start > 0 && <small className="am-clock">{time}</small>}
             </span>
-            {!compact && <Rolling node={node} />}
+            {!compact &&
+              (node.parent ? (
+                <Rolling node={node} />
+              ) : (
+                <span className="am-roll">
+                  <span key={node.line} className="am-in">
+                    <Work text={node.line} active={node.state === 'Working'} />
+                  </span>
+                </span>
+              ))}
           </Button>
         </Clipped>
         {node.kept && remove && !node.closing && (

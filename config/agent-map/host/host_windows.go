@@ -1,0 +1,178 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"os"
+	"time"
+	"unsafe"
+
+	w "golang.org/x/sys/windows"
+)
+
+func connect(socket string) (io.ReadWriteCloser, error) {
+	return os.OpenFile(socket, os.O_RDWR, 0)
+}
+
+var kernel = w.NewLazySystemDLL("kernel32.dll")
+var updateAttribute = kernel.NewProc("UpdateProcThreadAttribute")
+var getMemory = kernel.NewProc("K32GetProcessMemoryInfo")
+
+type membership struct {
+	Assigned, Count uint32
+	IDs             [4096]uintptr
+}
+
+func (m *membership) refresh(job w.Handle) bool {
+	return w.QueryInformationJobObject(job, w.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(m)), uint32(unsafe.Sizeof(*m)), nil) == nil
+}
+
+type point struct {
+	PID    uint32  `json:"pid"`
+	Memory uintptr `json:"memory"`
+	CPU    float64 `json:"cpu"`
+}
+type sample struct {
+	birth, ticks uint64
+	at           time.Time
+}
+
+func measure(pid uint32, prev map[uint32]sample) (point, sample, bool) {
+	p, err := w.OpenProcess(w.PROCESS_QUERY_INFORMATION|w.PROCESS_VM_READ, false, pid)
+	if err != nil {
+		return point{}, sample{}, false
+	}
+	defer w.CloseHandle(p)
+	var birth, exit, kernel, user w.Filetime
+	var counters struct {
+		Size, Faults  uint32
+		Peak, Working uintptr
+		Remaining     [7]uintptr
+	}
+	counters.Size = uint32(unsafe.Sizeof(counters))
+	ok, _, _ := getMemory.Call(uintptr(p), uintptr(unsafe.Pointer(&counters)), uintptr(counters.Size))
+	if ok == 0 || w.GetProcessTimes(p, &birth, &exit, &kernel, &user) != nil {
+		return point{}, sample{}, false
+	}
+	ticks := func(f w.Filetime) uint64 { return uint64(f.HighDateTime)<<32 | uint64(f.LowDateTime) }
+	s := sample{ticks(birth), ticks(kernel) + ticks(user), time.Now()}
+	row := point{PID: pid, Memory: counters.Working}
+	if old, found := prev[pid]; found && old.birth == s.birth && s.ticks >= old.ticks {
+		row.CPU = float64(s.ticks-old.ticks) / 1e5 / s.at.Sub(old.at).Seconds()
+	}
+	return row, s, true
+}
+
+func run(mode string, args []string) bool {
+	job, err := w.CreateJobObject(nil, nil)
+	if err != nil {
+		return false
+	}
+	defer w.CloseHandle(job)
+	var limits w.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+	limits.BasicLimitInformation.LimitFlags = w.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+	if _, e := w.SetInformationJobObject(job, w.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); e != nil {
+		return false
+	}
+	r, input, e := os.Pipe()
+	if e != nil {
+		return false
+	}
+	output, out, e := os.Pipe()
+	if e != nil {
+		return false
+	}
+	nul, e := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if e != nil {
+		return false
+	}
+	attr, e := w.NewProcThreadAttributeList(2)
+	if e != nil {
+		return false
+	}
+	defer attr.Delete()
+	// Assign at creation, before any provider or child can run.
+	const jobList = 0x2000D
+	if attr.Update(jobList, unsafe.Pointer(&job), unsafe.Sizeof(job)) != nil {
+		return false
+	}
+	var si w.StartupInfoEx
+	si.Cb = uint32(unsafe.Sizeof(si))
+	si.ProcThreadAttributeList = attr.List()
+	flags := uint32(w.EXTENDED_STARTUPINFO_PRESENT)
+	handles := []w.Handle{w.Handle(r.Fd()), w.Handle(out.Fd()), w.Handle(nul.Fd())}
+	if mode == "pty" {
+		var pc w.Handle
+		if kernel.NewProc("CreatePseudoConsole").Find() != nil || w.CreatePseudoConsole(w.Coord{X: 150, Y: 90}, handles[0], handles[1], 0, &pc) != nil {
+			return false
+		}
+		defer w.ClosePseudoConsole(pc)
+		// This attribute takes the value of HPCON, unlike the job and handle lists.
+		ok, _, _ := updateAttribute.Call(uintptr(unsafe.Pointer(attr.List())), 0, 0x20016, uintptr(pc), unsafe.Sizeof(pc), 0, 0)
+		if ok == 0 {
+			return false
+		}
+	} else {
+		flags |= w.CREATE_NO_WINDOW
+		for _, h := range handles {
+			if w.SetHandleInformation(h, w.HANDLE_FLAG_INHERIT, w.HANDLE_FLAG_INHERIT) != nil {
+				return false
+			}
+		}
+		if attr.Update(w.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), 3*unsafe.Sizeof(job)) != nil {
+			return false
+		}
+		si.Flags = w.STARTF_USESTDHANDLES
+		si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
+	}
+	var pi w.ProcessInformation
+	path, e := w.UTF16PtrFromString(args[0])
+	if e != nil {
+		return false
+	}
+	line, e := w.UTF16PtrFromString(w.ComposeCommandLine(args))
+	if e != nil || w.CreateProcess(path, line, nil, nil, mode != "pty", flags, nil, nil, &si.StartupInfo, &pi) != nil {
+		return false
+	}
+	r.Close()
+	out.Close()
+	nul.Close()
+	w.CloseHandle(pi.Thread)
+	defer w.CloseHandle(pi.Process)
+	stopped := forward(input, output, mode)
+	last := map[uint32]sample{}
+	var members membership
+	for {
+		result, err := w.WaitForSingleObject(pi.Process, 400)
+		select {
+		case <-stopped:
+			if w.TerminateJobObject(job, 1) != nil {
+				return false
+			}
+			for i := 0; i < 100; i++ {
+				if members.refresh(job) && members.Assigned == 0 {
+					return true
+				}
+				time.Sleep(25 * time.Millisecond)
+			}
+			return false
+		default:
+		}
+		if err != nil || result == w.WAIT_OBJECT_0 {
+			w.TerminateJobObject(job, 1)
+			return false
+		}
+		if mode == "session" && members.refresh(job) {
+			rows := []point{}
+			next := map[uint32]sample{}
+			for _, id := range members.IDs[:members.Count] {
+				if row, s, ok := measure(uint32(id), last); ok {
+					rows = append(rows, row)
+					next[row.PID] = s
+				}
+			}
+			last = next
+			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1), "processes": rows})
+		}
+	}
+}

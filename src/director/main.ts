@@ -1,35 +1,34 @@
-import { app, clipboard, nativeTheme, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
-import { isAbsolute, join, resolve } from 'node:path'
+import { app, clipboard, nativeTheme, ipcMain, Menu } from 'electron'
+import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import {
-  realpathSync,
-  statSync,
-  existsSync,
-  readFileSync,
-  writeFileSync,
-  renameSync
-} from 'node:fs'
+import { realpathSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { serve } from './commands'
-import { saveBoard, add, installCommands, defaults, type View, type Command } from './shared'
+import { add, installation, defaults, type View, type Command } from './shared'
 import { makeChat, root, sessions } from './sessions'
 import { catalog, validateModel } from './catalog'
 import { capacity } from '../shared/agent-map/resources'
 import { measure } from './usage'
 import { closeCounters } from '../main/memory/map-computer'
 import { lifecycle } from './lifecycle'
-import { migrateRoles, roleFits } from '../shared/agent-map/roles'
+import { roleFits } from '../shared/agent-map/roles'
+import { restore, chooseFolder, about } from './setup'
+import { initialize, discover, socket, portable } from './runtime'
 
-if (!root || root !== resolve(__dirname, '../../../data')) {
-  throw new Error('Use Director start.sh')
+import { desktop } from './window'
+import { runs, save, switchRun } from './runs'
+initialize()
+if (process.platform === 'linux') {
+  app.setDesktopName('director.desktop')
 }
 app.setName('Director')
 app.setPath('userData', join(root, 'director'))
+app.setPath('sessionData', join(root, 'director'))
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
   void app.whenReady().then(start)
 }
-function start() {
+async function start() {
   if (process.platform === 'linux' && !process.env.XDG_CURRENT_DESKTOP && !process.env.GTK_THEME) {
     nativeTheme.themeSource = 'dark'
   }
@@ -43,47 +42,13 @@ function start() {
         roles: defaults,
         theme: 'system'
       }
-  view.roles = migrateRoles(view.roles)
+  await restore(view)
   view.unknownTheme = nativeTheme.themeSource === 'dark'
-  view.available = (['claude', 'codex'] as const).filter(
-    (k) => process.env[`ORCA_MAP_${k.toUpperCase()}`]
-  )
-  for (const n of view.board.nodes) {
-    n.retired = false
-    n.closing = false
-    n.tasks = 0
-    n.context = undefined
-    if (n.kept) {
-      n.state = 'Idle'
-      n.line = 'Waiting for work'
-    }
-    if (!n.kept && !n.archived && n.state !== 'Done') {
-      n.state = 'Stopped'
-      n.line = 'Session closed'
-    }
-    n.pending = undefined
-    n.question = false
-  }
-  view.plan = undefined
-  const checking = process.argv.includes('--director-live-check')
+  const checking = !portable && process.argv.includes('--director-live-check')
   if (checking && !view.folder && !view.board.nodes.length) {
     view.folder = realpathSync(join(root, 'workspace'))
   }
-  const hidden = process.env.ORCA_BACKGROUND_LAUNCH === '1'
-  const win = new BrowserWindow({
-    width: 1440,
-    height: 900,
-    minWidth: 620,
-    minHeight: 540,
-    title: 'Director',
-    show: !hidden,
-    webPreferences: {
-      preload: join(__dirname, 'preload.cjs'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false
-    }
-  })
+  const win = desktop(view)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_web, _permission, cb) => cb(false))
@@ -93,28 +58,38 @@ function start() {
         n.background = host.team.count(n)
       }
     }
-    writeFileSync(
-      `${state}.next`,
-      JSON.stringify({
-        ...view,
-        available: [],
-        plan: undefined,
-        board: saveBoard(view.board)
-      }),
-      { mode: 0o600 }
-    )
-    renameSync(`${state}.next`, state)
+    save(state, view)
     if (!win.isDestroyed()) {
       win.webContents.send('view', view)
     }
   }
   const host = sessions(view, update)
   const jobs = lifecycle(view, host, update)
-  const server = serve(join(root, 'director.sock'), host.execute)
+  const server = serve(socket, host.execute)
   const interval = setInterval(jobs.sweep, 2000)
   void measure()
+  let switching = false
   let starting = false
   async function act(c: Command) {
+    if (c.action === 'window') {
+      if (c.text === 'close') {
+        win.close()
+      }
+      if (c.text === 'minimize') {
+        win.minimize()
+      }
+      if (c.text === 'maximize') {
+        if (win.isMaximized()) {
+          win.unmaximize()
+        } else {
+          win.maximize()
+        }
+      }
+      return !win.isDestroyed() && win.isMaximized()
+    }
+    if (switching) {
+      throw new Error('Opening run.')
+    }
     const n = view.board.nodes.find((x) => x.id === c.id)
     const text = c.text?.trim() ?? ''
     if ((n?.closing || n?.removed) && c.action !== 'select') {
@@ -133,7 +108,7 @@ function start() {
         return
       case 'install':
         if (c.agent) {
-          await clipboard.writeText(installCommands[c.agent])
+          await clipboard.writeText(installation(view)[c.agent])
         }
         return
       case 'manager': {
@@ -159,26 +134,19 @@ function start() {
         }
         return data
       }
-      case 'folder': {
-        if (view.board.nodes.length) {
-          throw new Error('Finish the current run before changing folders.')
-        }
-        if (text) {
-          const path = text.startsWith('~/')
-            ? join(process.env.ORCA_MAP_TERMINAL_HOME!, text.slice(2))
-            : text
-          if (!isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
-            throw new Error('Enter an existing absolute folder path.')
-          }
-          view.folder = resolve(path)
-          break
-        }
-        const folder = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
-        if (!folder.canceled) {
-          view.folder = folder.filePaths[0]
-        }
+      case 'folder':
+        await chooseFolder(view, win, text)
         break
-      }
+      case 'about':
+        return about()
+      case 'connect':
+        if (view.board.nodes.length || starting) {
+          throw new Error('Start a new run first.')
+        }
+        await discover(view, text === 'ubuntu')
+        view.folder = ''
+        view.error = undefined
+        break
       case 'theme':
         view.theme = text
         break
@@ -220,7 +188,7 @@ function start() {
         if (n) {
           jobs.select(n.id)
         }
-        return
+        break
       case 'stop':
         if (n) {
           host.close(n)
@@ -254,27 +222,49 @@ function start() {
       case 'approve':
         await jobs.approve()
         break
-      case 'new': {
-        if (view.board.nodes.some((x) => x.kept || x.closing)) {
-          throw new Error('Remove always on Managers before starting another run.')
+      case 'continue':
+      case 'continueAll': {
+        const pending = view.board.nodes.filter(
+          (x) => x.state === 'Paused' && !x.archived && (c.action === 'continueAll' || x === n)
+        )
+        if (pending.length) {
+          await host.preflight()
+          for (const x of pending) {
+            if (x.state === 'Paused' && view.board.nodes.includes(x)) {
+              host.say(
+                x,
+                'Continue the work interrupted when Director closed. Check current progress before repeating any step.'
+              )
+            }
+          }
         }
+        return
+      }
+      case 'runs':
+        return runs(view)
+      case 'openRun':
+      case 'new': {
         if (
-          view.board.nodes.some((x) => x.question || host.changing(x.id) || x.state === 'Working')
+          starting ||
+          view.board.nodes.some(
+            (x) => x.closing || host.changing(x.id) || x.question || x.state === 'Working'
+          )
         ) {
           throw new Error('Finish or stop active work first.')
         }
-        for (const node of view.board.nodes) {
-          host.close(node)
-        }
-        writeFileSync(
-          join(root, `run-${view.board.run}.json`),
-          JSON.stringify(saveBoard(view.board)),
-          {
-            mode: 0o600
+        switching = true
+        try {
+          const previous = view.board.nodes
+          if (!(await switchRun(view, win, c.action === 'openRun' ? text : undefined))) {
+            return
           }
-        )
-        view.board = { nodes: [], areas: [], run: randomUUID() }
-        view.plan = undefined
+          for (const node of previous) {
+            host.close(node)
+          }
+          jobs.select(view.selected ?? '')
+        } finally {
+          switching = false
+        }
         break
       }
     }

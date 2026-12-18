@@ -1,0 +1,165 @@
+import { useRef, useState, useLayoutEffect, type CSSProperties } from 'react'
+import type { Limit } from '../shared/agent-map/resources'
+import { Logo } from './Conversation'
+const arc = 'M3.5 42A36.5 36.5 0 0 1 76.5 42',
+  len = Math.PI * 36.5
+function color(c: string) {
+  return { '--c': `var(--${c})` } as CSSProperties
+}
+export function Gauge({
+  name,
+  value,
+  extra = '',
+  info,
+  history,
+  more,
+  retry
+}: {
+  name: string
+  value?: number
+  extra?: string
+  info?: string
+  history?: { at: number; v?: number }[]
+  more?: string
+  retry?: () => void
+}) {
+  const svg = useRef<SVGSVGElement>(null)
+  const [width, size] = useState(130)
+  useLayoutEffect(() => {
+    const el = svg.current
+    if (!el) {
+      return
+    }
+    const observer = new ResizeObserver(() => size(el.clientWidth))
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+  const v = value ?? 0
+  const bars = history?.slice(-Math.max(1, Math.floor((width + 2) / 5)) - 1)
+  return (
+    <div
+      className="sys-t"
+      role="group"
+      title={info}
+      style={color(v >= 90 ? 'max' : v >= 75 ? 'hi' : 'ok')}
+    >
+      <div className="sys-g">
+        <svg viewBox="0 0 80 46" aria-hidden="true">
+          {[
+            [0, 75],
+            [75, 90],
+            [90, 100]
+          ].map(([a, b]) => (
+            <path
+              key={a}
+              d={arc}
+              className="tr"
+              strokeDasharray={`0 ${(a / 100) * len + (a ? 1 : 0)} ${((b - a) / 100) * len - (a ? 1 : 0) - (b < 100 ? 1 : 0)} 999`}
+            />
+          ))}
+          <path className="fl" d={arc} strokeDasharray={`${(v / 100) * len} 999`} />
+        </svg>
+        <b>
+          {value == null ? '…' : Math.round(v)}
+          <i>%</i>
+        </b>
+      </div>
+      <div className="sys-d">
+        <p>
+          <b>{name}</b>
+          <em>{v >= 90 ? 'Almost full' : v >= 75 ? 'High' : ''}</em>
+        </p>
+        <p>
+          <small>{value == null && retry ? <button onClick={retry}>Retry</button> : extra}</small>
+        </p>
+        {bars ? (
+          <svg ref={svg} className="sys-s">
+            <g>
+              {bars.map(({ v, at }, i) => {
+                const h = Math.max(2, Math.round((v ?? 0) * 0.24))
+                return (
+                  v != null && (
+                    <rect
+                      key={at}
+                      x={width - 3 - (bars.length - 1 - i) * 5}
+                      y={24 - h}
+                      width={3}
+                      height={h}
+                      rx={1}
+                      className={i === bars.length - 1 ? 'now' : ''}
+                    >
+                      <title>
+                        {Math.round(v)}% · {new Date(at).toLocaleTimeString()}
+                      </title>
+                    </rect>
+                  )
+                )
+              })}
+            </g>
+          </svg>
+        ) : (
+          <small className="sys-more" title={more}>
+            {more}
+          </small>
+        )}
+      </div>
+    </div>
+  )
+}
+function when(time: number) {
+  return new Date(time).toLocaleString(undefined, {
+    weekday: 'short',
+    hour: 'numeric',
+    minute: '2-digit'
+  })
+}
+export function Limits({ limits, now }: { limits: Limit[]; now: number }) {
+  const groups = new Map<string, Limit[]>()
+  for (const l of limits) {
+    groups.set(l.account, [...(groups.get(l.account) ?? []), l])
+  }
+  return (
+    <div className="sys-l">
+      {[...groups].map(([name, rows]) => (
+        <div key={name}>
+          <div className="sys-p">
+            <Logo name={name.startsWith('Claude') ? 'claude' : 'codex'} />
+            <b>{name}</b>
+            <small />
+          </div>
+          {rows.map((l) => (
+            <div className="sys-r" key={l.window}>
+              <p>
+                <span>{l.window}</span>
+                <span>
+                  <b>{+l.left.toFixed(1)}%</b> ·{' '}
+                  <span>
+                    {l.resetLabel || l.reset
+                      ? `resets ${l.resetLabel || when(l.reset!)}`
+                      : 'reset unknown'}
+                  </span>
+                </span>
+              </p>
+              <div className="sys-m">
+                <i
+                  style={{
+                    width: `${l.left}%`,
+                    ...color(
+                      l.stale ? 'muted-foreground' : l.left < 10 ? 'max' : l.left < 25 ? 'hi' : 'ok'
+                    )
+                  }}
+                />
+              </div>
+              {!!l.out && <em>Out by {when(l.out)}</em>}
+              {l.stale && (
+                <small>
+                  {l.at ? `${Math.max(0, Math.floor((now - l.at) / 60000))} min old` : 'Stale'}
+                </small>
+              )}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
+  )
+}

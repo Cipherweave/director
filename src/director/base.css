@@ -3,3 +3,5 @@
 @source '../renderer/src/components/pane-resize';
 @source '../renderer/src/components/agent-map';
 @source './*.tsx';
+
+@source '../../design/agent-map/Team.tsx';

@@ -17,7 +17,7 @@ Optional --at ISO_TIME.
 On explicit request:
 "$DIRECTOR_CLI" orchestration manager-remove --name "Name"`
 export const defaultRoles = {
-  director: `${roles.director}\n${commands}`,
+  director: `You are the Director. You work for the user. Coordinate Managers, review results and maintain the checklist.\n${commands}`,
   manager: `${roles.manager}\n${commands}`
 }
 
@@ -32,7 +32,10 @@ Agent can be claude or codex. Use --set doing --progress "Status" for updates.`
 export function migrateRoles(saved: typeof defaultRoles) {
   const next = { ...saved }
   for (const key of ['director', 'manager'] as const) {
-    if (saved[key] === `${roles[key]}\n${phaseFourCommands}`) {
+    if (
+      saved[key] === `${roles[key]}\n${commands}` ||
+      saved[key] === `${roles[key]}\n${phaseFourCommands}`
+    ) {
       next[key] = defaultRoles[key]
     }
   }

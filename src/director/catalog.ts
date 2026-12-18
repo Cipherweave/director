@@ -1,6 +1,5 @@
-import { join } from 'node:path'
 import { createInterface } from 'node:readline'
-import { spawnProcess } from '@orca/process-host'
+import { launchProgram, stopProgram } from './runtime'
 import {
   CLAUDE_MODEL_LIST_ARGS,
   CLAUDE_MODEL_LIST_STDIN,
@@ -13,7 +12,7 @@ export function catalog(view: View, agent: Program) {
   if (!view.folder || !view.available.includes(agent)) {
     throw new Error('Select an available program and folder.')
   }
-  const key = JSON.stringify([view.folder, agent])
+  const key = JSON.stringify([view.folder, agent, view.wsl])
   let list = lists.get(key)
   if (!list) {
     list = discover(view.folder, agent).catch(() => [])
@@ -25,13 +24,12 @@ export function catalog(view: View, agent: Program) {
 function discover(folder: string, agent: Program) {
   return new Promise<Choice[]>((resolve) => {
     const claude = agent === 'claude'
-    const child = spawnProcess({
-      program: join(process.env.ORCA_MAP_ROOT!, 'programs', agent),
-      args: claude ? CLAUDE_MODEL_LIST_ARGS : ['app-server', '--listen', 'stdio://'],
-      cwd: folder,
-      env: { ...process.env },
-      stdio: 'pipe'
-    })
+    const child = launchProgram(
+      folder,
+      agent,
+      claude ? CLAUDE_MODEL_LIST_ARGS : ['app-server', '--listen', 'stdio://'],
+      'list'
+    )
     let closed = false
     const timer = setTimeout(() => finish([]), 7000)
     function finish(rows: Choice[]) {
@@ -40,7 +38,7 @@ function discover(folder: string, agent: Program) {
       }
       closed = true
       clearTimeout(timer)
-      child.kill()
+      stopProgram(child)
       resolve(rows.filter((r) => /^[a-z0-9][a-z0-9._:/[\]-]{0,95}$/i.test(r.id)))
     }
     child.on('error', () => finish([])).on('close', () => finish([]))

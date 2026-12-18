@@ -14,6 +14,7 @@ export type AgentNode = {
     | 'Waiting for you'
     | 'Waiting'
     | 'Starting'
+    | 'Paused'
     | 'Idle'
   since?: number
   start: number

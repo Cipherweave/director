@@ -19,6 +19,7 @@ export type Computer = {
   at: number
   cpu?: number
   gpu?: number
+  gpuTemperature?: number
   memory?: Usage
   windows?: Usage
   wsl?: Usage

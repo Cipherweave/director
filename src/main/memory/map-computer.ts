@@ -10,6 +10,20 @@ import { listAgentProcessRoots, readAgentProcessChat } from './agent-process-reg
 import { enumerateHostProcesses } from './host-process-index'
 import { collectSubtree } from './process-index'
 
+const native = process.platform === 'win32'
+export const jobRows = new Map<number, Computer['agents'][number]['processes']>()
+export function reportJob(pid: number, line: string): number | undefined {
+  try {
+    const v = JSON.parse(line)
+    if (Array.isArray(v.processes)) {
+      jobRows.set(pid, v.processes)
+    }
+    const count = typeof v === 'number' ? v : v.tasks
+    return Number.isSafeInteger(count) && count >= 0 ? count : undefined
+  } catch {
+    return undefined
+  }
+}
 const linux = process.platform === 'linux'
 const wsl = linux && /microsoft/i.test(os.release())
 const script = `
@@ -38,13 +52,11 @@ export function closeCounters() {
   child?.kill()
 }
 async function windows(): Promise<Win> {
-  if ((!wsl && process.platform !== 'win32') || Date.now() < retry) {
+  if (!wsl || Date.now() < retry) {
     return {}
   }
   if (!worker) {
-    const program = wsl
-      ? '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
-      : 'powershell.exe'
+    const program = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
     const child = spawnProcess({
       program,
       args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
@@ -145,7 +157,7 @@ async function gpu() {
         )
       )
       if (busy.some(Number.isFinite)) {
-        return Math.max(...busy.filter(Number.isFinite))
+        return { gpu: Math.max(...busy.filter(Number.isFinite)) }
       }
     }
     const mac = process.platform === 'darwin'
@@ -158,15 +170,20 @@ async function gpu() {
       program,
       args: mac
         ? ['-r', '-c', 'IOAccelerator']
-        : ['--query-gpu=utilization.gpu', '--format=csv,noheader,nounits'],
+        : ['--query-gpu=utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits'],
       timeoutMs: 1500,
       maxOutputBytes: 1024 * 1024
     })
-    const values = mac
-      ? [Number(r.stdout.match(/"Device Utilization %"\s*=\s*(\d+)/)?.[1])]
-      : r.stdout.trim().split(/\s+/).filter(Boolean).map(Number)
-    if (r.code === 0 && values.some(Number.isFinite)) {
-      return Math.max(...values.filter(Number.isFinite))
+    const rows = mac
+      ? [[Number(r.stdout.match(/"Device Utilization %"\s*=\s*(\d+)/)?.[1])]]
+      : r.stdout
+          .trim()
+          .split(/\r?\n/)
+          .filter(Boolean)
+          .map((line) => line.split(',').map(Number))
+    const row = rows.filter(([load]) => Number.isFinite(load)).sort(([a], [b]) => b - a)[0]
+    if (r.code === 0 && row) {
+      return { gpu: row[0], gpuTemperature: Number.isFinite(row[1]) ? row[1] : undefined }
     }
   } catch {}
   gpuRetry = Date.now() + 60000
@@ -176,18 +193,22 @@ async function agents() {
   if (!roots.length) {
     return []
   }
-  const index = await enumerateHostProcesses({ trackCpu: true, withStartTimes: true })
+  const index = native
+    ? undefined
+    : await enumerateHostProcesses({ trackCpu: true, withStartTimes: true })
   const seen = new Set<number>()
   return roots
     .map(({ pid, agentSessionId }) => {
       const info = agentSessionId && readAgentProcessChat(agentSessionId)
-      const rows = collectSubtree(index, pid, seen, process.platform === 'win32')
-        .flatMap((id) => {
-          seen.add(id)
-          const row = index.byPid.get(id)
-          return row ? [{ pid: id, memory: row.memory, cpu: row.cpu }] : []
-        })
-        .sort((a, b) => b.memory - a.memory)
+      const rows = (
+        index
+          ? collectSubtree(index, pid, seen, false).flatMap((id) => {
+              seen.add(id)
+              const row = index.byPid.get(id)
+              return row ? [{ pid: id, memory: row.memory, cpu: row.cpu }] : []
+            })
+          : [...(jobRows.get(pid) ?? [])]
+      ).sort((a, b) => b.memory - a.memory)
       return {
         name: info ? info.agent : 'Shared agent',
         memory: rows.reduce((s, p) => s + p.memory, 0),
@@ -236,9 +257,9 @@ export async function computer(): Promise<Computer> {
     cpu(),
     gpu(),
     agents().catch(() => []),
-    wsl || process.platform === 'win32'
+    wsl
       ? undefined
-      : statfs(os.homedir())
+      : statfs(native ? 'C:\\' : os.homedir())
           .then((d) => usage(d.bavail * d.bsize, d.blocks * d.bsize))
           .catch(() => undefined)
   ])
@@ -246,13 +267,13 @@ export async function computer(): Promise<Computer> {
   const disk = win.disk ?? volume
   return {
     at,
-    windows: win.ram,
+    windows: native ? local : win.ram,
     wsl: wsl ? local : undefined,
     memory: (percent(win.ram) ?? -1) > (percent(local) ?? -1) ? win.ram : local,
     disk,
     diskDelta: await diskChange(disk, at),
-    cpu: wsl || process.platform === 'win32' ? win.cpu : load,
-    gpu: graphics,
+    cpu: wsl ? win.cpu : load,
+    ...graphics,
     agents: tree,
     limits: []
   }

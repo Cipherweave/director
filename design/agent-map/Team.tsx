@@ -62,7 +62,7 @@ function Row({node,compact,chosen,select,now,animate,remove}:{node:AgentNode;com
  {(n as any).kept&&<small className="am-kept">Always on</small>}
  <span className="am-state">{n.state}</span>
  {!compact&&n.start>0&&<small className="am-clock">{time}</small>}</span>
- {!compact&&(current?<Rolling node={n}/>:<span className="am-roll"><span><Work text={n.line} active={false}/></span></span>)}</>
+ {!compact&&(current&&n.parent?<Rolling node={n}/>:<span className="am-roll"><span><Work text={n.line} active={current&&live}/></span></span>)}</>
  return <div className={compact?"am-content am-compact":"am-content"} data-state={node.state} data-new={animate}>
  <div className="am-head">
  <Button className="am-node" variant="ghost-inset" data-agent={node.id} aria-pressed={chosen} data-current={chosen} onClick={()=>select(node)}>
@@ -139,7 +139,7 @@ function Detail({item,x,y,close,openAgent,tell}:{item:any;x:number;y:number;clos
  <footer>{item.state!=='done'&&<Button variant="ghost" size="sm" onClick={tell}>Tell the Director</Button>}<span style={{flex:1}}/><Button variant="ghost" size="sm" onClick={openAgent}>Open {d.agent}<ChevronRight/></Button></footer>
  </div>,document.body)
 }
-export function Team({board,selected,select,tell,controls,paused=false,grow=false,add,remove}:{board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:any)=>void;controls?:ReactNode;paused?:boolean;grow?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
+export function Team({children,empty,board,selected,select,tell,controls,paused=false,grow=false,add,remove}:{children?:ReactNode;empty?:ReactNode;board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:any)=>void;controls?:ReactNode;paused?:boolean;grow?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
  const [adding,setAdding]=useState<{right:number;top:number}|null>(null)
  const {nodes,areas}=board
  const [root,...rest]=nodes
@@ -167,8 +167,8 @@ export function Team({board,selected,select,tell,controls,paused=false,grow=fals
  const children=rest.filter(c=>c.parent===n.id)
  const dense=children.length>4
  const done=dense?children.filter(c=>c.state==='Done'):[]
- const branch=(c:AgentNode)=><Branch key={c.id} leaving={c.leaving} animate={!initial.has(c.id)}>{row(c,dense)}</Branch>
- return <Branch key={n.id} leaving={n.leaving} animate={!initial.has(n.id)}>{row(n)}
+ const branch=(c:AgentNode)=><Branch key={c.id} leaving={c.retired||!!('leaving' in c&&c.leaving)} animate={!initial.has(c.id)}>{row(c,dense)}</Branch>
+ return <Branch key={n.id} leaving={n.retired||!!('leaving' in n&&n.leaving)} animate={!initial.has(n.id)}>{row(n)}
  {children.length>0&&<div className="am-children">{children.filter(c=>!done.includes(c)).map(branch)}
  {done.length>0&&<><Button variant="ghost-inset" size="sm" className="am-finished" aria-expanded={!!fold[n.id]} onClick={()=>toggle({...fold,[n.id]:!fold[n.id]})}><ChevronRight/>{done.length} done</Button><Fold open={!!fold[n.id]}>{done.map(branch)}</Fold></>}
  </div>}</Branch>
@@ -194,7 +194,7 @@ export function Team({board,selected,select,tell,controls,paused=false,grow=fals
  const j=({ArrowDown:i+1,ArrowRight:i+1,ArrowUp:i-1,ArrowLeft:i-1,Home:0,End:buttons.length-1} as Record<string,number>)[e.key]
  if(j!==undefined){e.preventDefault();buttons[Math.max(0,Math.min(j,buttons.length-1))]?.focus()}
  }}>
- <div className="am-root" data-alone={managers.every(m=>(m as any).leaving)}>{row(root)}</div>
+ <div className="am-root" data-alone={managers.every(m=>m.retired)}>{root?row(root):empty}</div>
  {managers.length>0&&<div className="am-columns" data-pair={pair}>{cols.map((c,i)=><div key={i}>{c.map(manager)}</div>)}</div>}
  </div>
  <div className="am-list scrollbar-sleek"><div className="am-title"><ListChecks size={16}/><strong>Checklist</strong><small>{checks.some(c=>c.state!=='done')?checks.filter(c=>c.state!=='done').length+' open':'All done'}</small></div>
@@ -214,5 +214,5 @@ export function Team({board,selected,select,tell,controls,paused=false,grow=fals
  <Fold open={open}>{here.map((item:any)=><Task key={item.id} item={item} leaving={item.filing} state={item.state==='done'?'done':working(item)?'doing':'open'} open={seen?.item.id===item.id} onOpen={(item,x,y)=>look(seen?.item.id===item.id?null:{item,x,y})}/>)}</Fold></div>
  })}
  {seen&&(()=>{const item=checks.find(c=>c.id===seen.item.id)??seen.item;return <Detail item={{...item,state:item.state==='done'?'done':working(item)?'doing':'open'}} x={seen.x} y={seen.y} close={()=>look(null)} openAgent={()=>{const n=nodes.find(n=>n.name===item.detail.agent);if(n)select(n);look(null)}} tell={()=>{tell(item);look(null)}}/>})()}
- </div></div></div>
+ </div></div>{children}</div>
 }

@@ -163,7 +163,7 @@ export function idlePrompt(screen: string) {
     /^[▝▜█▀ ]+(?:Haiku|Sonnet|Opus|Fable) [\d.]+(?: with [a-z]+ effort)? · Claude [\w ]+$/.test(
       header[1]
     ) &&
-    /^[▝ ]+(?:~|\/)[^❯]*$/.test(header[2]) &&
+    /^[▝ ]+(?:~|\/|[A-Za-z]:[\\/])[^❯]*$/.test(header[2]) &&
     (!header[3] || /^● \w+ · \/effort$/.test(header[3])) &&
     footer.length === 1 &&
     /^(?:\? for shortcuts|⏵⏵ (?:auto mode on|accept edits on) \(shift\+tab to cycle\)(?: · ← (?:for agents|\d+ agents?))?)$/.test(

@@ -1,8 +1,39 @@
 # Director
 
-Built on Orca by Lovecast Inc. The original [MIT license](LICENSE) applies.
+Director brings Claude Code and Codex into one desktop workspace. Give the Director a goal and follow the work as managers and helpers take on different parts. Open any conversation, review the checklist, and see how much computer capacity and plan usage remain.
 
-The Ubuntu and WSLg release uses the Director entry in `src/director`. Build into a fresh absolute directory with `bash config/agent-map/stage.sh /absolute/path/to/stage` after installing the workspace dependencies. Run its `start.sh` from the terminal where Claude Code or Codex is already set up. The Director CLI is private to that installation. No global shell installation is required.
+[![Download Director for Windows 10 or 11 x64](docs/assets/director/windows.svg)](https://github.com/Cipherweave/director/releases/latest/download/Director-Setup-x64.exe)
+[![Download Director for Linux x64](docs/assets/director/linux.svg)](https://github.com/Cipherweave/director/releases/latest/download/Director-x64.AppImage)
+
+**Windows will warn about an unknown publisher.** This installer is unsigned. Only continue if you trust the download. Both buttons point to the [latest published release](https://github.com/Cipherweave/director/releases). They become active once a release with these files is public.
+
+![Director showing a sample pilot project, team conversations, checklists and limits with sample data](docs/assets/director/workspace.png)
+
+## Start a project
+
+1. On **Windows**, open the installer and find **Director** in Start. It installs for your account without administrator access. On **Linux**, make the AppImage executable in its file properties and open it.
+2. Choose Claude Code or Codex. If you have neither, copy one install command from **Connect** and run it in PowerShell on Windows or your terminal on Linux. Open that program and sign in there. Return to Director and choose **Check again**. If your programs already run in Ubuntu on Windows, select **Use the programs in WSL (Ubuntu)**.
+3. Choose a folder you trust, select **Start a Director**, and describe what you want. Try “Review this project and tell me how it works. Leave the files unchanged.”
+
+Your programs use their own permissions and accounts. Their normal usage charges and plan limits apply. For Claude limits, wait for a reply before choosing **Check**. If Claude needs a decision, open it yourself in that folder.
+
+## Return to your work
+
+Open Director again to return to the same run. Idle agents resume their conversations on your next message. If a program no longer has the session, Director tells you and passes along the saved chat. Work interrupted by closing the app stays paused until you choose **Continue** or **Continue all**. Background programs stop when Director closes.
+
+Click the agent name above the conversation to find **New run**, earlier runs and **About Director**. Starting a new run keeps the old one. If an older run has no saved folder, choose the folder it originally used.
+
+## Privacy and updates
+
+Director never reads your login files, asks for a provider token, or switches accounts. It saves conversations and settings locally. Your chosen programs handle sign in and send work to their services.
+
+Director sends no telemetry. Opening **About Director** checks GitHub for a newer release. Director never downloads or installs an update automatically.
+
+Windows stores the app and your data separately under `%LOCALAPPDATA%\Director`. Uninstalling keeps your data unless you explicitly choose to erase it. Linux stores data under `~/.local/share/director-appimage/data`.
+
+[Build instructions and platform notes](config/agent-map/README.md)
+
+Built on Orca by Lovecast Inc. (MIT). [License](LICENSE)
 
 <details>
 <summary>Original upstream documentation and credits</summary>

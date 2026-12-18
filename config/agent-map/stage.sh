@@ -11,5 +11,7 @@ done
 mv "$base/runtime/electron" "$base/runtime/director-desktop"
 install -m 700 config/agent-map/start.sh "$base/"
 install -m 700 config/agent-map/{agent,director,supervise.py} "$base/bin/"
+cp -a config/agent-map/icons "$base/"
+install -m 600 design/agent-map/director.svg "$base/icons/"
 node config/agent-map/build.mjs "$base"
 printf '%s\n' 'director.private.v1' > "$base/.director-install"

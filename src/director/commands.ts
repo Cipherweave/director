@@ -7,7 +7,7 @@ export function serve(
   path: string,
   execute: (args: string[], caller?: string) => Promise<unknown>
 ) {
-  if (existsSync(path)) {
+  if (process.platform !== 'win32' && existsSync(path)) {
     if (!lstatSync(path).isSocket()) {
       throw new Error('Director socket path occupied')
     }
@@ -43,7 +43,11 @@ export function serve(
         .catch((error) => socket.end(JSON.stringify({ ok: false, error: String(error) })))
     })
   })
-  server.listen(path, () => chmodSync(path, 0o600))
+  server.listen(path, () => {
+    if (process.platform !== 'win32') {
+      chmodSync(path, 0o600)
+    }
+  })
   return server
 }
 export function flags(args: string[]) {

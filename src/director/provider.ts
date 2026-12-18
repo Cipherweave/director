@@ -1,14 +1,17 @@
+import { claudeFrame } from './claude'
 import type { Frame } from './frame'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
-import { join } from 'node:path'
-import { spawnProcess } from '@orca/process-host'
+import { launchProgram, providerPath, portable, stopProgram } from './runtime'
+import { jobRows, reportJob } from '../main/memory/map-computer'
 import { registerAgentProcess, noteAgentProcessChat } from '../main/memory/agent-process-registry'
 import { activity } from './activity'
 import { observe } from './usage'
 import type { Chat } from './shared'
 
 export type Event = {
+  conversation?: string
+  rejected?: boolean
   say?: string
   note?: string
   command?: string
@@ -21,12 +24,20 @@ export type Event = {
   context?: number
   model?: string
 }
-export function provider(folder: string, node: Chat, prompt: string, receive: (e: Event) => void) {
+export function provider(
+  folder: string,
+  node: Chat,
+  prompt: string,
+  receive: (e: Event) => void,
+  resume?: string
+) {
+  let seeking = !!resume
   const token = randomUUID()
   const claude = node.agent === 'claude'
   const args = claude
     ? [
         '-p',
+        ...(resume ? ['--resume', resume] : []),
         '--verbose',
         '--input-format',
         'stream-json',
@@ -38,24 +49,17 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
         ...(node.effort ? ['--effort', node.effort] : [])
       ]
     : ['app-server', '--listen', 'stdio://']
-  const child = spawnProcess({
-    program: '/usr/bin/python3',
-    args: [
-      '-I',
-      join(process.env.ORCA_MAP_ROOT!, '../bin/supervise.py'),
-      join(process.env.ORCA_MAP_ROOT!, 'programs', node.agent),
-      ...args
-    ],
-    env: { ...process.env, DIRECTOR_CALLER: token },
-    cwd: folder,
-    stdio: ['pipe', 'pipe', 'pipe', 'pipe']
-  })
+  const child = launchProgram(folder, node.agent, args, 'session', token)
   let closed = false
-  const status = child.stdio[3]
+  const status = portable ? child.stderr : child.stdio[3]
   if (status && 'read' in status) {
     createInterface({ input: status }).on('line', (line) => {
-      if (!closed) {
-        receive({ tasks: Number(line) })
+      if (closed || !child.pid) {
+        return
+      }
+      const tasks = reportJob(child.pid, line)
+      if (tasks != null && tasks !== (node.tasks ?? 0)) {
+        receive({ tasks })
       }
     })
   }
@@ -73,7 +77,10 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
     }
     closed = true
     unlink()
-    child.kill()
+    if (child.pid) {
+      jobRows.delete(child.pid)
+    }
+    stopProgram(child)
   }
   const send = (v: unknown) => {
     if (!closed) {
@@ -126,56 +133,25 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
       return
     }
     if (claude) {
-      if (f.type === 'system' && f.subtype === 'init' && f.model) {
-        receive({ model: f.model })
+      if (seeking && f.type === 'result' && f.is_error) {
+        receive({ rejected: true })
+        return
       }
-      if (f.type === 'rate_limit_event') {
-        observe('claude', f)
-      }
-      if (f.type === 'assistant') {
-        for (const part of f.message?.content ?? []) {
-          if (part.type === 'text' && part.text) {
-            receive({
-              say: part.text,
-              model: f.message?.model
-            })
-          }
-          if (part.type === 'tool_use') {
-            receive(activity(part.name ?? 'tool', part.input))
-          }
+      if (
+        (f.type === 'system' && f.subtype === 'init') ||
+        f.type === 'assistant' ||
+        f.type === 'control_request'
+      ) {
+        seeking = false
+        if (f.session_id || f.model) {
+          receive({ conversation: f.session_id, model: f.model })
         }
       }
-      if (f.type === 'result') {
-        receive(
-          f.is_error
-            ? { failure: 'Claude could not finish. Check sign in and permissions in the terminal.' }
-            : { done: true }
-        )
-      }
-      if (f.type === 'control_request') {
-        const request = f.request
-        if (request?.subtype !== 'can_use_tool') {
-          send({
-            type: 'control_response',
-            response: { subtype: 'error', request_id: f.request_id, error: 'Unsupported request' }
-          })
-          return
-        }
-        receive({
-          question: `Allow ${request.tool_name}? ${JSON.stringify(request.input)}`,
-          answer: (ok) =>
-            send({
-              type: 'control_response',
-              response: {
-                subtype: 'success',
-                request_id: f.request_id,
-                response: ok
-                  ? { behavior: 'allow', updatedInput: request.input }
-                  : { behavior: 'deny', message: 'Declined by user' }
-              }
-            })
-        })
-      }
+      claudeFrame(f, receive, send)
+      return
+    }
+    if (seeking && f.id === 2 && f.error) {
+      receive({ rejected: true })
       return
     }
     if (f.error) {
@@ -188,11 +164,21 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
       send({ method: 'initialized', params: {} })
       send({
         id: 2,
-        method: 'thread/start',
-        params: { cwd: folder, ...(node.model ? { model: node.model } : {}) }
+        method: resume ? 'thread/resume' : 'thread/start',
+        params: {
+          ...(resume ? { threadId: resume } : {}),
+          cwd: providerPath(folder),
+          ...(node.model ? { model: node.model } : {})
+        }
       })
     } else if (f.id === 2 && !f.method && typeof f.result === 'object' && f.result?.thread) {
       thread = f.result.thread.id
+      if (resume && thread !== resume) {
+        receive({ rejected: true })
+        return
+      }
+      seeking = false
+      receive({ conversation: thread })
       if (f.result.reasoningEffort && !node.effort) {
         receive({ effort: f.result.reasoningEffort })
       }
@@ -258,12 +244,18 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
   function failed() {
     if (!closed) {
       stop()
-      receive({ failure: 'Provider stopped. Check the terminal program and login.' })
+      receive(
+        seeking
+          ? { rejected: true }
+          : { failure: 'Provider stopped. Check the terminal program and login.' }
+      )
     }
   }
   child.on('error', failed).on('close', failed)
   child.stdin.on('error', failed)
-  child.stderr.resume()
+  if (!portable) {
+    child.stderr.resume()
+  }
   createInterface({ input: child.stdout }).on('line', (line) => {
     if (closed) {
       return

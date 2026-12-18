@@ -240,6 +240,8 @@ export function workers(
   function tick() {
     for (const n of view.board.nodes) {
       if (
+        n.restored ||
+        n.state === 'Paused' ||
         !n.kept ||
         n.closing ||
         !n.wake ||

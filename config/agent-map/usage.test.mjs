@@ -1,29 +1,59 @@
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { copyFileSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 
 const dir = mkdtempSync(join(tmpdir(), 'director-usage-'))
+const portable = process.argv[2] === '--portable'
+const win = process.platform === 'win32'
 const require = createRequire(import.meta.url)
 process.env.ORCA_MAP_ROOT = dir
+const program = join(dir, 'programs')
+mkdirSync(program)
+if (portable) {
+  const bin = join(dir, 'director/bin')
+  mkdirSync(bin, { recursive: true })
+  copyFileSync(process.argv[3], join(bin, win ? 'director.exe' : 'director'))
+  Object.assign(process.env, {
+    HOME: dir,
+    USERPROFILE: dir,
+    LOCALAPPDATA: dir,
+    APPDATA: dir,
+    ORCA_FAKE: 'forbidden',
+    PATH: program
+  })
+}
+
 await build({
   bundle: true,
+  conditions: ['orca-source'],
+  define: { 'process.env.DIRECTOR_PACKAGED': JSON.stringify(portable ? '1' : '0') },
   platform: 'node',
-  entryPoints: [
-    'src/director/usage-screen.ts',
-    'src/director/limits.ts',
-    'src/main/memory/map-limits.ts'
-  ],
-  outdir: dir,
-  outExtension: { '.js': '.cjs' }
+  stdin: {
+    resolveDir: process.cwd(),
+    contents: `
+ export * from './src/director/runtime'
+ export * from './src/director/usage-screen'
+ export * from './src/director/limits'
+ export * from './src/main/memory/map-limits'
+ `
+  },
+  outfile: join(dir, 'director/fixture.cjs')
 })
-const { usageScreen, parseUsage, idlePrompt } = require(join(dir, 'director/usage-screen.cjs'))
-const { claudeUsage, quotaReader } = require(join(dir, 'director/limits.cjs'))
-const { limitsReader } = require(join(dir, 'main/memory/map-limits.cjs'))
+const {
+  usageScreen,
+  parseUsage,
+  idlePrompt,
+  claudeUsage,
+  quotaReader,
+  limitsReader,
+  initialize,
+  discover
+} = require(join(dir, 'director/fixture.cjs'))
 const now = Date.parse('2025-12-17T20:00Z')
-const captured = process.argv[2] && readFileSync(process.argv[2])
+const captured = process.argv[2] && !portable && readFileSync(process.argv[2])
 if (captured) {
   const screen = usageScreen()
   let best = []
@@ -55,11 +85,41 @@ if (captured) {
     windows.map((x) => [x.window, x.left, x.resetLabel])
   )
 }
-const program = join(dir, 'programs')
-mkdirSync(program)
-writeFileSync(
-  join(program, 'claude'),
-  `#!/usr/bin/python3
+if (portable) {
+  const fake = join(program, 'fixture.cjs')
+  writeFileSync(
+    fake,
+    `const fs=require('node:fs')
+ if(Object.keys(process.env).some(k=>/^ORCA_/i.test(k))||!process.env.DIRECTOR_CLI)process.exit(19)
+ if(!process.stdin.isTTY)process.exit(20)
+ process.stdin.setRawMode(true)
+ process.stdout.write(fs.readFileSync('initial'))
+ setTimeout(()=>process.stdout.write(fs.readFileSync('later')),170)
+ process.stdin.on('data',chunk=>{
+ fs.appendFileSync('input',chunk)
+ if(fs.readFileSync('input','utf8')==='/usage\\r')process.stdout.write('\\x1b[2J\\x1b[HCurrent week (all models)\\r\\n12% used\\r\\nResets Dec 24, 1pm (America/Toronto)\\r\\n')
+ })
+ `
+  )
+  if (win) {
+    copyFileSync(process.execPath, join(program, 'node.exe'))
+    writeFileSync(
+      join(program, 'claude.cmd'),
+      '@echo off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\nIF EXIST "%dp0%\\node.exe" (\nSET "_prog=%dp0%\\node.exe"\n) ELSE (\nSET "_prog=node"\nSET PATHEXT=%PATHEXT:;.JS;=;%\n)\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\\fixture.cjs" %*\n'
+    )
+  } else {
+    writeFileSync(join(program, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${fake}"\n`, {
+      mode: 0o700
+    })
+  }
+  initialize()
+  const view = {}
+  await discover(view)
+  assert.ok(view.available.includes('claude'))
+} else {
+  writeFileSync(
+    join(program, 'claude'),
+    `#!/usr/bin/python3
 import os,tty,time
 tty.setraw(0)
 os.write(1,open('initial','rb').read())
@@ -71,8 +131,9 @@ if data==b'/usage\\r':
  os.write(1,b'\\x1b[2J\\x1b[HCurrent week (all models)\\r\\n12% used\\r\\nResets Dec 24, 1pm (America/Toronto)\\r\\n')
 time.sleep(5)
 `,
-  { mode: 0o700 }
-)
+    { mode: 0o700 }
+  )
+}
 const idle =
   ' ▐▛███▛█   Claude Code v2.1.352\r\n▝▜██████▀  Fable 5.2 with high effort · Claude Ultra\r\n ▝▝   ▝▝   ~/sample\r\n────────────\r\n❯ Try "hello"\r\n────────────\r\n  ? for shortcuts\r\n'
 for (const [name, notice, error] of [

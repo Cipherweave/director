@@ -1,4 +1,4 @@
-import { spawnProcess } from '@orca/process-host'
+import { launchProgram, stopProgram } from './runtime'
 import { setClaudeWindows } from './usage'
 import { dialog, idlePrompt, parseUsage, usageScreen } from './usage-screen'
 import type { Program, View } from './shared'
@@ -8,13 +8,7 @@ const unknown =
   'Claude is not at its usual prompt. Open Claude in this folder and check /usage in the terminal.'
 export function claudeUsage(folder: string) {
   const terminal = usageScreen()
-  const child = spawnProcess({
-    program: '/usr/bin/script',
-    args: ['-qefc', 'stty rows 90 cols 150; exec "$ORCA_MAP_ROOT/programs/claude"', '/dev/null'],
-    cwd: folder,
-    env: { ...process.env, SHELL: '/bin/sh', TERM: 'xterm-256color' },
-    stdio: 'pipe'
-  })
+  const child = launchProgram(folder, 'claude', [], 'pty')
   return new Promise<boolean>((resolve, reject) => {
     let sent = false,
       closed = false,
@@ -32,7 +26,7 @@ export function claudeUsage(folder: string) {
       closed = true
       clearTimeout(timeout)
       clearTimeout(settle)
-      child.kill()
+      stopProgram(child)
       terminal.dispose()
       if (error) {
         reject(new Error(error))

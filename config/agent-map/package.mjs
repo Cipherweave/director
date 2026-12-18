@@ -1,0 +1,126 @@
+import { createRequire } from 'node:module'
+import { execFileSync } from 'node:child_process'
+import {
+  writeFileSync,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  realpathSync
+} from 'node:fs'
+import { join, resolve } from 'node:path'
+import { build, Platform, Arch } from 'electron-builder'
+
+const cross = process.platform === 'linux' && process.argv[3] === '--windows-dist'
+const windows = process.platform === 'win32' || cross
+if (process.arch !== 'x64' || (!windows && process.platform !== 'linux')) {
+  throw new Error('Build Director on x64 Windows or Linux.')
+}
+const dest = resolve(process.argv[2])
+const unpacked = process.argv.includes('--dir')
+const version = process.env.DIRECTOR_VERSION ?? '1.0.0'
+if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
+  throw new Error('Use a version like 1.0.0')
+}
+if (existsSync(dest)) {
+  throw new Error('Choose a new output folder')
+}
+const projectDir = join(dest, 'runtime/resources/app')
+const output = join(dest, 'packages')
+const run = (file, args, options) =>
+  execFileSync(file, args, { stdio: 'inherit', windowsHide: true, ...options })
+run(process.execPath, ['config/agent-map/build.mjs', dest, '--portable', version])
+copyFileSync('config/agent-map/host/NOTICE.txt', join(projectDir, 'NOTICE.txt'))
+for (const os of windows ? ['windows', 'linux'] : ['linux']) {
+  const dir = join(projectDir, 'bin', windows && os === 'linux' ? 'ubuntu' : '')
+  mkdirSync(dir, { recursive: true })
+  run(
+    'go',
+    [
+      'build',
+      '-mod=readonly',
+      '-buildvcs=false',
+      '-trimpath',
+      '-ldflags=-s -w',
+      '-o',
+      join(dir, os === 'windows' ? 'director.exe' : 'director'),
+      '.'
+    ],
+    {
+      cwd: resolve('config/agent-map/host'),
+      env: { ...process.env, GOOS: os, GOARCH: 'amd64', CGO_ENABLED: '0' }
+    }
+  )
+}
+const electronDist = realpathSync(cross ? process.argv[4] : 'node_modules/electron/dist')
+await build({
+  projectDir,
+  publish: 'never',
+  targets: (windows ? Platform.WINDOWS : Platform.LINUX).createTarget(
+    windows || unpacked ? 'dir' : 'AppImage',
+    Arch.x64
+  ),
+  config: {
+    appId: 'io.github.cipherweave.director',
+    extraMetadata: windows ? {} : { desktopName: 'director.desktop' },
+    productName: 'Director',
+    electronDist,
+    electronVersion: readFileSync(join(electronDist, 'version'), 'utf8').trim(),
+    directories: { output },
+    asar: false,
+    npmRebuild: false,
+    toolsets: { appimage: '1.0.3' },
+    files: ['**/*'],
+    linux: {
+      category: 'Development',
+      icon: resolve('config/agent-map/icons'),
+      executableName: 'director',
+      artifactName: 'Director-x64.AppImage'
+    },
+    win: { signAndEditExecutable: false }
+  }
+})
+if (windows) {
+  const require = createRequire(import.meta.url)
+  const builder = createRequire(
+    require.resolve('app-builder-lib', { paths: [require.resolve('electron-builder')] })
+  )
+  const { NtExecutable, NtExecutableResource, Resource, Data } = builder('resedit')
+  const path = join(output, 'win-unpacked', 'Director.exe')
+  const exe = NtExecutable.from(readFileSync(path), { ignoreCert: true })
+  const res = NtExecutableResource.from(exe)
+  const icons = Data.IconFile.from(readFileSync('config/agent-map/icons/director.ico')).icons.map(
+    (i) => i.data
+  )
+  const groups = Resource.IconGroupEntry.fromEntries(res.entries)
+  if (!groups.length) {
+    throw new Error('Missing executable icon')
+  }
+  for (const group of groups) {
+    Resource.IconGroupEntry.replaceIconsForResource(res.entries, group.id, group.lang, icons)
+  }
+  res.outputResource(exe)
+  writeFileSync(path, Buffer.from(exe.generate()))
+}
+if (windows && !unpacked) {
+  const compiler = cross
+    ? 'makensis'
+    : join(process.env['ProgramFiles(x86)'], 'NSIS', 'makensis.exe')
+  const flag = cross ? '-' : '/'
+  run(compiler, [
+    `${flag}V2`,
+    `${flag}DOUT=${output}`,
+    `${flag}DVERSION=${version}`,
+    resolve('config/agent-map/director.nsi')
+  ])
+}
+const file = unpacked
+  ? windows
+    ? 'win-unpacked/Director.exe'
+    : 'linux-unpacked/director'
+  : windows
+    ? 'Director-Setup-x64.exe'
+    : 'Director-x64.AppImage'
+if (!existsSync(join(output, file))) {
+  throw new Error(`Missing ${file}`)
+}

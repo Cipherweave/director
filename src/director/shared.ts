@@ -1,15 +1,25 @@
 import { defaultRoles as defaults } from '../shared/agent-map/roles'
 export { defaults }
-export const installCommands = {
+export function installation(view: View) {
+  return view.windows && !view.wsl
+    ? {
+        claude: 'winget install Anthropic.ClaudeCode',
+        codex: 'winget install --id OpenAI.Codex -e'
+      }
+    : installCommands
+}
+const installCommands = {
   claude: 'curl -fsSL https://claude.ai/install.sh | bash',
-  codex: 'npm install -g @openai/codex'
+  codex: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh'
 }
 import type { AgentBoard, AgentNode } from '../shared/agent-map/types'
 import type { Resources } from '../shared/agent-map/resources'
 export type Program = 'claude' | 'codex'
 export type Chat = AgentNode & {
   agent: Program
-  messages: { from: string; text: string; command?: string }[]
+  conversation?: string
+  restored?: boolean
+  messages: { at?: number; from: string; text: string; tool?: boolean; command?: string }[]
   effort?: string
   wake?: { at: number; text: string }
   context?: number
@@ -35,8 +45,12 @@ export type Plan = {
 }
 export type View = {
   board: Board
+  selected?: string
   folder: string
   available: Program[]
+  windows?: boolean
+  wsl?: boolean
+  version?: string
   roles: typeof defaults
   theme: string
   unknownTheme?: boolean
@@ -54,7 +68,7 @@ export type Command = {
   force?: boolean
   roles?: typeof defaults
 }
-export type Sample = Resources & { miss: Record<string, number> }
+export type Sample = Resources & { diskChange?: string; miss: Record<string, number> }
 export function modelLabel(id: string) {
   if (!id || id.startsWith('<')) {
     return 'Default'
@@ -79,12 +93,12 @@ export function saveBoard(board: Board) {
     nodes: board.nodes.map((n) => ({
       ...n,
       pending: undefined,
-      messages: n.messages.map(({ text, from }) => ({ text, from }))
+      messages: n.messages.map(({ text, from, at, tool }) => ({ text, from, at, tool }))
     }))
   }
 }
 export function add(n: Chat, text: string, from = n.name) {
-  n.messages.push({ text, from })
+  n.messages.push({ text, from, at: Date.now() })
 }
 
 export type Choice = { id: string; label: string }

@@ -1,0 +1,73 @@
+name: Build Director
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Director version (for example 1.0.0)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  ORCA_BACKGROUND_LAUNCH: '1'
+  DIRECTOR_VERSION: ${{ inputs.version }}
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            file: Director-x64.AppImage
+            helper: director
+          - os: windows-latest
+            file: Director-Setup-x64.exe
+            helper: director.exe
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: config/agent-map/host/go.mod
+          cache: false
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - if: runner.os == 'Windows'
+        run: choco install nsis --yes --no-progress
+      - run: node config/agent-map/package.mjs director-build
+      - run: node config/agent-map/tree.test.mjs director-build/runtime/resources/app/bin/${{ matrix.helper }}
+      - run: node config/agent-map/usage.test.mjs --portable director-build/runtime/resources/app/bin/${{ matrix.helper }}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.file }}
+          path: director-build/packages/${{ matrix.file }}
+          if-no-files-found: error
+
+  draft:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - name: Create an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$DIRECTOR_VERSION" Director-Setup-x64.exe Director-x64.AppImage \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
+            --title "Director $DIRECTOR_VERSION" \
+            --notes "Unsigned builds. Windows will warn about an unknown publisher. Only use a download you trust."

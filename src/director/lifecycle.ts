@@ -5,10 +5,11 @@ import { percent } from '../shared/agent-map/resources'
 
 const show = (n?: number) => (n == null ? 'unavailable' : `${n.toFixed(1)}%`)
 export function lifecycle(view: View, host: ReturnType<typeof sessions>, update: () => void) {
-  let selected = ''
+  let selected = view.selected ?? ''
   function eligible(n: Chat, delay: number) {
     const now = Date.now()
     if (
+      n.restored ||
       !n.parent ||
       n.kept ||
       n.closing ||
@@ -167,7 +168,7 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     approve,
     optimize,
     select: (id: string) => {
-      selected = id
+      view.selected = selected = id
     }
   }
 }
