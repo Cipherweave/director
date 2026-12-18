@@ -1,0 +1,129 @@
+import { shell, type BrowserWindow } from 'electron'
+import { shellEnvironment, terminalHome, portable, cli, windows } from './runtime'
+import { isAbsolute, join } from 'node:path'
+import { realpathSync } from 'node:fs'
+import { spawnProcess } from '@orca/process-host'
+import type { Command } from './shared'
+
+export function terminal(
+  win: BrowserWindow,
+  id: string,
+  folder: string,
+  choice: string,
+  ended: () => void
+) {
+  const child = openShell(folder, choice)
+  let attached = false,
+    buffer = '',
+    closed = false
+  function write(text: string) {
+    if (closed || win.isDestroyed()) {
+      return
+    }
+    if (!attached) {
+      buffer = (buffer + text).slice(-1048576)
+    } else {
+      win.webContents.send('terminal', id, text)
+    }
+  }
+  child.stdout.setEncoding('utf8').on('data', write)
+  child.stderr.resume()
+  function stop() {
+    if (closed) {
+      return
+    }
+    closed = true
+    child.stdin.end()
+    const timer = setTimeout(() => {
+      if (child.exitCode === null) {
+        child.kill()
+      }
+    }, 3800)
+    timer.unref()
+    child.once('exit', () => clearTimeout(timer))
+    ended()
+  }
+  child.on('error', stop).on('close', stop)
+  child.stdin.on('error', stop)
+  return {
+    stop,
+    send(c: Command) {
+      if (c.action === 'attach') {
+        attached = true
+        write(buffer)
+        buffer = ''
+      } else if (c.action === 'input' && c.text) {
+        child.stdin.write(`${JSON.stringify({ data: c.text })}\n`)
+      } else if (
+        c.action === 'size' &&
+        c.x &&
+        c.y &&
+        [c.x, c.y].every((v) => Number.isInteger(v) && v > 0 && v <= 4096)
+      ) {
+        child.stdin.write(`${JSON.stringify({ cols: c.x, rows: c.y })}\n`)
+      }
+    }
+  }
+}
+export function openLink(link: string) {
+  const url = new URL(link)
+  if (['https:', 'http:'].includes(url.protocol)) {
+    return shell.openExternal(url.href)
+  }
+  throw new Error('Only web links can open here.')
+}
+export function openShell(folder: string, choice: string) {
+  const { base, path, bin, foreign, guest, ubuntu } = shellEnvironment()
+  const env = process.env
+  if (guest(folder)) {
+    return spawnProcess({ ...ubuntu(folder, ['shell', 'shell', choice]), stdio: 'pipe' })
+  }
+  const clean: NodeJS.ProcessEnv = base
+  for (const key of Object.keys(clean)) {
+    if (/^DIRECTOR_/i.test(key)) {
+      delete clean[key]
+    }
+  }
+  clean.HOME = terminalHome
+  clean.PATH = path
+  clean.TERM = 'xterm-256color'
+  clean.COLORTERM = 'truecolor'
+  if (!portable) {
+    for (const k of [
+      'XDG_CONFIG_HOME',
+      'XDG_CACHE_HOME',
+      'XDG_DATA_HOME',
+      'XDG_STATE_HOME',
+      'TMPDIR',
+      'CLAUDE_CONFIG_DIR',
+      'CODEX_HOME'
+    ]) {
+      const saved = env[`ORCA_MAP_TERMINAL_${k}`]
+      if (saved && !foreign.test(saved)) {
+        clean[k] = saved
+      } else {
+        delete clean[k]
+      }
+    }
+  }
+  const shell =
+    windows && choice === 'PowerShell'
+      ? join(env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+      : windows && choice === 'Command Prompt'
+        ? join(env.SystemRoot!, 'System32/cmd.exe')
+        : !windows && ['bash', 'sh', 'zsh'].includes(choice)
+          ? `/bin/${choice}`
+          : windows
+            ? clean.ComSpec || clean.COMSPEC || join(env.SystemRoot!, 'System32/cmd.exe')
+            : clean.SHELL || '/bin/bash'
+  if (!isAbsolute(shell) || foreign.test(realpathSync(shell))) {
+    throw new Error('Check your default shell.')
+  }
+  return spawnProcess({
+    program: portable ? cli : join(bin, 'shell-host'),
+    args: ['--host', 'shell', shell],
+    cwd: folder,
+    env: clean,
+    stdio: 'pipe'
+  })
+}

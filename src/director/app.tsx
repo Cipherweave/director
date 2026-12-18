@@ -1,13 +1,16 @@
 import { createRoot } from 'react-dom/client'
-import { useEffect, useRef, useState } from 'react'
-import { Sun, Moon, X } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Sun, Moon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Start } from './Start'
+import { Shell } from './Shell'
+import { Bar } from './Bar'
+import { SettingsPage } from './Settings'
+import { Settings } from 'lucide-react'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Welcome } from './Welcome'
 import { Opening } from './Motion'
 import { Conversation } from './Conversation'
-import { Menu } from './Chrome'
+
 import { Caption } from './Caption'
 import { Team } from '../../design/agent-map/Team'
 import { usePanes } from './panes'
@@ -16,12 +19,13 @@ import { Manager } from './Controls'
 import { Strip } from './Strip'
 import { mapBoard } from './board'
 import { missingReading, type View } from './shared'
-import license from '../../LICENSE?raw'
+
 import './base.css'
 import 'director-drawing.css'
 import '../../design/agent-map/stats.css'
 import './style.css'
 import './caption.css'
+import './workspace.css'
 
 function Workspace({ view, about }: { view: View; about: () => void }) {
   usePanes()
@@ -31,7 +35,9 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
     return () => clearInterval(t)
   }, [])
   const dark = document.documentElement.classList.contains('dark')
-  const [form, open] = useState(false)
+  const tabs = view.tabs ?? []
+  const active = tabs.find((t) => t.id === view.active)
+  const term = active?.terminal
   const [reason, capacity] = useState('Waiting for a memory reading before starting another agent.')
   useEffect(() => {
     const timer = setTimeout(
@@ -41,7 +47,7 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
     return () => clearTimeout(timer)
   }, [])
   const [drafts, set] = useState<Record<string, string>>({})
-  const [small, toggle] = useState(!!view.board.nodes.length)
+  const [small, toggle] = useState(true)
   const board = view.board
   const director = board.nodes[0]
   const node =
@@ -52,30 +58,53 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
     }
   }, [director?.completedTurn, director?.model, director?.agent])
   function pick(id: string) {
-    send('select', id)
+    void command({ action: 'select', id, run: view.board.run }).catch(() => {})
     toggle(true)
   }
   const visible = mapBoard(board, now)
   return (
     <main className={small ? '' : 'mapOnly'}>
       <section className="chat">
-        <Conversation
-          now={now}
-          view={view}
-          node={node}
-          pick={pick}
-          menu={(child) => (
-            <Menu view={view} about={about}>
-              {child}
-            </Menu>
-          )}
-          back={() => toggle(false)}
-          draft={node ? (drafts[node.id] ?? '') : ''}
-          edit={(s) => set({ ...drafts, [node.id]: s })}
-        />
+        <Bar view={view} node={node} settings={about} back={() => toggle(false)} />
+        {tabs
+          .filter((t) => t.terminal)
+          .map((t) => (
+            <Shell
+              key={t.id}
+              tab={t}
+              active={t === active}
+              recent={view.recent ?? []}
+              font={view.settings?.font ?? 14}
+            />
+          ))}
+        {!term &&
+          (node ? (
+            <Conversation
+              key={view.board.run}
+              now={now}
+              view={view}
+              node={node}
+              pick={pick}
+              draft={node ? (drafts[node.id] ?? '') : ''}
+              edit={(s) => set({ ...drafts, [node.id]: s })}
+            />
+          ) : (
+            <div className="welcome-scroll">
+              <Welcome key={view.board.run} view={view} />
+            </div>
+          ))}
+        <button
+          className="settings-gear"
+          title="Settings (Ctrl+,)"
+          aria-label="Settings"
+          onClick={about}
+        >
+          <Settings />
+        </button>
       </section>
       <aside>
         <Team
+          terminal={term}
           board={visible}
           remove={(n) => send('remove', n.id)}
           selected={node?.id ?? ''}
@@ -84,35 +113,10 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
             pick(director.id)
             set({ ...drafts, [director.id]: `${(drafts[director.id] ?? '') + item.text}\n` })
           }}
-          empty={
-            form ? (
-              <Start
-                reason={reason}
-                view={view}
-                submit={() => {
-                  open(false)
-                  toggle(true)
-                }}
-              />
-            ) : (
-              <Button title={reason || undefined} className="launch" onClick={() => open(true)}>
-                Start a Director
-              </Button>
-            )
-          }
           controls={
             <>
-              {director ? (
-                <Manager view={view} pick={pick} reason={reason} />
-              ) : form ? (
-                <Button
-                  size="icon-sm"
-                  variant="ghost"
-                  aria-label="Cancel"
-                  onClick={() => open(false)}
-                >
-                  <X />
-                </Button>
+              {director && !term ? (
+                <Manager key={view.board.run} view={view} pick={pick} reason={reason} />
               ) : null}
               <Button variant="ghost" size="sm" className="short" onClick={() => toggle(true)}>
                 Chat
@@ -140,7 +144,7 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
             view={view}
             optimize={() => {
               if (!director) {
-                open(true)
+                toggle(true)
               } else {
                 pick(director.id)
                 send('optimize')
@@ -156,8 +160,33 @@ function App() {
   const [view, show] = useState<View>()
 
   const [error, fail] = useState('')
-  const [release, setRelease] = useState('')
-  const about = useRef<HTMLDialogElement>(null)
+  const opts = view?.settings
+  const [settings, showSettings] = useState(false)
+  useEffect(() => {
+    function shortcut(e: KeyboardEvent) {
+      if (e.ctrlKey && e.key === ',') {
+        e.preventDefault()
+        showSettings((x) => !x)
+      } else if (e.key === 'Escape') {
+        showSettings(false)
+      }
+    }
+    window.addEventListener('keydown', shortcut, true)
+    return () => window.removeEventListener('keydown', shortcut, true)
+  }, [])
+  useEffect(() => {
+    const root = document.documentElement
+    const media = matchMedia('(prefers-reduced-motion: reduce)')
+    function sync() {
+      root.dataset.reduced = String(
+        opts?.motion === 'Always' || (opts?.motion !== 'Never' && media.matches)
+      )
+      root.dataset.size = opts?.size ?? 'Normal'
+    }
+    sync()
+    media.addEventListener('change', sync)
+    return () => media.removeEventListener('change', sync)
+  }, [opts])
   useEffect(() => {
     const off = bridge.subscribe((v) => {
       show(v)
@@ -219,33 +248,13 @@ function App() {
   return (
     <>
       <Caption />{' '}
-      <dialog ref={about}>
-        <strong>Director {view.version}</strong>
-        <p aria-live="polite">{release}</p>
-        <p>Built on Orca by Lovecast Inc.</p>
-        <pre>{license}</pre>
-        <Button onClick={() => about.current?.close()}>Close</Button>
-      </dialog>
       {error && (
         <button className="error" role="alert" onClick={() => fail('')}>
           {error} ×
         </button>
       )}
-      {view.folder ? (
-        <Workspace
-          about={() => {
-            about.current?.showModal()
-            setRelease('Checking releases…')
-            void command<string>({ action: 'about' })
-              .then(setRelease)
-              .catch(() => setRelease('Could not check releases.'))
-          }}
-          view={view}
-          key={view.board.run}
-        />
-      ) : (
-        <Welcome view={view} />
-      )}
+      <Workspace view={view} about={() => showSettings(true)} />
+      {settings && <SettingsPage view={view} close={() => showSettings(false)} />}
     </>
   )
 }

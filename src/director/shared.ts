@@ -1,3 +1,5 @@
+import type { Preferences } from './preferences'
+import type { Tab } from '../../design/agent-map/Tabs'
 import { defaultRoles as defaults } from '../shared/agent-map/roles'
 export { defaults }
 export function installation(view: View) {
@@ -17,6 +19,7 @@ import type { Resources } from '../shared/agent-map/resources'
 export type Program = 'claude' | 'codex'
 export type Chat = AgentNode & {
   agent: Program
+  folder?: string
   conversation?: string
   restored?: boolean
   messages: {
@@ -54,6 +57,16 @@ export type Plan = {
   done?: boolean
 }
 export type View = {
+  settings?: Preferences
+  dataPath?: string
+  tabs?: Tab[]
+  active?: string
+  terminal?: boolean
+  recent?: string[]
+  blocked?: string
+  draft?: boolean
+  preference?: { agent: Program; model: string; effort?: string }
+  closedAt?: number
   board: Board
   selected?: string
   folder: string
@@ -72,6 +85,8 @@ export type View = {
 export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {
   action: string
+  run?: string
+  settings?: Preferences
   edge?: string
   x?: number
   y?: number

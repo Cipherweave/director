@@ -27,7 +27,8 @@ export function reload(
     update: () => void
     receive: (node: Chat, e: Event) => void
     root: string
-  }
+  },
+  options?: View['preference']
 ) {
   if (n.state === 'Working' || n.question || swaps.has(n.id)) {
     throw new Error('Finish this turn before reloading.')
@@ -67,7 +68,7 @@ export function reload(
       const payload = JSON.stringify({
         goal: view.board.nodes[0].messages[0],
         role: n.name,
-        rules: roleText(role),
+        rules: roleText(role, view.folder),
         model: n.model,
         notes,
         history: n.messages.map(({ text, from }) => ({ text, from })),
@@ -78,48 +79,57 @@ export function reload(
         confirmation
       })
       writeFileSync(file, payload, { mode: 0o600, flag: 'wx' })
-      fresh = provider(view.folder, n, [roleText(role), prompt].join('\n'), (e) => {
-        conversation = e.conversation ?? conversation
-        if (confirmed) {
-          if (resume && e.done) {
-            resume = false
-            fresh.ask('Continue the unfinished work in the handover.')
+      fresh = provider(
+        n.folder || view.folder,
+        options ? { ...n, ...options } : n,
+        [roleText(role, view.folder), prompt].join('\n'),
+        (e) => {
+          conversation = e.conversation ?? conversation
+          if (confirmed) {
+            if (resume && e.done) {
+              resume = false
+              fresh.ask('Continue the unfinished work in the handover.')
+              return
+            }
+            receive(n, e)
             return
           }
-          receive(n, e)
-          return
+          if (e.question && e.answer) {
+            replies.set(n.id, e.answer)
+            n.pending = e.question
+            n.state = 'Waiting for you'
+            n.question = true
+            update()
+            return
+          }
+          if (e.say?.trim() === confirmation) {
+            resume = view.board.areas.some((a) =>
+              a.checks.some((t) => t.state !== 'done' && [a.manager, t.assignee].includes(n.id))
+            )
+            confirmed = true
+            clearTimeout(timer)
+            swaps.delete(n.id)
+            clients.get(n.id)?.stop()
+            clients.set(n.id, fresh)
+            if (options) {
+              Object.assign(n, options)
+              view.preference = options
+            }
+            n.session = next
+            n.conversation = conversation
+            n.restored = false
+            n.swapped = Date.now()
+            n.context = undefined
+            n.tasks = 0
+            n.state = 'Working'
+            n.line = 'New session, same work'
+            add(n, n.line, 'Director app')
+            update()
+          } else if (e.done || e.question || e.failure) {
+            cancel()
+          }
         }
-        if (e.question && e.answer) {
-          replies.set(n.id, e.answer)
-          n.pending = e.question
-          n.state = 'Waiting for you'
-          n.question = true
-          update()
-          return
-        }
-        if (e.say?.trim() === confirmation) {
-          resume = view.board.areas.some((a) =>
-            a.checks.some((t) => t.state !== 'done' && [a.manager, t.assignee].includes(n.id))
-          )
-          confirmed = true
-          clearTimeout(timer)
-          swaps.delete(n.id)
-          clients.get(n.id)?.stop()
-          clients.set(n.id, fresh)
-          n.session = next
-          n.conversation = conversation
-          n.restored = false
-          n.swapped = Date.now()
-          n.context = undefined
-          n.tasks = 0
-          n.state = 'Working'
-          n.line = 'New session, same work'
-          add(n, n.line, 'Director app')
-          update()
-        } else if (e.done || e.question || e.failure) {
-          cancel()
-        }
-      })
+      )
     } catch {
       cancel()
     }

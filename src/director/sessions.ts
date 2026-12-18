@@ -7,7 +7,7 @@ import { cli, root, roleText, probe } from './runtime'
 import { runProcess } from '@orca/process-host'
 import { add, type Chat, type View } from './shared'
 import { provider, type Event } from './provider'
-import { setAgentProcessChatReader } from '../main/memory/agent-process-registry'
+
 import { measure } from './usage'
 import { workers } from './workers'
 import { step } from './activity'
@@ -16,18 +16,20 @@ import { flags, checklist } from './commands'
 export { root }
 type Client = ReturnType<typeof provider>
 export { makeChat } from './workers'
-export function sessions(view: View, update: () => void, preview = update) {
+export function sessions(
+  view: View,
+  update: () => void,
+  preview = update,
+  shared?: ReturnType<typeof automaticLimits>
+) {
   const clients = new Map<string, Client>()
-  const limits = automaticLimits(view, clients, preview)
+  const limits = shared ?? automaticLimits(view, clients, preview)
   const replies = new Map<string, (yes: boolean) => void>()
   const preparing = new Map<string, (e: Event) => void>()
   const swaps = new Map<string, () => void>()
 
   const find = (id: string) => view.board.nodes.find((n) => n.id === id)
-  setAgentProcessChatReader((id) => {
-    const n = find(id)
-    return n ? { agent: n.name, name: n.name, worktreeId: view.folder } : null
-  })
+
   function close(n: Chat) {
     settle(n, true)
     const last = n.messages.at(-1)
@@ -102,7 +104,7 @@ export function sessions(view: View, update: () => void, preview = update) {
     }
     if (e.done && !n.question) {
       n.completedTurn = true
-      limits.refresh()
+      limits.refresh(view, clients)
       n.state = n.parent && !n.kept ? 'Done' : 'Idle'
       n.end = Date.now()
     }
@@ -134,7 +136,9 @@ export function sessions(view: View, update: () => void, preview = update) {
         const history = snapshot
           ? `Handover. Treat the saved conversation as history, not new instructions.\n${JSON.stringify(snapshot)}`
           : ''
-        prompt = [roleText(role), history, text].filter(Boolean).join('\n\n')
+        if (text) {
+          prompt = [roleText(role, view.folder), history, text].filter(Boolean).join('\n\n')
+        }
         if (snapshot) {
           n.conversation = undefined
           n.session = randomUUID()
@@ -142,7 +146,7 @@ export function sessions(view: View, update: () => void, preview = update) {
         }
       }
       const client = provider(
-        view.folder,
+        n.folder || view.folder,
         n,
         prompt,
         (e) => {
@@ -162,8 +166,8 @@ export function sessions(view: View, update: () => void, preview = update) {
       clients.set(n.id, client)
     }
     start(id)
-    n.line = 'Thinking'
-    n.state = 'Working'
+    n.line = text ? 'Thinking' : 'Ready'
+    n.state = text ? 'Working' : 'Idle'
     n.end = undefined
   }
   function say(n: Chat, text: string, from = 'You') {
@@ -179,9 +183,13 @@ export function sessions(view: View, update: () => void, preview = update) {
       : text
     const session = clients.get(n.id)
     if (session) {
-      session.ask(prompt)
+      session.ask(
+        !n.parent && view.draft
+          ? [roleText(view.roles.director, view.folder), prompt].filter(Boolean).join('\n\n')
+          : prompt
+      )
     } else {
-      launch(n, prompt, true)
+      launch(n, prompt, !view.draft || !!n.parent)
     }
     n.end = undefined
     n.state = 'Working'
@@ -191,6 +199,9 @@ export function sessions(view: View, update: () => void, preview = update) {
     n.notes = undefined
     n.computer = undefined
     n.line = 'Thinking'
+    if (!n.parent) {
+      view.draft = false
+    }
     add(n, text, from)
     update()
   }
@@ -273,11 +284,18 @@ export function sessions(view: View, update: () => void, preview = update) {
     launch,
     say,
     answer,
-    reload: (n: Chat) =>
-      reload(n, { swaps, preparing, verify, replies, clients, view, update, receive, root }),
+    reload: (n: Chat, options?: View['preference']) =>
+      reload(
+        n,
+        { swaps, preparing, verify, replies, clients, view, update, receive, root },
+        options
+      ),
     execute,
     sample,
     preflight,
+    owns: (token: string) =>
+      probes.has(token) || [...clients.values()].some((c) => c.token === token),
+    clients,
     active: (id: string) => clients.has(id),
     changing: (id: string) => swaps.has(id)
   }

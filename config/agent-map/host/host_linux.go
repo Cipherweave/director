@@ -90,7 +90,7 @@ func run(mode string, args []string) bool {
 	}
 	cmd := exec.Command(args[0], args[1:]...)
 	var input, output *os.File
-	if mode == "pty" {
+	if mode == "pty" || mode == "shell" {
 		terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 90, Cols: 150})
 		if err != nil {
 			return false
@@ -107,6 +107,9 @@ func run(mode string, args []string) bool {
 			return false
 		}
 		cmd.Stdin, cmd.Stdout = r, w
+		if mode == "auth" {
+			cmd.Stderr = w
+		}
 		if cmd.Start() != nil {
 			return false
 		}
@@ -117,7 +120,7 @@ func run(mode string, args []string) bool {
 	if mode == "list" {
 		time.AfterFunc(8*time.Second, func() { signals <- syscall.SIGTERM })
 	}
-	done := forward(input, output, mode)
+	done := forward(input, output, mode, func(rows, cols uint16) error { return pty.Setsize(input, &pty.Winsize{Rows: rows, Cols: cols}) })
 	timer := time.NewTicker(400 * time.Millisecond)
 	last := -1
 	for {
@@ -210,6 +213,29 @@ func guest(args *[]string) bool {
 	if a[1] == "ping" {
 		syscall.Exec(exe, []string{exe, "ping"}, os.Environ())
 		return false
+	}
+	if a[1] == "shell" {
+		shell := os.Getenv("SHELL")
+		if len(a) > 2 && (a[2] == "bash" || a[2] == "zsh" || a[2] == "sh") {
+			shell = "/bin/" + a[2]
+		}
+		if !filepath.IsAbs(shell) || foreign(shell) {
+			shell = "/bin/bash"
+		}
+		*args = []string{shell}
+		if os.Chdir(os.Getenv("DIRECTOR_FOLDER")) != nil {
+			return false
+		}
+		os.Setenv("PATH", strings.Join(paths, ":"))
+		os.Setenv("COLORTERM", "truecolor")
+		os.Unsetenv("WSLENV")
+		for _, e := range os.Environ() {
+			k, _, _ := strings.Cut(e, "=")
+			if strings.HasPrefix(k, "DIRECTOR_") {
+				os.Unsetenv(k)
+			}
+		}
+		return true
 	}
 	if a[1] != "codex" && a[1] != "claude" {
 		return false

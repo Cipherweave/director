@@ -7,7 +7,7 @@ import type { Program, View } from './shared'
 import type { provider } from './provider'
 
 type Cache = { folder?: string; at?: number; error?: string; data?: ReturnType<typeof snapshot> }
-const cooldown = 300000
+
 function previousFolder(ubuntu: boolean) {
   let newest = 0
   let folder: string | undefined
@@ -53,7 +53,7 @@ export function automaticLimits(
       /* Keep the in-memory cooldown if the disk is full. */
     }
   }
-  const read = quotaReader(view, clients)
+  const read = (agent: Program, folder: string) => quotaReader(view, clients)(agent, folder)
   const active = new Map<Program, Promise<boolean>>()
   let mode = ''
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -73,6 +73,7 @@ export function automaticLimits(
     )
   }
   function request(agent: Program) {
+    const cooldown = (view.settings?.minutes ?? 5) * 60000
     const pending = active.get(agent)
     if (pending) {
       return pending
@@ -97,6 +98,7 @@ export function automaticLimits(
       return Promise.resolve(false)
     }
     saved[agent] = { at: now }
+    later(now + cooldown)
     status.next = now + cooldown
     status.busy = true
     status.error = undefined
@@ -139,7 +141,9 @@ export function automaticLimits(
     active.set(agent, job)
     return job
   }
-  function refresh() {
+  function refresh(next = view, pool = clients) {
+    view = next
+    clients = pool
     const key = view.wsl ? 'ubuntu.' : 'local.'
     if (mode !== key) {
       mode = key
@@ -167,13 +171,12 @@ export function automaticLimits(
     }
     publish()
   }
-  const every = setInterval(refresh, 600000)
-  every.unref?.()
+
   return {
+    status: () => view.quotas,
     request,
     refresh,
     stop() {
-      clearInterval(every)
       clearTimeout(timer)
     }
   }

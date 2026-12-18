@@ -212,3 +212,36 @@ main{gap:0!important}main>aside{border-left:1px solid var(--border)}
 .am-new-manager footer{display:flex!important;align-items:center;justify-content:space-between;margin:0!important;padding:4px 0 0!important;border:0!important}.am-new-manager footer small{color:var(--muted-foreground);font-size:12px}
 
 @container (max-width:1000px){.am-team .am-add span{display:none}.am-team .am-add[data-slot]{padding-inline:6px!important}}
+
+/* Director workspaces */
+.workspace-tabs,.tab-track,.work-tab,.work-tab button,.session-pickers,.folder-choice,.tab-choices button,.tab-choices form{display:flex;align-items:center;gap:6px;min-width:0}
+.workspace-tabs{max-width:100%;min-width:0;gap:3px;app-region:no-drag}
+.tab-track{overflow-x:auto;scrollbar-width:none;gap:3px}
+.work-tab{flex:none;position:relative;border-radius:var(--radius-md);color:var(--muted-foreground)}
+.work-tab[data-active=true]{background:var(--accent);color:var(--foreground)}
+.workspace-tabs button,.folder-choice,.tab-choices button{cursor:pointer;border-radius:var(--radius-md);padding:5px;flex:none}
+.work-tab [role=tab]{max-width:190px;padding:6px 24px 6px 8px}
+.workspace-tabs svg,.folder-choice svg,.tab-choices svg{width:16px;height:16px;flex:none}
+.work-tab span,.folder-choice span,.folders small,.folders span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.work-tab i{width:6px;height:6px;border-radius:50%;background:var(--muted-foreground);flex:none}
+.work-tab i[data-state=Working]{background:var(--foreground);animation:tab-pulse 1.6s ease-in-out infinite}
+.work-tab i[data-state="Waiting for you"]{background:var(--status-warning);box-shadow:0 0 0 1px var(--foreground)}
+@keyframes tab-pulse{50%{opacity:.4}}
+.work-tab .tab-close{opacity:0;position:absolute;right:2px;padding:3px}
+.work-tab .tab-close svg{width:13px;height:13px}
+.work-tab:is(:hover,:focus-within) .tab-close{opacity:1}
+.workspace-tabs button:hover,.work-tab:hover,.folder-choice:hover,.tab-choices button:hover,.session-pickers select:hover{background:var(--muted);color:var(--foreground)}
+.tab-choices{display:grid;gap:4px;width:max-content;max-width:min(380px,90vw);padding:8px;background:var(--popover);color:var(--popover-foreground);border:1px solid var(--border);border-radius:var(--radius-lg);font-size:var(--text-sm);z-index:110;max-height:var(--radix-popover-content-available-height);overflow:auto}
+.tab-choices button{padding:7px;text-align:left;min-width:0}
+.folders{width:min(340px,90vw);grid-template-columns:minmax(0,1fr)}
+.folders button:has(small){display:grid;gap:1px;grid-template-columns:minmax(0,1fr)}
+.folders small{color:var(--muted-foreground)}
+.folders input{min-width:0;flex:1;padding:6px}
+.session-pickers{flex:1;flex-wrap:wrap;color:var(--muted-foreground);gap:4px;font-size:var(--text-xs)}
+.session-pickers select,.session-pickers .folder-choice,.session-pickers>span{background:transparent;border:0;padding:5px 3px;max-width:min(160px,100%);width:auto;min-width:0;color:inherit;cursor:pointer;border-radius:var(--radius-md);font:inherit}
+.session-pickers option{background:var(--background);color:var(--foreground)}
+.session-pickers .folder-choice svg:last-child{width:12px}
+.session-pickers>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.terminal-mode .am-scroll,.terminal-mode .am-toolbar{opacity:.6;pointer-events:none}
+.terminal-note{position:absolute;left:0;right:0;top:60px;z-index:4;text-align:center;color:var(--muted-foreground);pointer-events:none;font-size:var(--text-sm)}
+.am-team{position:relative}

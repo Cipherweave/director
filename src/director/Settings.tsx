@@ -1,0 +1,291 @@
+import { useEffect, useState } from 'react'
+import { ArrowLeft } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Switch } from '@/components/ui/switch'
+import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
+import { Textarea } from '@/components/ui/textarea'
+import { FolderChoice } from '../../design/agent-map/Tabs'
+import { roleFits } from '../shared/agent-map/roles'
+import { defaults, type View } from './shared'
+import { initial, type Preferences, type Preset } from './preferences'
+import { command, send, report } from './client'
+import { ModelList } from './Start'
+import { Effort } from './Controls'
+import { Logo } from './Conversation'
+import license from '../../LICENSE?raw'
+
+const sections = [
+  'Accounts',
+  'Defaults',
+  'Roles',
+  'Appearance',
+  'Terminal',
+  'Notifications',
+  'Limits and computer',
+  'About'
+]
+function Accounts({ view }: { view: View }) {
+  const [status, set] = useState<Record<string, string>>({})
+  const [tick, check] = useState(0)
+  useEffect(() => {
+    let alive = true
+    async function read() {
+      set({})
+      for (const agent of ['claude', 'codex'] as const) {
+        const text = await command<string>({ action: 'account', agent }).catch(
+          () => 'Status unavailable'
+        )
+        if (!alive) {
+          return
+        }
+        set((old) => ({ ...old, [agent]: text }))
+      }
+    }
+    void read()
+    return () => {
+      alive = false
+    }
+  }, [view.wsl, tick])
+  return (
+    <>
+      {view.windows && (
+        <label className="line">
+          Use Ubuntu programs
+          <Switch
+            checked={!!view.wsl}
+            onCheckedChange={(value) => send('mode', undefined, value ? 'ubuntu' : 'native')}
+          />
+        </label>
+      )}
+      {(['claude', 'codex'] as const).map((agent) => (
+        <section key={agent}>
+          <strong>
+            <Logo name={agent} />
+            {agent === 'claude' ? 'Claude' : 'OpenAI'}
+          </strong>
+          <p>
+            {view.available.includes(agent)
+              ? `Found in ${view.wsl ? 'Ubuntu' : view.windows ? 'Windows' : 'Linux'} · `
+              : ''}
+            {status[agent] ?? 'Checking…'}
+          </p>
+          <details>
+            <summary>How to sign in</summary>Run{' '}
+            <code>{agent === 'claude' ? 'claude auth login' : 'codex login'}</code> in your
+            terminal.
+          </details>
+        </section>
+      ))}
+      <Button
+        variant="outline"
+        onClick={() =>
+          void command({ action: 'accounts' })
+            .then(() => check(tick + 1))
+            .catch(report)
+        }
+      >
+        Check again
+      </Button>
+    </>
+  )
+}
+function Roles({ view }: { view: View }) {
+  const [roles, set] = useState(view.roles)
+  const valid = Object.values(roles).every(roleFits)
+  function change(v: typeof roles) {
+    set(v)
+    if (Object.values(v).every(roleFits)) {
+      void command({ action: 'roles', roles: v }).catch(report)
+    }
+  }
+  return (
+    <>
+      {(['director', 'manager'] as const).map((k) => (
+        <label key={k}>
+          {k === 'director' ? 'Director' : 'Manager'}
+          <Textarea value={roles[k]} onChange={(e) => change({ ...roles, [k]: e.target.value })} />
+        </label>
+      ))}
+      {!valid && <p>Use up to 120 words per role to save changes.</p>}
+      <Button variant="outline" onClick={() => change(defaults)}>
+        Restore defaults
+      </Button>
+    </>
+  )
+}
+export function SettingsPage({ view, close }: { view: View; close: () => void }) {
+  const [page, select] = useState('Accounts')
+  const [release, set] = useState('')
+  const s = view.settings ?? initial
+  function save(patch: Partial<Preferences>) {
+    void command({ action: 'settings', settings: { ...s, ...patch } }).catch(report)
+  }
+  const toggle = (k: 'force' | 'done' | 'waiting', label: string) => (
+    <label className="line">
+      {label}
+      <Switch aria-label={label} checked={s[k]} onCheckedChange={(v) => save({ [k]: v })} />
+    </label>
+  )
+  const segment = (label: string, vals: string[], value: string, change: (v: string) => void) => (
+    <div className="line">
+      {label}
+      <SettingsSegmentedControl
+        ariaLabel={label}
+        value={value}
+        onChange={change}
+        options={vals.map((v) => ({ value: v, label: v }))}
+      />
+    </div>
+  )
+  return (
+    <div className="settings-page">
+      <header>
+        <Button variant="ghost" size="sm" onClick={close}>
+          <ArrowLeft />
+          Settings
+        </Button>
+      </header>
+      <div className="settings-body">
+        <nav>
+          {sections.map((name) => (
+            <button
+              key={name}
+              aria-current={page === name ? 'page' : undefined}
+              onClick={() => select(name)}
+            >
+              {name}
+            </button>
+          ))}
+        </nav>
+        <article key={page}>
+          <h2>{page}</h2>
+          {page === 'Accounts' && <Accounts view={view} />}
+          {page === 'Defaults' && (
+            <>
+              {(['director', 'manager', 'helper'] as const).map((k) => {
+                const preset = s[k]
+                const change = (v: Preset) => save({ [k]: { ...preset, ...v } })
+                return (
+                  <section key={k}>
+                    <strong>
+                      {k === 'director' ? 'New Director' : k === 'manager' ? 'Managers' : 'Helpers'}
+                    </strong>
+                    <div className="line">
+                      <FolderChoice
+                        folder={preset.folder ?? ''}
+                        recent={view.recent}
+                        choose={(v) =>
+                          v ? change({ folder: v }) : send('chooseDefault', undefined, k)
+                        }
+                      />
+                      <Button variant="ghost" size="sm" onClick={() => change({ folder: '' })}>
+                        {k === 'director' ? 'Last folder' : 'Parent folder'}
+                      </Button>
+                    </div>
+                    <div className="line">
+                      <ModelList
+                        view={view}
+                        agent={preset.agent}
+                        model={preset.model}
+                        inherited={k === 'director' ? 'Last model' : 'Parent model'}
+                        choose={(agent, model) => change({ agent, model })}
+                      />
+                      <Effort value={preset.effort ?? ''} set={(effort) => change({ effort })} />
+                    </div>
+                  </section>
+                )
+              })}
+              {toggle('force', 'Start anyway when the computer is full')}
+            </>
+          )}
+          {page === 'Roles' && <Roles view={view} />}
+          {page === 'Appearance' && (
+            <>
+              {segment('Theme', ['system', 'dark', 'light'], view.theme, (v) =>
+                send('theme', undefined, v)
+              )}
+              {segment('Text size', ['Small', 'Normal', 'Large'], s.size, (size) => save({ size }))}
+              {segment('Reduced motion', ['System', 'Always', 'Never'], s.motion, (motion) =>
+                save({ motion })
+              )}
+            </>
+          )}
+          {page === 'Terminal' && (
+            <>
+              <label className="line">
+                Shell for new tabs
+                <select value={s.shell} onChange={(e) => save({ shell: e.target.value })}>
+                  {(view.windows && !view.wsl
+                    ? ['Default', 'PowerShell', 'Command Prompt']
+                    : ['Default', 'bash', 'zsh', 'sh']
+                  ).map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="line">
+                Font size
+                <select value={s.font} onChange={(e) => save({ font: Number(e.target.value) })}>
+                  {[12, 14, 16, 18, 20].map((x) => (
+                    <option key={x}>{x}</option>
+                  ))}
+                </select>
+              </label>
+            </>
+          )}
+          {page === 'Notifications' && (
+            <>
+              {toggle('waiting', 'An agent is waiting for you')}
+              {toggle('done', 'Everything is done')}
+            </>
+          )}
+          {page === 'Limits and computer' && (
+            <>
+              <label className="line">
+                Read limits
+                <select
+                  value={s.minutes}
+                  onChange={(e) => save({ minutes: Number(e.target.value) })}
+                >
+                  {[5, 10, 15, 30, 60].map((x) => (
+                    <option key={x} value={x}>
+                      Every {x} minutes
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <p>
+                All tabs share the same room. Director reserves 8% of memory or 1 GB, whichever is
+                larger. Each new agent needs at least 1.25 GB or 125% of the largest agent’s memory.
+                CPU, disk space and plan limits can lower the count.
+              </p>
+            </>
+          )}
+          {page === 'About' && (
+            <>
+              <strong>Director {view.version}</strong>
+              <details>
+                <summary>Built on Orca · Licence</summary>
+                <pre>{license}</pre>
+              </details>
+              <p>{view.dataPath}</p>
+              <Button variant="outline" onClick={() => send('openData')}>
+                Open folder
+              </Button>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  set('Checking…')
+                  void command<string>({ action: 'about' }).then(set).catch(report)
+                }}
+              >
+                Check for a new version
+              </Button>
+              <p>{release}</p>
+            </>
+          )}
+        </article>
+      </div>
+    </div>
+  )
+}

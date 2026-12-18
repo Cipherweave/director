@@ -139,7 +139,7 @@ function Detail({item,x,y,close,openAgent,tell}:{item:any;x:number;y:number;clos
  <footer>{item.state!=='done'&&<Button variant="ghost" size="sm" onClick={tell}>Tell the Director</Button>}<span style={{flex:1}}/><Button variant="ghost" size="sm" onClick={openAgent}>Open {d.agent}<ChevronRight/></Button></footer>
  </div>,document.body)
 }
-export function Team({children,empty,board,selected,select,tell,controls,paused=false,grow=false,add,remove}:{children?:ReactNode;empty?:ReactNode;board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:any)=>void;controls?:ReactNode;paused?:boolean;grow?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
+export function Team({terminal,children,empty,board,selected,select,tell,controls,paused=false,grow=false,add,remove}:{terminal?:boolean;children?:ReactNode;empty?:ReactNode;board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:any)=>void;controls?:ReactNode;paused?:boolean;grow?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
  const [adding,setAdding]=useState<{right:number;top:number}|null>(null)
  const {nodes,areas}=board
  const [root,...rest]=nodes
@@ -181,12 +181,12 @@ export function Team({children,empty,board,selected,select,tell,controls,paused=
  const pair=cols.length===2&&cols.every(c=>c.length>0)
  const checks=areas.flatMap(a=>a.checks)
  const working=(c:MapCheck)=>c.state==='doing'||(c.state!=='done'&&nodes.some(n=>n.id===c.assignee&&n.state==='Working'))
- return <div className="am-team" data-paused={paused} ref={host}>
+ return <div className={terminal?"am-team terminal-mode":"am-team"} data-paused={paused} ref={host}>
  <div className="am-toolbar"><Network size={16}/><strong>Agent map</strong><small>{nodes.length}</small><span style={{flex:1}}/>
  {waits.length>0&&<Button variant="ghost" size="sm" className="am-wait" onClick={()=>select(waits[0])}>{waits.length} waiting for you</Button>}
  {add&&<Button variant="ghost" size="sm" className="am-add" aria-label="Add a manager" aria-haspopup="dialog" aria-expanded={!!adding} onClick={e=>{const b=e.currentTarget.getBoundingClientRect();setAdding(adding?null:{right:Math.max(8,innerWidth-b.right),top:b.bottom+6})}}><Plus/><span>Manager</span></Button>}{controls}
  {adding&&add&&<AddManager at={adding} close={()=>setAdding(null)} add={add}/>}</div>
- <div className="am-scroll scrollbar-sleek">
+ {terminal&&<div className="terminal-note">Terminal tab</div>}<div inert={terminal} className="am-scroll scrollbar-sleek">
  <div className="am-tree scrollbar-sleek" onKeyDown={e=>{
  const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-agent]')).filter(b=>!b.closest('[inert]'))
  const i=buttons.indexOf(e.target as HTMLButtonElement)
@@ -194,7 +194,7 @@ export function Team({children,empty,board,selected,select,tell,controls,paused=
  const j=({ArrowDown:i+1,ArrowRight:i+1,ArrowUp:i-1,ArrowLeft:i-1,Home:0,End:buttons.length-1} as Record<string,number>)[e.key]
  if(j!==undefined){e.preventDefault();buttons[Math.max(0,Math.min(j,buttons.length-1))]?.focus()}
  }}>
- <div className="am-root" data-alone={managers.every(m=>m.retired)}>{root?row(root):empty}</div>
+ <div className="am-root" data-alone={managers.every(m=>m.retired)}>{root?row(root):empty??<span className="muted">Your team appears here</span>}</div>
  {managers.length>0&&<div className="am-columns" data-pair={pair}>{cols.map((c,i)=><div key={i}>{c.map(manager)}</div>)}</div>}
  </div>
  <div className="am-list scrollbar-sleek"><div className="am-title"><ListChecks size={16}/><strong>Checklist</strong><small>{checks.some(c=>c.state!=='done')?checks.filter(c=>c.state!=='done').length+' open':'All done'}</small></div>

@@ -101,8 +101,9 @@ func run(mode string, args []string) bool {
 	si.ProcThreadAttributeList = attr.List()
 	flags := uint32(w.EXTENDED_STARTUPINFO_PRESENT)
 	handles := []w.Handle{w.Handle(r.Fd()), w.Handle(out.Fd()), w.Handle(nul.Fd())}
-	if mode == "pty" {
-		var pc w.Handle
+	var pc w.Handle
+	console := mode == "pty" || mode == "shell"
+	if console {
 		if kernel.NewProc("CreatePseudoConsole").Find() != nil || w.CreatePseudoConsole(w.Coord{X: 150, Y: 90}, handles[0], handles[1], 0, &pc) != nil {
 			return false
 		}
@@ -124,6 +125,9 @@ func run(mode string, args []string) bool {
 		}
 		si.Flags = w.STARTF_USESTDHANDLES
 		si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
+		if mode == "auth" {
+			si.StdErr = handles[1]
+		}
 	}
 	var pi w.ProcessInformation
 	path, e := w.UTF16PtrFromString(args[0])
@@ -131,7 +135,7 @@ func run(mode string, args []string) bool {
 		return false
 	}
 	line, e := w.UTF16PtrFromString(w.ComposeCommandLine(args))
-	if e != nil || w.CreateProcess(path, line, nil, nil, mode != "pty", flags, nil, nil, &si.StartupInfo, &pi) != nil {
+	if e != nil || w.CreateProcess(path, line, nil, nil, !console, flags, nil, nil, &si.StartupInfo, &pi) != nil {
 		return false
 	}
 	r.Close()
@@ -139,7 +143,9 @@ func run(mode string, args []string) bool {
 	nul.Close()
 	w.CloseHandle(pi.Thread)
 	defer w.CloseHandle(pi.Process)
-	stopped := forward(input, output, mode)
+	stopped := forward(input, output, mode, func(rows, cols uint16) error {
+		return w.ResizePseudoConsole(pc, w.Coord{X: int16(cols), Y: int16(rows)})
+	})
 	last := map[uint32]sample{}
 	var members membership
 	for {

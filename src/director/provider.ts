@@ -92,6 +92,7 @@ export function provider(
       child.stdin.write(`${JSON.stringify(v)}\n`)
     }
   }
+  let queued = ''
   let thread = '',
     id = 2
   const notify = (method: string, params: unknown) => send({ method, params, id: ++id })
@@ -110,7 +111,7 @@ export function provider(
         ...(node.effort ? { effort: node.effort } : {})
       })
     } else {
-      throw new Error('Wait for the provider to connect.')
+      queued = text
     }
   }
   let limitsReply: ((ok: boolean) => void) | undefined
@@ -188,7 +189,9 @@ export function provider(
       if (f.result.model) {
         receive({ model: f.result.model })
       }
-      ask(prompt)
+      if (prompt || queued) {
+        ask(prompt || queued)
+      }
     }
     if (f.method === 'account/rateLimits/updated' && f.params) {
       observe('codex', f.params)
@@ -253,7 +256,9 @@ export function provider(
     }
   })
   if (claude) {
-    ask(prompt)
+    if (prompt) {
+      ask(prompt)
+    }
   } else {
     send({
       id: 1,

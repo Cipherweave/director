@@ -58,7 +58,16 @@ export function Folder() {
     wait(true)
     fail('')
     try {
-      await command({ action: 'folder', text })
+      const agent = localStorage.getItem('provider') === 'codex' ? 'codex' : 'claude'
+      await command({
+        action: 'folder',
+        text,
+        agent,
+        model:
+          localStorage.getItem(`model.${agent}`) ??
+          (agent === 'claude' ? 'claude-haiku-5-5' : 'gpt-5.4'),
+        effort: localStorage.getItem('effort') ?? ''
+      })
     } catch (e) {
       fail(message(e))
     } finally {
@@ -131,7 +140,11 @@ export function Manager({
   pick: (id: string) => void
   reason: string
 }) {
-  const director = view.board.nodes[0]
+  const preset = view.settings?.manager
+  const root = view.board.nodes[0]
+  const director = preset?.agent
+    ? { ...root, agent: preset.agent, model: preset.model ?? '' }
+    : root
   const [name, setName] = useState('')
   const [job, setJob] = useState('')
   const [open, toggle] = useState(false)
@@ -152,10 +165,10 @@ export function Manager({
         : 'gpt-5.4'
   const [quick, setQuick] = useState(0)
   const model = more ? picker.model : quick ? alt : director.model
-  const [effort, setEffort] = useState('')
+  const [effort, setEffort] = useState(preset?.effort ?? '')
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
-  const force = overrideAllowed(reason) && approved === reason
+  const force = !!view.settings?.force || (overrideAllowed(reason) && approved === reason)
   const blocked =
     (!!reason && reason !== missingReading && !force) ||
     (more && (picker.loading || !!picker.error))
@@ -199,6 +212,7 @@ export function Manager({
             try {
               const r = await command<{ dispatchId: string }>({
                 action: 'manager',
+                run: view.board.run,
                 name: name.trim(),
                 text: job.trim(),
                 agent,
@@ -211,7 +225,7 @@ export function Manager({
               expand(false)
               setQuick(0)
               choose(director.agent)
-              setEffort('')
+              setEffort(preset?.effort ?? '')
               approve('')
               setName('')
               setJob('')
@@ -256,7 +270,7 @@ export function Manager({
                 onClick={() => {
                   setQuick(i)
                   choose(a)
-                  setEffort('')
+                  setEffort(preset?.effort ?? '')
                   expand(false)
                   fail('')
                 }}
@@ -274,7 +288,7 @@ export function Manager({
               onClick={() => {
                 if (more) {
                   choose(quick ? other : director.agent)
-                  setEffort('')
+                  setEffort(preset?.effort ?? '')
                 }
                 expand(!more)
               }}

@@ -27,7 +27,7 @@ export function Menu({
       }}
     >
       <PopoverTrigger asChild>
-        <button className="tab" aria-label="Run menu">
+        <button className="more-tabs" aria-label="Run menu">
           {children}
         </button>
       </PopoverTrigger>
@@ -43,18 +43,13 @@ export function Menu({
             </Button>
           </>
         )}
-        {!!view.board.nodes.length && (
-          <Button variant="ghost" size="sm" onClick={() => send('new')}>
-            New run
-          </Button>
-        )}
         <Button size="sm" variant="ghost" onClick={() => send('theme', undefined, 'system')}>
           Use system theme
         </Button>
         <Button variant="ghost" size="sm" onClick={about}>
-          About Director
+          Settings
         </Button>
-        {history.length > 0 && <strong>Past runs</strong>}
+        {history.length > 0 && <strong>Reopen a closed tab</strong>}
         {history.map((row) => (
           <button key={row.id} onClick={() => send('openRun', undefined, row.id)}>
             {row.name}

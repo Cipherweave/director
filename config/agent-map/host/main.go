@@ -40,10 +40,31 @@ func main() {
 	os.Exit(1)
 }
 
-func forward(input *os.File, output *os.File, mode string) <-chan struct{} {
+func forward(input *os.File, output *os.File, mode string, resize func(uint16, uint16) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
-		io.Copy(input, os.Stdin)
+		if mode == "shell" {
+			dec := json.NewDecoder(os.Stdin)
+			for {
+				var frame struct {
+					Data       string
+					Rows, Cols uint16
+				}
+				if dec.Decode(&frame) != nil {
+					break
+				}
+				if frame.Rows > 0 && frame.Cols > 0 {
+					resize(frame.Rows, frame.Cols)
+				}
+				if len(frame.Data) > 0 {
+					if _, err := io.WriteString(input, frame.Data); err != nil {
+						break
+					}
+				}
+			}
+		} else {
+			io.Copy(input, os.Stdin)
+		}
 		input.Close()
 		if mode != "list" {
 			close(done)

@@ -1,5 +1,6 @@
+import { SessionOptions } from './Start'
 import { Motion, Reply } from './Motion'
-import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -10,8 +11,6 @@ import {
   CircleHelp,
   CirclePause,
   MessagesSquare,
-  Network,
-  RotateCw,
   Square
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -27,18 +26,14 @@ export function Conversation({
   node,
   draft,
   edit,
-  back,
-  pick,
-  menu
+  pick
 }: {
   now: number
   view: View
   node?: Chat
   draft: string
   edit: (s: string) => void
-  back: () => void
   pick: (id: string) => void
-  menu: (label: ReactNode) => ReactNode
 }) {
   const [error, fail] = useState('')
   const [continuing, resume] = useState('')
@@ -54,11 +49,10 @@ export function Conversation({
     }
   }
   const list = useRef<HTMLDivElement>(null)
-  const last = useRef(node?.session)
+
   const tail = node?.messages.at(-1)?.text
-  const swap = node?.swapped && last.current !== node.session
+
   useEffect(() => {
-    last.current = node?.session
     const el = list.current
     if (el) {
       el.scrollTop = el.scrollHeight
@@ -73,20 +67,8 @@ export function Conversation({
     </span>
   )
   const model = modelLabel(node?.model ?? '')
-  const map = (
-    <Button variant="ghost" size="sm" className="short" onClick={back}>
-      <Network />
-      Map
-    </Button>
-  )
   if (!node) {
-    return (
-      <header>
-        {menu('Director')}
-        <span className="spacer" />
-        {map}
-      </header>
-    )
+    return null
   }
   const children = view.board.nodes.filter(
     (n) => n.parent === node.id && !n.archived && !n.helper && !n.kept
@@ -106,7 +88,7 @@ export function Conversation({
       return
     }
     try {
-      await command({ action: 'send', id: node.id, text: draft })
+      await command({ action: 'send', run: view.board.run, id: node.id, text: draft })
       edit('')
     } catch (error) {
       fail(message(error))
@@ -114,38 +96,6 @@ export function Conversation({
   }
   return (
     <>
-      <header>
-        {menu(
-          <span
-            className="tabslot"
-            key={node.session}
-            data-swap={swap ? (parent ? 'slide' : 'magazine') : undefined}
-          >
-            <span className="am-new">
-              {icon}
-              {node.name}
-            </span>
-          </span>
-        )}
-        <span className="muted modelTitle">{model}</span>
-        <span className="spacer" />
-        {map}
-        {!locked && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="reload"
-            aria-label={node.line === 'Confirming handover' ? 'Reloading' : 'Reload'}
-            title="Reload"
-            data-on={node.line === 'Confirming handover'}
-            disabled={!!busy || working || node.state === 'Paused'}
-            onClick={() => send('reload', node.id)}
-          >
-            <RotateCw />
-            {node.line === 'Confirming handover' ? 'Reloading' : 'Reload'}
-          </Button>
-        )}
-      </header>
       <div className="scroll messages" ref={list} key={node.id}>
         <article>
           {node.messages.map((m, i) => {
@@ -309,8 +259,23 @@ export function Conversation({
             )}
           </div>
           {error && <div role="alert">{error}</div>}
+          {view.blocked && (
+            <div className="capacity-warning">
+              {view.blocked}
+              <button
+                onClick={() =>
+                  void command({ action: 'warm', force: true, run: view.board.run }).catch((e) =>
+                    fail(message(e))
+                  )
+                }
+              >
+                Start anyway
+              </button>
+            </div>
+          )}
           <div className="composer">
             <textarea
+              autoFocus
               value={draft}
               onChange={(e) => edit(e.target.value)}
               placeholder={`Message ${node.name}`}
@@ -323,9 +288,15 @@ export function Conversation({
               }}
             />
             <div className="bottom">
-              {icon}
-              {model}
-              <span className="spacer" />
+              {parent ? (
+                <>
+                  {icon}
+                  {model}
+                </>
+              ) : (
+                <SessionOptions view={view} node={node} />
+              )}
+              {parent && <span className="spacer" />}
               {node.context != null && (
                 <>
                   <span

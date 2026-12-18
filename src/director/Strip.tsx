@@ -129,6 +129,11 @@ export function Strip({
                 value={percent(sample?.memory)}
                 history={chart('memory')}
                 extra={sample?.memory ? `${format(sample.memory.free)} free` : undefined}
+                more={
+                  sample?.standby != null && sample.zero != null
+                    ? `${format(sample.zero)} free and zero · ${format(sample.standby)} standby`
+                    : undefined
+                }
                 info={
                   sample?.wsl
                     ? `Windows ${free(sample.windows)} · WSL ${free(sample.wsl)}`

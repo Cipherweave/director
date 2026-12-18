@@ -33,6 +33,21 @@ static LRESULT CALLBACK caption(HWND window, UINT msg, WPARAM w, LPARAM l,
     POINT pt = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
     DWORD_PTR next = state;
     switch (msg) {
+    case WM_NCCALCSIZE:
+        if (w && IsZoomed(window)) {
+            NCCALCSIZE_PARAMS *area = (NCCALCSIZE_PARAMS *)l;
+            RECT frame = area->rgrc[0];
+            MONITORINFO monitor = {.cbSize = sizeof(monitor)};
+            HMONITOR display = MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST);
+            LRESULT result = DefSubclassProc(window, msg, w, l);
+            // Exclude only the maximised frame outside this monitor's work area.
+            RECT visible;
+            if (GetMonitorInfoW(display, &monitor) &&
+                IntersectRect(&visible, &frame, &monitor.rcWork))
+                area->rgrc[0] = visible;
+            return result;
+        }
+        break;
     case WM_NCHITTEST: {
         int part = hit(window, pt);
         if (part != HTCLIENT && part != HTNOWHERE) return part;

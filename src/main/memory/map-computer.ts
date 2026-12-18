@@ -32,13 +32,16 @@ $total=[double](Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize * 
 $disk=[IO.DriveInfo]::new('C')
 while ($null -ne [Console]::ReadLine()) {
  try {
- $free=[double](Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory).AvailableBytes
+ $mem=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
+ $free=[double]$mem.AvailableBytes
+ $standby=[double]$mem.StandbyCacheCoreBytes+[double]$mem.StandbyCacheNormalPriorityBytes+[double]$mem.StandbyCacheReserveBytes
+ $zero=[double]$mem.FreeAndZeroPageListBytes
  $cpu=(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'").PercentProcessorUtility
  if ($null -eq $cpu){$cpu=(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime}
- [Console]::WriteLine((@{free=$free;total=$total;cpu=$cpu;diskFree=$disk.AvailableFreeSpace;diskTotal=$disk.TotalSize}|ConvertTo-Json -Compress))
+ [Console]::WriteLine((@{standby=$standby;zero=$zero;free=$free;total=$total;cpu=$cpu;diskFree=$disk.AvailableFreeSpace;diskTotal=$disk.TotalSize}|ConvertTo-Json -Compress))
  }catch{[Console]::WriteLine('{}')}
 }`
-type Win = { ram?: Usage; disk?: Usage; cpu?: number }
+type Win = { ram?: Usage; standby?: number; zero?: number; disk?: Usage; cpu?: number }
 let worker: ReturnType<typeof spawnProcess> | undefined
 let pending: ((v: Win) => void) | undefined
 let idle: ReturnType<typeof setTimeout>
@@ -52,11 +55,13 @@ export function closeCounters() {
   child?.kill()
 }
 async function windows(): Promise<Win> {
-  if (!wsl || Date.now() < retry) {
+  if ((!wsl && !native) || Date.now() < retry) {
     return {}
   }
   if (!worker) {
-    const program = '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
+    const program = native
+      ? join(process.env.SystemRoot!, 'System32/WindowsPowerShell/v1.0/powershell.exe')
+      : '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
     const child = spawnProcess({
       program,
       args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
@@ -79,7 +84,9 @@ async function windows(): Promise<Win> {
         try {
           const x = JSON.parse(line)
           pending?.({
-            ram: usage(x.free, x.total),
+            ram: x.free > 0 ? usage(x.free, x.total) : undefined,
+            standby: x.standby,
+            zero: x.zero,
             disk: usage(x.diskFree, x.diskTotal),
             cpu: Number.isFinite(x.cpu) ? Math.max(0, Math.min(100, x.cpu)) : undefined
           })
@@ -267,9 +274,15 @@ export async function computer(): Promise<Computer> {
   const disk = win.disk ?? volume
   return {
     at,
-    windows: native ? local : win.ram,
+    windows: native ? (win.ram ?? local) : win.ram,
+    standby: win.standby,
+    zero: win.zero,
     wsl: wsl ? local : undefined,
-    memory: (percent(win.ram) ?? -1) > (percent(local) ?? -1) ? win.ram : local,
+    memory: native
+      ? (win.ram ?? local)
+      : (percent(win.ram) ?? -1) > (percent(local) ?? -1)
+        ? win.ram
+        : local,
     disk,
     diskDelta: await diskChange(disk, at),
     cpu: wsl ? win.cpu : load,

@@ -95,10 +95,9 @@ export function CapacityNotice({
     <div className="capacity-warning" role="status">
       {reason}
       {overrideAllowed(reason) && (
-        <label>
-          <input type="checkbox" checked={allow} onChange={(e) => approve(e.target.checked)} />
+        <button type="button" aria-pressed={allow} onClick={() => approve(!allow)}>
           Start anyway
-        </label>
+        </button>
       )}
     </div>
   )

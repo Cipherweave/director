@@ -1,10 +1,17 @@
 import { app, dialog, type BrowserWindow } from 'electron'
-import { realpathSync, statSync } from 'node:fs'
+import { mkdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { discover, terminalHome, windows, pickerHome, guestHome, root } from './runtime'
 import { migrateRoles } from '../shared/agent-map/roles'
 import type { View } from './shared'
 
+export async function initialFolder(view: View, win: BrowserWindow) {
+  if (!view.folder && view.available.length && !view.board.nodes.length && !view.terminal) {
+    const path = join(root, 'workspace')
+    mkdirSync(path, { recursive: true, mode: 0o700 })
+    await chooseFolder(view, win, path)
+  }
+}
 export async function restore(view: View) {
   view.roles = migrateRoles(view.roles)
   view.version = app.getVersion()
@@ -68,7 +75,7 @@ export async function restore(view: View) {
 }
 
 export async function chooseFolder(view: View, win: BrowserWindow, text: string) {
-  if (view.board.nodes.length) {
+  if (view.board.nodes.length && !view.draft) {
     throw new Error('Finish the current run before changing folders.')
   }
   let path = text.startsWith('~/')

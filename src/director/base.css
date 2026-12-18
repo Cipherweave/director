@@ -5,3 +5,4 @@
 @source './*.tsx';
 
 @source '../../design/agent-map/Team.tsx';
+@source '../renderer/src/components/settings/form-controls/SettingsSegmentedControl.tsx';

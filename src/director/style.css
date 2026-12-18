@@ -420,7 +420,7 @@ body:has(.welcome),
     opacity: 1;
   }
 }
-@media (prefers-reduced-motion: no-preference) {
+:root[data-reduced='false'] {
   .progressWords svg,
   .refresh[aria-busy='true'] svg {
     animation: directorSpin 1.1s linear infinite;

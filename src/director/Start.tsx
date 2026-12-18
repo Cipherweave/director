@@ -1,121 +1,99 @@
-import { missingReading } from './shared'
 import { useState } from 'react'
-import { Button } from '@/components/ui/button'
-import { Textarea } from '@/components/ui/textarea'
-import { Models, useModels, CapacityNotice, overrideAllowed } from './Models'
-import { roleFits } from '../shared/agent-map/roles'
-import { defaults, type Program, type View } from './shared'
-import { Logo } from './Conversation'
+import { FolderChoice, Pickers, leaf } from '../../design/agent-map/Tabs'
+import { modelLabel, type Program, type View, type Chat } from './shared'
+import { command, report } from './client'
 import { Effort } from './Controls'
-import { Motion } from './Motion'
-import { message, command } from './client'
-
-export function Start({
+import { useModels } from './Models'
+export function ModelList({
   view,
-  submit,
-  reason
+  agent,
+  model,
+  choose,
+  inherited
 }: {
   view: View
-  submit: () => void
-  reason: string
+  agent?: Program
+  model?: string
+  choose: (a?: Program, m?: string) => void
+  inherited?: string
 }) {
-  const [goal, edit] = useState('')
-  const [agent, pick] = useState<Program>(
-    view.available.find((x) => x === localStorage.getItem('provider')) ?? view.available[0]
-  )
-  const picker = useModels(agent)
-  const [approved, approve] = useState('')
-  const force = overrideAllowed(reason) && approved === reason
-  const blocked =
-    (!!reason && reason !== missingReading && !force) || !!picker.error || picker.loading
-  const [effort, setEffort] = useState(localStorage.getItem('effort') ?? '')
-  const [roles, change] = useState(view.roles)
-  const [open, expand] = useState(false)
-  const [busy, wait] = useState(false)
-  const [error, fail] = useState('')
-  const valid = Object.values(roles).every(roleFits)
+  const a = useModels('claude', view.available.includes('claude'))
+  const b = useModels('codex', view.available.includes('codex'))
+  const [custom, edit] = useState(false)
+  const options = view.available.flatMap((p) => {
+    const list = (p === 'claude' ? a : b).choices.slice()
+    if (agent === p && model && !list.some((x) => x.id === model)) {
+      list.unshift({ id: model, label: modelLabel(model) })
+    }
+    return [{ agent: p, id: '', label: 'Default' }, ...list.map((x) => ({ ...x, agent: p }))]
+  })
   return (
-    <form
-      onChange={() => fail('')}
-      onClick={() => fail('')}
-      className="start"
-      onSubmit={async (e) => {
-        e.preventDefault()
-        if (!agent || !valid || busy || blocked) {
-          return
-        }
-        wait(true)
-        try {
-          await command({ action: 'roles', roles })
-          await command({ action: 'start', agent, text: goal, model: picker.model, effort, force })
-          localStorage.setItem('effort', effort)
-          localStorage.setItem('provider', agent)
-          submit()
-        } catch (err) {
-          fail(message(err))
-        } finally {
-          wait(false)
-        }
-      }}
-    >
-      <div className="line">
-        <strong>Start a Director</strong>
-        <Button variant="ghost" type="button" size="sm" onClick={() => expand(!open)}>
-          Roles
-        </Button>
-      </div>
-      <Textarea
-        aria-label="Goal"
-        placeholder="What should we work on?"
-        value={goal}
-        onChange={(e) => edit(e.target.value)}
-        required
-        maxLength={8000}
-      />
-      <div className="line">
-        {view.available.map((a) => (
-          <Button
-            type="button"
-            key={a}
-            variant={a === agent ? 'outline' : 'ghost'}
-            aria-pressed={a === agent}
-            onClick={() => {
-              pick(a)
-            }}
-          >
-            <Logo name={a} />
-            {a === 'claude' ? 'Claude' : 'Codex'}
-          </Button>
-        ))}
-        <Models picker={picker} />
-      </div>
-      <Effort value={effort} set={setEffort} />
-      {open && (
-        <>
-          {(['director', 'manager'] as const).map((k) => (
-            <label key={k}>
-              {k === 'director' ? 'Director' : 'Manager'}
-              <Textarea
-                value={roles[k]}
-                onChange={(e) => change({ ...roles, [k]: e.target.value })}
-              />
-            </label>
-          ))}
-          <Button variant="ghost" type="button" onClick={() => change(defaults)}>
-            Restore roles
-          </Button>
-        </>
-      )}
-      {!valid && <p>Use up to 120 words per role.</p>}
-      {error && <p role="alert">{error}</p>}
-      <CapacityNotice reason={reason} allow={force} approve={(v) => approve(v ? reason : '')} />
-      <Button
-        type="submit"
-        title={reason || undefined}
-        disabled={!goal.trim() || !valid || busy || !agent || blocked}
+    <>
+      <select
+        aria-label="Model"
+        value={agent ? `${agent}:${model ?? ''}` : ''}
+        onChange={(e) => {
+          if (e.target.value === 'other') {
+            edit(true)
+            return
+          }
+          const [name, id] = e.target.value.split(':')
+          choose((name as Program) || undefined, id)
+        }}
       >
-        {busy ? <Motion>Starting Director</Motion> : 'Start'}
-      </Button>
-    </form>
+        {inherited && <option value="">{inherited}</option>}
+        {view.available.map((p) => (
+          <optgroup key={p} label={p === 'claude' ? 'Claude' : 'OpenAI'}>
+            {options
+              .filter((x) => x.agent === p)
+              .map((x) => (
+                <option key={x.id} value={`${p}:${x.id}`}>
+                  {x.label === 'Default' ? `${p} default` : x.label}
+                </option>
+              ))}
+          </optgroup>
+        ))}
+        {agent && <option value="other">Other…</option>}
+      </select>
+      {custom && (
+        <input
+          aria-label="Model ID"
+          placeholder="Model ID"
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              choose(agent, e.currentTarget.value.trim())
+              edit(false)
+            }
+            if (e.key === 'Escape') {
+              edit(false)
+            }
+          }}
+        />
+      )}
+    </>
+  )
+}
+export function SessionOptions({ view, node }: { view: View; node: Chat }) {
+  function set(agent = node.agent, model = node.model, effort = node.effort) {
+    void command({ action: 'configure', run: view.board.run, agent, model, effort }).catch(report)
+  }
+  return (
+    <Pickers
+      folder={
+        view.draft ? (
+          <FolderChoice
+            folder={view.folder}
+            recent={view.recent}
+            choose={(text) =>
+              void command({ action: 'folder', text, run: view.board.run }).catch(report)
+            }
+          />
+        ) : (
+          <span title={view.folder}>{leaf(view.folder)}</span>
+        )
+      }
+      model={<ModelList view={view} agent={node.agent} model={node.model} choose={set} />}
+      effort={<Effort value={node.effort ?? ''} set={(v) => set(node.agent, node.model, v)} />}
+    />
   )
 }

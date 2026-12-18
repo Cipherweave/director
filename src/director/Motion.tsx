@@ -32,8 +32,7 @@ export function Reply({ text, recent }: { text: string; recent: boolean }) {
     if (!more) {
       return
     }
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)')
-    if (reduced.matches) {
+    if (document.documentElement.dataset.reduced === 'true') {
       show(Infinity)
       return
     }

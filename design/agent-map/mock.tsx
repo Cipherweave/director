@@ -1,3 +1,5 @@
+import {Settings} from "lucide-react"
+import {Tabs,FolderChoice,Pickers} from './Tabs'
 import {Team} from './Team'
 import React,{useState} from 'react'
 import {createRoot} from 'react-dom/client'
@@ -83,10 +85,17 @@ function App(){
  const Node=({i})=><Button variant="ghost-inset" data-current={sel===i} aria-pressed={sel===i} className={'node '+(i>3?'worker':'')} onClick={()=>pick(i)}><span className="who"><Icon i={i}/><strong>{records[i][0]}</strong><span className="model">{records[i][1]}</span></span><span className="line">{records[i][3]}</span><Status i={i}/></Button>
  const say=(q,a,t)=><div className="pair"><div className="user">{q}</div><div className="author"><Icon i={sel}/><strong>{agent[0]}</strong><small>{t}</small></div><p>{a}</p></div>
  const post=()=>{if(!draft[sel]?.trim())return;send({...messages,[sel]:[...messages[sel]||[],draft[sel]]});type({...draft,[sel]:''})}
+ const [active,activate]=useState('b')
+ const [tabs,setTabs]=useState([{id:'a',folder:'/home/demo/Pilot',state:'Waiting for you'},{id:'b',folder:'/home/demo/Market',state:'Idle'},{id:'c',terminal:true,folder:'/home/demo/Market',state:'Idle'}])
+ const [last,remember]=useState('b')
+ const choose=id=>{activate(id);if(!tabs.find(t=>t.id===id)?.terminal)remember(id)}
+ const term=tabs.find(t=>t.id===active)?.terminal, fresh=last!=='a'
+ const sample=fresh?{run:'empty',nodes:[{...nodes[0],state:'Idle',line:'Ready',model:'Haiku 5.5',bg:0,steps:[]}],areas:[]}:board
  return <main className={map?'mapOnly':''}>
  <section className="chat">
- <header><div className="tab"><span className="tabslot" key={sel+":"+(gen[sel]||0)} data-swap={gen[sel]&&phase===3?(sel===0?"magazine":"slide"):undefined}>{gen[sel]&&phase===3?<span className="am-old" aria-hidden="true"><Icon i={sel}/>{agent[0]}</span>:null}<span className="am-new"><Icon i={sel}/>{agent[0]}</span></span></div><span className="muted modelTitle">{agent[1]}</span><span className="spacer"/><Button variant="ghost" size="sm" className="short" onClick={()=>show(true)}><Network/>Map</Button><Button variant="outline" size="sm" className="reload" data-on={phase>0&&phase<4} disabled={phase>0&&phase<4} onClick={run}><RotateCw/>{phase>0&&phase<4?"Reloading":"Reload"}</Button></header>
- <div className="scroll" key={sel}><article>
+ <header><Tabs tabs={tabs} active={active} pick={choose} close={id=>{if(tabs.length>1){setTabs(tabs.filter(t=>t.id!==id));if(active===id)choose(tabs.find(t=>t.id!==id).id)}}} move={(a,b)=>{const next=tabs.slice();next.splice(tabs.findIndex(t=>t.id===b),0,...next.splice(tabs.findIndex(t=>t.id===a),1));setTabs(next)}} create={terminal=>{const id=String(Date.now());setTabs([...tabs,{id,terminal,folder:'/home/demo/Market',state:'Idle'}]);activate(id);if(!terminal)remember(id)}}/><span className="spacer"/><Button variant="ghost" size="sm" className="short" onClick={()=>show(true)}><Network/>Map</Button><Button variant="outline" size="sm" className="reload" data-on={phase>0&&phase<4} disabled={phase>0&&phase<4} onClick={run}><RotateCw/>{phase>0&&phase<4?"Reloading":"Reload"}</Button></header>
+ {term?<div className="scroll"><article><code>demo@ubuntu:~/Market$ </code></article></div>:fresh?<><div className="scroll"/><footer><div className="summary"><span className="status Idle"><CircleCheck/>Idle</span><span>Ready</span></div>
+ <div className="composer"><textarea autoFocus placeholder="Message Director"/><div className="bottom"><Pickers folder={<FolderChoice folder="/home/demo/Market" recent={['/home/demo/Market','/home/demo/Pilot']}/>} model={<select><option>Haiku 5.5</option></select>} effort={<select className="effort"><option>Default effort</option></select>}/><Button variant="composer-primary" size="icon-round" disabled><ArrowUp/></Button></div></div></footer></>:<><div className="scroll" key={sel}><article>
  {sel===0?<>{say('Get the watchlist ready for the pilot. Keep invites on hold.','I split the checks across three teams. Data is testing prices, UI is checking the watchlist, and Growth is preparing the welcome note.','2:06 PM')}
  <div className="events">{[1,2,3].map((i)=><button key={i} onClick={()=>pick(i)}><Icon i={i}/>{records[i][0]}<span>{['','Quote accuracy','Watchlist layout','Pilot invitations'][i]}</span><ChevronRight/></button>)}</div>
  {say('What still needs me?',<><strong>Choose the invite list.</strong> Growth can prepare the pilot group or the full waitlist. I recommend the pilot group until the price checks pass.</>,'2:18 PM')}
@@ -99,7 +108,7 @@ function App(){
  </article></div>
  <footer><div className="summary" aria-live="polite">{phase?<><CheckCheck/><span>{['','Writing the handover','New session is reading it','Switching over','Everything carried over'][phase]}</span></>:over[sel]?<span>{over[sel].line}</span>:<><Status i={sel}/><span>{agent[3]}</span></>}</div>
  <div className="composer"><textarea value={draft[sel]||''} onChange={e=>type({...draft,[sel]:e.target.value})} placeholder={'Message '+agent[0]} aria-label={'Message '+agent[0]} onKeyDown={e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();post()}}}/><div className="bottom"><Icon i={sel}/>{agent[1]}<span className="spacer"/><Count to={used}/><Button aria-label="Add preview message" variant="composer-primary" size="icon-round" disabled={!draft[sel]?.trim()} onClick={post}><ArrowUp/></Button></div></div>
- </footer></section>
- <aside><Team key={epoch} grow add={addManager} remove={removeManager} board={board} selected={String(sel)} select={n=>pick(Number(n.id))} tell={item=>{pick(0);type(x=>({...x,0:'About "'+item.text+'": '}));setTimeout(()=>{const b=document.querySelector('.composer textarea');b?.focus();b?.setSelectionRange(999,999)},60)}} controls={<><Button className="short" variant="ghost" size="sm" onClick={()=>show(false)}>Chat</Button><Button variant="link" size="sm" disabled={ending} onClick={finish}>Finish all</Button><Button variant="link" size="sm" onClick={()=>replay(Date.now())}>Replay</Button><Button variant="ghost" size="icon-sm" aria-label="Switch theme" onClick={()=>{document.documentElement.classList.toggle('dark');change(!dark)}}>{dark?<Sun/>:<Moon/>}</Button></>}/></aside></main>
+ </footer></>}<button className="settings-gear"><Settings/></button></section>
+ <aside><Team key={epoch} grow add={addManager} remove={removeManager} terminal={term} board={sample} selected={String(sel)} select={n=>pick(Number(n.id))} tell={item=>{pick(0);type(x=>({...x,0:'About "'+item.text+'": '}));setTimeout(()=>{const b=document.querySelector('.composer textarea');b?.focus();b?.setSelectionRange(999,999)},60)}} controls={<><Button className="short" variant="ghost" size="sm" onClick={()=>show(false)}>Chat</Button><Button variant="ghost" size="icon-sm" aria-label="Theme" onClick={()=>{document.documentElement.classList.toggle('dark');change(!dark)}}>{dark?<Sun/>:<Moon/>}</Button></>}/></aside></main>
 }
 createRoot(document.getElementById('root')).render(<App/>)

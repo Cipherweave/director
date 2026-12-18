@@ -6,7 +6,7 @@ export function launchStaged(
   folder: string,
   agent: Program,
   args: readonly string[],
-  mode: 'session' | 'list' | 'pty',
+  mode: 'session' | 'list' | 'pty' | 'auth',
   token?: string
 ) {
   const env = process.env

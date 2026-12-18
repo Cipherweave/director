@@ -42,7 +42,7 @@ function build(team){const sys=el("div","sys");
  go.onclick=()=>{go.disabled=true;go.textContent="";const s=sv("svg",{viewBox:"0 0 16 16",fill:"currentColor"});[[1,9,0],[9,9,.25],[1,1,.5],[9,1,.75]].forEach(([x,y,t])=>{const r=sv("rect",{x,y,width:6,height:6,rx:1});r.style.animationDelay=t+"s";s.append(r)});go.append(s,"Optimizing");
   const tell=d=>dispatchEvent(new CustomEvent("speed",{detail:d}));
   const st=[["Looking at what is running",""],["Closing 3 finished servers",""],["Clearing old test data",""]];let i=0;const step=()=>{if(i<st.length){const x=st[i++];nb.textContent=x[0];ns.textContent="Speed is working";tell({start:i===1,text:x[0]});if(i===3){base.Memory=61;D[0].add(61)}setTimeout(step,2600)}else{nb.textContent="Room for 4 more agents";ns.textContent="Freed 5.9 GB";tell({done:true,text:"Freed 5.9 GB",say:"Speed freed 5.9 GB. There is room for 4 more agents now."});go.disabled=false;go.textContent="Optimize"}};step()}}
-const wait=()=>{const t=document.querySelector(".am-team"),n=t&&t.querySelectorAll(".am-top").length;n>3&&t.querySelector(".am-list")?build(t):setTimeout(wait,120)};wait()})();
+const wait=()=>{const t=document.querySelector(".am-team"),n=t&&t.querySelectorAll(".am-top").length;n>0&&t.querySelector(".am-list")?build(t):setTimeout(wait,120)};wait()})();
 /* stretch the panes: positions kept on this computer, double click puts a line back */
 (()=>{const K="director-panes",D={chat:40,list:33.333,strip:0};let v={...D};try{v={...D,...JSON.parse(localStorage.getItem(K)||"{}")}}catch{}
 const go=()=>{const main=document.querySelector("main"),team=document.querySelector(".am-team"),sys=team&&team.querySelector(".sys"),list=team&&team.querySelector(".am-list");if(!main||!sys||!list)return setTimeout(go,150);
@@ -50,7 +50,7 @@ const go=()=>{const main=document.querySelector("main"),team=document.querySelec
  const a=mk("x","Chat and agent map"),b=mk("x","Agent map and checklist"),c=mk("y","Computer and limits");
  const lim=(n,lo,hi)=>Math.max(lo,Math.min(hi,n));
  const put=()=>{main.dataset.cut="";team.dataset.cut="";main.style.setProperty("--chat",v.chat);team.style.setProperty("--list",v.list);if(v.strip){team.dataset.tall="";team.style.setProperty("--strip",v.strip+"px")}else{delete team.dataset.tall}};
- const place=()=>{const t=team.getBoundingClientRect(),l=list.getBoundingClientRect(),s=sys.getBoundingClientRect();a.style.cssText=`left:${t.left}px;top:${t.top}px;height:${t.height}px`;b.style.cssText=`left:${l.left}px;top:${t.top}px;height:${t.height}px`;c.style.cssText=`left:${t.left}px;top:${s.top}px;width:${t.width}px`};
+ const place=()=>{const t=team.getBoundingClientRect();if(t.width)team.style.setProperty("--list",lim(v.list,30600/t.width,100-37600/t.width));const l=list.getBoundingClientRect(),s=sys.getBoundingClientRect();a.style.cssText=`left:${t.left}px;top:${t.top}px;height:${t.height}px`;b.style.cssText=`left:${l.left}px;top:${t.top}px;height:${t.height}px`;c.style.cssText=`left:${t.left}px;top:${s.top}px;width:${t.width}px`};
  const save=()=>{try{localStorage.setItem(K,JSON.stringify(v))}catch{}};
  const set=(k,n)=>{v[k]=n;put();place()};
  const at={chat:e=>{const m=main.getBoundingClientRect();return lim((e.clientX-m.left)/m.width*100,22,62)},list:e=>{const t=team.getBoundingClientRect();return lim((t.right-e.clientX)/t.width*100,18,60)},strip:e=>{const t=team.getBoundingClientRect();return Math.round(lim(t.bottom-e.clientY,48,t.height*.8))}};

@@ -1,0 +1,282 @@
+.chat {
+  position: relative;
+}
+.chat > header {
+  min-width: 0;
+  gap: 6px;
+}
+.chat > header .spacer {
+  min-width: 0;
+}
+.chat > header .reload {
+  flex: none;
+}
+.chat > footer {
+  padding-bottom: 42px;
+}
+.chat .bottom {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.chat .session-pickers {
+  flex: 1 1 110px;
+}
+.chat .session-pickers .effort {
+  margin: 0;
+}
+.chat .welcome-scroll {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: auto;
+  padding-block: 18px 50px;
+}
+body:has(.welcome-scroll) #root:before {
+  display: none;
+}
+.settings-gear {
+  position: absolute;
+  bottom: 7px;
+  left: 10px;
+  padding: 5px;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  border-radius: var(--radius-md);
+}
+.settings-gear svg {
+  width: 17px;
+  height: 17px;
+}
+.settings-gear:hover,
+.settings-body nav button:hover,
+.settings-body nav button[aria-current] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.settings-page {
+  position: fixed;
+  inset: 0;
+  z-index: 21;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  font-size: var(--text-sm);
+}
+.settings-page header {
+  display: flex;
+  align-items: center;
+  height: 48px;
+  flex: none;
+  border-bottom: 1px solid var(--border);
+  padding: 0 12px;
+  app-region: drag;
+}
+.settings-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: clamp(160px, 22%, 244px) 1fr;
+}
+.settings-body nav {
+  border-right: 1px solid var(--border);
+  padding: 14px;
+  overflow: auto;
+}
+.settings-body nav button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+.settings-body article {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 20px;
+  min-width: 0;
+  overflow: auto;
+  padding: 32px max(20px, calc((100% - 680px) / 2));
+  overflow-wrap: anywhere;
+}
+.settings-body article > * {
+  flex: none;
+}
+.settings-body article > button {
+  align-self: start;
+}
+.settings-body section {
+  display: grid;
+  gap: 10px;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 20px;
+  min-width: 0;
+}
+.settings-body strong {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.settings-body h2 {
+  font-size: var(--text-xl);
+  font-weight: 600;
+}
+.settings-body :is(p, summary) {
+  color: var(--muted-foreground);
+}
+.settings-body summary {
+  cursor: pointer;
+}
+.settings-body textarea {
+  margin-top: 8px;
+  height: 152px;
+  resize: vertical;
+}
+.settings-body .line {
+  flex-wrap: wrap;
+}
+.settings-body select {
+  background: var(--background);
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  max-width: 100%;
+}
+.settings-body pre {
+  white-space: pre-wrap;
+  font-size: var(--text-xs);
+}
+.settings-body .folder-choice {
+  max-width: 70%;
+  overflow: hidden;
+}
+.settings-body .folder-choice span {
+  max-width: 200px;
+}
+.capacity-warning button {
+  display: block;
+  color: var(--muted-foreground);
+  padding: 5px 0;
+  cursor: pointer;
+}
+.capacity-warning button:hover,
+.capacity-warning button[aria-pressed='true'] {
+  color: var(--foreground);
+  text-decoration: underline;
+}
+.confirm-tab {
+  app-region: no-drag;
+  white-space: normal;
+}
+.confirm-tab .line {
+  margin-top: 18px;
+}
+.plain-shell {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  padding: 12px 6px 42px;
+  overflow: hidden;
+}
+.shell-surface,
+.shell-surface .xterm {
+  height: 100%;
+}
+.shell-rest {
+  display: grid;
+  justify-content: center;
+  align-content: center;
+  height: 100%;
+  gap: 12px;
+}
+.shell-surface .xterm textarea {
+  min-height: 0;
+  padding: 0;
+}
+:root[data-reduced='true'] *,
+:root[data-reduced='true'] *:before,
+:root[data-reduced='true'] *:after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+:root[data-reduced='true'] .am-sweep {
+  display: none;
+}
+:root[data-size='Small']
+  :is(
+    .chat article,
+    .chat footer,
+    .settings-body article,
+    .am-tree,
+    .am-list > div:not(.am-title)
+  ) {
+  zoom: 0.9;
+}
+:root[data-size='Large']
+  :is(
+    .chat article,
+    .chat footer,
+    .settings-body article,
+    .am-tree,
+    .am-list > div:not(.am-title)
+  ) {
+  zoom: 1.1;
+}
+@container chat-pane (max-width: 295px) {
+  .chat header {
+    gap: 2px !important;
+    padding-inline: 4px !important;
+  }
+  .workspace-tabs {
+    gap: 0;
+  }
+  .workspace-tabs > button {
+    padding-inline: 3px;
+  }
+  .work-tab [role='tab'] {
+    max-width: 108px;
+  }
+  .chat .bottom {
+    align-items: flex-end;
+  }
+  .session-pickers select,
+  .session-pickers .folder-choice {
+    max-width: 105px;
+  }
+}
+.chat .session-pickers select {
+  field-sizing: content;
+}
+.terminal-mode .am-tree {
+  padding-top: 44px;
+}
+.terminal-mode .terminal-note {
+  left: 14px;
+  text-align: left;
+}
+.terminal-mode .am-toolbar {
+  pointer-events: auto;
+}
+.terminal-mode .am-wait {
+  pointer-events: none;
+}
+.settings-body article {
+  margin: 0;
+  width: auto;
+  max-width: none;
+}
+.settings-body nav button {
+  font-size: var(--text-sm);
+}
+.settings-body .line {
+  font-size: var(--text-sm);
+}
+:root:has(.settings-page) .drag {
+  display: none;
+}
+:root:has(.settings-page) main {
+  visibility: hidden;
+}

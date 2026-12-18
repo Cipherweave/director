@@ -159,7 +159,7 @@ function find(agent: Program) {
   }
   return undefined
 }
-let guest = false
+const guest = (folder: string) => windows && folder.startsWith('/')
 let mapped: { folder?: string; data?: string; home?: string } = {}
 export function pickerHome() {
   return ubuntuShare(mapped.home ?? '/home')
@@ -234,23 +234,23 @@ export async function discover(view: View, wsl = false) {
     }
     view.available = names.filter((n) => targets.has(n))
   }
-  guest = view.wsl = windows && wsl
+  view.wsl = windows && wsl
   view.windows = windows
   return view
 }
 export function providerPath(folder: string, file?: string) {
-  if (!guest) {
+  if (!guest(folder)) {
     return file ?? folder
   }
-  return file ? `${mapped.data}/${relative(root, file).split(sep).join('/')}` : mapped.folder!
+  return file ? `${mapped.data}/${relative(root, file).split(sep).join('/')}` : folder
 }
-export function roleText(role: string) {
-  return windows && !guest
+export function roleText(role: string, folder = '') {
+  return windows && !guest(folder)
     ? role.replaceAll('"$DIRECTOR_CLI" orchestration', 'director orchestration')
     : role
 }
 export function probe(token: string, folder: string) {
-  if (guest) {
+  if (guest(folder)) {
     return ubuntu(folder, ['probe', 'ping'], token)
   }
   return {
@@ -263,13 +263,13 @@ export function launchProgram(
   folder: string,
   agent: Program,
   args: readonly string[],
-  mode: 'session' | 'list' | 'pty',
+  mode: 'session' | 'list' | 'pty' | 'auth',
   token?: string
 ) {
   if (!portable) {
     return launchStaged(folder, agent, args, mode, token)
   }
-  if (guest) {
+  if (guest(folder)) {
     return spawnProcess({ ...ubuntu(folder, [mode, agent, ...args], token), stdio: 'pipe' })
   }
   const target = targets.get(agent)
@@ -293,4 +293,8 @@ export function stopProgram(child: ReturnType<typeof launchProgram>) {
   } else {
     child.kill()
   }
+}
+
+export function shellEnvironment() {
+  return { base: privateEnv(), path: paths.join(delimiter), bin, foreign, guest, ubuntu }
 }

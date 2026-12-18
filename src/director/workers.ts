@@ -66,7 +66,7 @@ export function workers(
     }
     starting = true
     try {
-      const data = await checkStart(manual && request.force, manual)
+      const data = await checkStart(view.settings?.force || (manual && request.force), manual)
       if (
         !view.board.nodes.includes(actor) ||
         actor.closing ||
@@ -84,6 +84,10 @@ export function workers(
         throw new Error('Specify --model when changing providers.')
       }
       worker.effort = effort || inherit?.effort || director.effort
+      worker.folder =
+        (actor.depth ? view.settings?.helper : view.settings?.manager)?.folder ||
+        actor.folder ||
+        view.folder
       worker.kept = manual
       add(worker, text, manual ? 'You' : actor.name)
       if (!data?.memory) {
@@ -176,7 +180,8 @@ export function workers(
   }
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
     if (op === 'worker-start') {
-      const agent = arg('agent', false) || actor.agent
+      const preset = actor.depth ? view.settings?.helper : view.settings?.manager
+      const agent = arg('agent', false) || preset?.agent || actor.agent
       if (agent !== 'claude' && agent !== 'codex') {
         throw new Error('Choose claude or codex.')
       }
@@ -187,8 +192,8 @@ export function workers(
           name: arg('task-title'),
           text: arg('spec'),
           agent,
-          model: arg('model', false),
-          effort: arg('effort', false)
+          model: arg('model', false) || (preset?.agent === agent ? preset.model : ''),
+          effort: arg('effort', false) || preset?.effort
         },
         clients.get(actor.id)?.token
       )
