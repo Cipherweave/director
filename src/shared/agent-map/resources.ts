@@ -3,6 +3,7 @@ export type Limit = {
   window: string
   left: number
   reset: number | null
+  resetLabel?: string
   at: number
   out?: number
   stale: boolean
@@ -89,4 +90,23 @@ export function alarms(s: Resources) {
     }
   }
   return a
+}
+
+export function capacity(data: Resources) {
+  if ((percent(data.memory) ?? 0) > 92 || (data.room === 0 && data.reason === 'memory')) {
+    return 'Not enough free memory for another agent.'
+  }
+  if (data.room !== 0) {
+    return ''
+  }
+  if (data.reason === 'CPU') {
+    return 'CPU use is too high for another agent.'
+  }
+  if (data.reason === 'disk') {
+    return 'Free up disk space before starting another agent.'
+  }
+  if (data.reason === 'limits') {
+    return 'No usage left on the available plans.'
+  }
+  return 'Waiting for a memory reading before starting another agent.'
 }

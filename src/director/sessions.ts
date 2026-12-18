@@ -70,7 +70,7 @@ export function sessions(view: View, update: () => void) {
       add(n, e.say)
       n.line = step(e.say)
     }
-    if (e.model) {
+    if (e.model && !e.model.startsWith('<')) {
       n.model = e.model
     }
     if (e.context != null) {
@@ -99,6 +99,7 @@ export function sessions(view: View, update: () => void) {
       n.state = 'Waiting for you'
     }
     if (e.done && !n.question) {
+      n.completedTurn = true
       n.state = n.parent && !n.kept ? 'Done' : 'Idle'
       n.end = Date.now()
     }

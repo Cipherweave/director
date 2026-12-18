@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { percent } from '../shared/agent-map/resources'
+import { capacity } from '../shared/agent-map/resources'
 import { measure } from './usage'
 import { add, type Chat, type Command, type Program, type View } from './shared'
 import type { provider } from './provider'
@@ -68,8 +68,9 @@ export function workers(
     starting = true
     try {
       const data = await measure()
-      if (!(manual && request.force) && (data.room === 0 || (percent(data.memory) ?? 0) > 92)) {
-        throw new Error(`${data.summary}. Capacity exceeded. Ask the person to start a Manager.`)
+      const reason = capacity(data)
+      if (!(manual && request.force) && reason) {
+        throw new Error(reason)
       }
       if (
         !view.board.nodes.includes(actor) ||

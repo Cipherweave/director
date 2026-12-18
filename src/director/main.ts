@@ -1,10 +1,19 @@
 import { app, clipboard, nativeTheme, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
 import { isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { statSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import {
+  realpathSync,
+  statSync,
+  existsSync,
+  readFileSync,
+  writeFileSync,
+  renameSync
+} from 'node:fs'
 import { serve } from './commands'
 import { saveBoard, add, installCommands, defaults, type View, type Command } from './shared'
 import { makeChat, root, sessions } from './sessions'
+import { catalog, validateModel } from './catalog'
+import { capacity } from '../shared/agent-map/resources'
 import { measure } from './usage'
 import { closeCounters } from '../main/memory/map-computer'
 import { lifecycle } from './lifecycle'
@@ -58,7 +67,7 @@ function start() {
   view.plan = undefined
   const checking = process.argv.includes('--director-live-check')
   if (checking && !view.folder && !view.board.nodes.length) {
-    view.folder = join(root, 'workspace')
+    view.folder = realpathSync(join(root, 'workspace'))
   }
   const hidden = process.env.ORCA_BACKGROUND_LAUNCH === '1'
   const win = new BrowserWindow({
@@ -111,7 +120,12 @@ function start() {
     if ((n?.closing || n?.removed) && c.action !== 'select') {
       throw new Error('Closing this Manager.')
     }
+    if ((c.action === 'start' || c.action === 'manager') && c.agent && c.model) {
+      await validateModel(view, c.agent, c.model)
+    }
     switch (c.action) {
+      case 'models':
+        return c.agent ? catalog(view, c.agent) : []
       case 'limits':
         if (c.agent) {
           return host.readLimits(c.agent)
@@ -186,6 +200,10 @@ function start() {
         }
         starting = true
         try {
+          const reason = capacity(await measure())
+          if (reason && !c.force) {
+            throw new Error(reason)
+          }
           await host.preflight()
           const director = makeChat('Director', c.agent, c.model ?? '')
           director.effort = c.effort

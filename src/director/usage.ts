@@ -18,7 +18,13 @@ type EventData = {
 }
 const reset = (value?: number) => (value ? (value < 1e12 ? value * 1000 : value) : null)
 function windowData(w?: WindowData | null): RateLimitWindow | null {
-  if (!w?.windowDurationMins || typeof w.usedPercent !== 'number') {
+  if (
+    !w?.windowDurationMins ||
+    typeof w.usedPercent !== 'number' ||
+    !Number.isFinite(w.usedPercent) ||
+    w.usedPercent < 0 ||
+    w.usedPercent > 100
+  ) {
     return null
   }
   return {
@@ -68,6 +74,12 @@ export function observe(provider: 'claude' | 'codex', data: EventData) {
       resetsAt: info.resetsAt
     })
     if (!w) {
+      return
+    }
+    if (
+      state.claude?.buckets?.some((b) => b.resetDescription) &&
+      Date.now() - state.claude.updatedAt < 300000
+    ) {
       return
     }
     Object.assign(next, state.claude, { updatedAt: Date.now() })

@@ -3,10 +3,18 @@ import { ChevronUp, ChevronDown, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useSplit } from '@/components/agent-map/splits'
 import { Tile, Limits, free, gb, type Point } from '@/components/agent-map/ComputerMeters'
-import { percent } from '../shared/agent-map/resources'
+import { capacity, percent } from '../shared/agent-map/resources'
 import { send, command } from './client'
 import type { Sample, View } from './shared'
-export function Strip({ view, optimize }: { view: View; optimize: () => void }) {
+export function Strip({
+  view,
+  optimize,
+  onCapacity
+}: {
+  view: View
+  optimize: () => void
+  onCapacity: (reason: string) => void
+}) {
   const split = useSplit('map')
   const [height, size] = useState(Number(localStorage.getItem('height')) || 220)
   const [fold, collapse] = useState(localStorage.getItem('fold') === '1')
@@ -35,6 +43,7 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
           return
         }
         fail(false)
+        onCapacity(capacity(v))
         show(v)
         plot((prev) =>
           [
@@ -59,7 +68,7 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
       clearInterval(tick)
       document.removeEventListener('visibilitychange', read)
     }
-  }, [attempt])
+  }, [attempt, onCapacity])
   function resize(h: number) {
     const px = Math.max(140, Math.min(460, h))
     size(px)
@@ -172,6 +181,7 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
               size="sm"
               disabled={checking}
               onClick={async () => {
+                tell('')
                 check(true)
                 const programs = [
                   ...new Set(
@@ -203,11 +213,10 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
         </header>
         {!fold && report && <small className="report">{report}</small>}
         {!fold &&
+          !report &&
           view.board.nodes.some((n) => n.agent === 'claude') &&
           !sample?.limits.some((l) => l.account === 'Claude') && (
-            <small className="report">
-              Claude may report usage only near the limit. Check opens /usage.
-            </small>
+            <small className="report">After Claude replies, use Check to read /usage.</small>
           )}
         {!fold &&
           (view.board.nodes.length && !sample?.limits.length ? (

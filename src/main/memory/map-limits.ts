@@ -45,9 +45,8 @@ export function limitsReader() {
           continue
         }
         const label = w === p.fableWeekly ? 'Fable' : 'name' in w ? String(w.name) : ''
-        const window = [label, w.windowMinutes > 0 ? duration(w.windowMinutes) : '']
-          .filter(Boolean)
-          .join(' · ')
+        const length = w.windowMinutes > 0 ? duration(w.windowMinutes) : ''
+        const window = [length, label].filter(Boolean).join(', ')
         const reset = w.resetsAt
         const left = Math.max(0, Math.min(100, 100 - w.usedPercent))
         const stale =
@@ -76,6 +75,7 @@ export function limitsReader() {
           window,
           left,
           reset,
+          resetLabel: w.resetDescription ?? undefined,
           at,
           stale,
           out: !stale && ends && reset && ends < reset ? ends : undefined
@@ -116,6 +116,10 @@ export function limitsReader() {
         series.delete(k)
       }
     }
-    return result.sort((a, b) => a.left - b.left)
+    const minimum = new Map<string, number>()
+    for (const { account, left } of result) {
+      minimum.set(account, Math.min(minimum.get(account) ?? 100, left))
+    }
+    return result.sort((a, b) => minimum.get(a.account)! - minimum.get(b.account)!)
   }
 }

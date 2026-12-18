@@ -466,3 +466,86 @@ button.back {
   flex: none;
   line-height: 16px;
 }
+
+.am-new-manager[data-slot] {
+  width: min(320px, calc(100vw - 24px));
+  padding: 14px 16px 12px;
+  border-radius: 12px;
+  max-height: min(calc(100vh - 24px), var(--radix-popover-content-available-height));
+  overflow-y: auto;
+}
+.am-new-manager label span {
+  font-weight: 500;
+}
+.am-new-manager input:not([type='checkbox']),
+.am-new-manager textarea {
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--foreground);
+  font: 400 13px/20px var(--app-font-family);
+  border-radius: 8px;
+  padding: 6px 10px;
+  height: auto;
+  resize: none;
+}
+.am-new-manager textarea {
+  min-height: 74px;
+}
+.am-new-manager footer {
+  justify-content: space-between;
+  padding-top: 4px;
+}
+.am-models {
+  display: flex;
+  gap: 6px;
+}
+.am-models button[data-slot] {
+  flex: 1 1 auto;
+  gap: 6px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font: 500 12px/1 var(--app-font-family);
+  padding: 0 5px;
+  min-width: 0;
+  overflow: hidden;
+}
+.am-models button[aria-pressed='true'] {
+  color: var(--foreground);
+  border-color: color-mix(in srgb, var(--foreground) 45%, transparent);
+  background: color-mix(in srgb, var(--foreground) 6%, transparent);
+}
+.am-models button svg {
+  width: 14px;
+  height: 14px;
+}
+.model-picker {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+.model-picker select {
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 13px;
+  padding: 6px;
+}
+.capacity-warning,
+.model-picker small,
+.am-new-manager [role='alert'] {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.capacity-warning label {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

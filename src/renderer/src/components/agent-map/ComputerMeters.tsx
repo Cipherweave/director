@@ -184,7 +184,9 @@ function Limits({ limits, now }: { limits: Limit[]; now: number }) {
                 />
               </div>
               <small>
-                {l.reset ? `Resets ${when(l.reset)}` : 'Reset unknown'}
+                {l.resetLabel || l.reset
+                  ? `Resets ${l.resetLabel || when(l.reset!)}`
+                  : 'Reset unknown'}
                 {l.out && <em> · out by {when(l.out)}</em>}
                 {l.stale &&
                   ` · ${

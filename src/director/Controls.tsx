@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { Plus, FolderOpen } from 'lucide-react'
+import { Plus, FolderOpen, Ellipsis } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { command, send } from './client'
 import { installCommands, modelLabel, type View, type Program } from './shared'
+import { Models, useModels, CapacityNotice, overrideAllowed } from './Models'
 import { Logo } from './Conversation'
 
 export function Missing({ view }: { view: View }) {
@@ -72,28 +73,59 @@ export function Effort({ value, set }: { value: string; set: (x: string) => void
     </select>
   )
 }
-export function Manager({ view, pick }: { view: View; pick: (id: string) => void }) {
+export function Manager({
+  view,
+  pick,
+  reason
+}: {
+  view: View
+  pick: (id: string) => void
+  reason: string
+}) {
   const director = view.board.nodes[0]
   const [name, setName] = useState('')
   const [job, setJob] = useState('')
   const [open, toggle] = useState(false)
   const [agent, choose] = useState<Program>(director.agent)
-  const [model, setModel] = useState('')
+  const [more, expand] = useState(false)
+  const picker = useModels(agent, open)
+  const [approved, approve] = useState('')
+  const other = view.available.find((a) => a !== director.agent) ?? director.agent
+  const alt =
+    other === director.agent
+      ? director.model === 'claude-haiku-5-5'
+        ? 'claude-sonnet-5-5'
+        : other === 'claude'
+          ? 'claude-haiku-5-5'
+          : 'gpt-5.4-mini'
+      : other === 'claude'
+        ? 'claude-haiku-5-5'
+        : 'gpt-5.4'
+  const [quick, setQuick] = useState(0)
+  const model = more ? picker.model : quick ? alt : director.model
   const [effort, setEffort] = useState('')
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
-  const inherited = agent === director.agent
-  const force = error.includes('Capacity exceeded')
+  const force = overrideAllowed(reason) && approved === reason
+  const blocked = (!!reason && !force) || (more && (picker.loading || !!picker.error))
   return (
     <Popover
       open={open}
       onOpenChange={(v) => {
         toggle(v)
+        approve('')
         fail('')
       }}
     >
       <PopoverTrigger asChild>
-        <Button size="sm" className="am-add" variant="ghost" aria-label="Add Manager">
+        <Button
+          size="sm"
+          className="am-add"
+          title={reason || 'Add Manager'}
+          aria-description={reason || undefined}
+          variant="ghost"
+          aria-label="Add Manager"
+        >
           <Plus />
           <span>Manager</span>
         </Button>
@@ -102,12 +134,12 @@ export function Manager({ view, pick }: { view: View; pick: (id: string) => void
         align="end"
         side="bottom"
         collisionPadding={12}
-        className="am-detail am-new-manager"
+        className="am-detail am-new-manager shadow-floating"
       >
         <form
           onSubmit={async (e) => {
             e.preventDefault()
-            if (busy) {
+            if (busy || blocked) {
               return
             }
             setBusy(true)
@@ -123,6 +155,11 @@ export function Manager({ view, pick }: { view: View; pick: (id: string) => void
               })
               pick(r.dispatchId)
               toggle(false)
+              expand(false)
+              setQuick(0)
+              choose(director.agent)
+              setEffort('')
+              approve('')
               setName('')
               setJob('')
               fail('')
@@ -135,7 +172,7 @@ export function Manager({ view, pick }: { view: View; pick: (id: string) => void
         >
           <strong>New manager</strong>
           <label>
-            Name
+            <span>Name</span>
             <Input
               placeholder="Marketing"
               maxLength={24}
@@ -145,52 +182,85 @@ export function Manager({ view, pick }: { view: View; pick: (id: string) => void
             />
           </label>
           <label>
-            What it looks after
+            <span>What it looks after</span>
             <Textarea
-              placeholder="Posts and replies, every day"
+              rows={3}
+              placeholder="Posts and replies on X, every day"
               maxLength={240}
               value={job}
               onChange={(e) => setJob(e.target.value)}
               required
             />
           </label>
-          <div className="line">
-            {view.available.map((a) => (
+          <div className="am-models" role="group" aria-label="Manager model">
+            {[director.agent, other].map((a, i) => (
               <Button
-                key={a}
-                type="button"
+                key={i}
                 size="sm"
-                aria-pressed={agent === a}
-                variant={agent === a ? 'outline' : 'ghost'}
+                variant="ghost"
+                type="button"
+                aria-pressed={!more && quick === i}
                 onClick={() => {
+                  setQuick(i)
                   choose(a)
-                  setModel('')
                   setEffort('')
+                  expand(false)
+                  fail('')
                 }}
               >
                 <Logo name={a} />
-                {a === director.agent && director.model
-                  ? modelLabel(director.model)
-                  : a === 'claude'
-                    ? 'Claude'
-                    : 'Codex'}
+                {modelLabel(i ? alt : director.model)}
               </Button>
             ))}
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              aria-pressed={more}
+              aria-label="More models"
+              onClick={() => {
+                if (more) {
+                  choose(quick ? other : director.agent)
+                  setEffort('')
+                }
+                expand(!more)
+              }}
+            >
+              <Ellipsis />
+              More
+            </Button>
           </div>
-          <div className="line">
-            <Input
-              aria-label="Manager model"
-              placeholder={inherited ? modelLabel(director.model) : 'Model ID'}
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-            />
-            <Effort value={effort} set={setEffort} />
-          </div>
+          {more && (
+            <>
+              <div className="line">
+                {view.available.map((a) => (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    type="button"
+                    key={a}
+                    aria-pressed={a === agent}
+                    onClick={() => choose(a)}
+                  >
+                    <Logo name={a} />
+                    {a === 'claude' ? 'Claude' : 'Codex'}
+                  </Button>
+                ))}
+              </div>
+              <Models picker={picker} />
+              <Effort value={effort} set={setEffort} />
+            </>
+          )}
+          <CapacityNotice reason={reason} allow={force} approve={(v) => approve(v ? reason : '')} />
           {error && <p role="alert">{error}</p>}
           <footer className="line">
             <small>Stays until you remove it.</small>
-            <Button disabled={busy || !name.trim() || !job.trim()} size="sm">
-              {force ? 'Start anyway' : 'Start'}
+            <Button
+              title={reason || undefined}
+              disabled={blocked || busy || !name.trim() || !job.trim()}
+              size="sm"
+            >
+              Start
             </Button>
           </footer>
         </form>
