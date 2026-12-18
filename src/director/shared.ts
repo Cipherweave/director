@@ -72,6 +72,9 @@ export type View = {
 export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {
   action: string
+  edge?: string
+  x?: number
+  y?: number
   id?: string
   text?: string
   agent?: Program

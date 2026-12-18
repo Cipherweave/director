@@ -34,4 +34,9 @@ done
 export PATH="$base/bin:$PATH"
 unset ELECTRON_RUN_AS_NODE ELECTRON_RENDERER_URL NODE_OPTIONS NODE_PATH
 cd "$base"
+if [[ -n ${WSL_DISTRO_NAME:-} && -S /mnt/wslg/runtime-dir/wayland-0 && -n ${DISPLAY:-} ]]; then
+  # Match Weston's pointer size and use XWayland for frame resizing.
+  export XCURSOR_SIZE="${XCURSOR_SIZE:-16}"
+  set -- --ozone-platform=x11 "$@"
+fi
 exec "$base/runtime/director-desktop" "$@"

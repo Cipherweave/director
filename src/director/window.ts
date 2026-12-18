@@ -2,7 +2,7 @@ import { BrowserWindow, screen, nativeTheme } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { root } from './runtime'
-import type { View } from './shared'
+import type { Command, View } from './shared'
 
 export function desktop(view: View) {
   const path = join(root, 'window.json')
@@ -41,6 +41,8 @@ export function desktop(view: View) {
     minWidth: 620,
     minHeight: 540,
     frame: false,
+    resizable: true,
+
     backgroundColor: dark ? '#0a0a0a' : '#ffffff',
     icon: join(__dirname, 'director.png'),
     title: 'Director',
@@ -52,6 +54,13 @@ export function desktop(view: View) {
       nodeIntegration: false
     }
   })
+  if (process.platform === 'win32') {
+    const install = require(join(__dirname, 'caption.node')) as (handle: Buffer) => boolean
+    if (!install(win.getNativeWindowHandle())) {
+      throw new Error('Could not attach the Director window controls.')
+    }
+    win.hookWindowMessage(0x84d1, (state) => win.webContents.send('caption', state.readUInt32LE(0)))
+  }
   if (saved.maximized && !hidden) {
     win.maximize()
   }
@@ -81,7 +90,49 @@ export function desktop(view: View) {
   return win
 }
 
-export function windowAction(win: BrowserWindow, c: { text?: string }) {
+const resizing = new WeakMap<
+  BrowserWindow,
+  { edge: string; x: number; y: number; box: Electron.Rectangle }
+>()
+function resize(win: BrowserWindow, c: Command) {
+  if (c.text === 'end' || win.isMaximized() || win.isFullScreen()) {
+    resizing.delete(win)
+    return
+  }
+  if (!Number.isSafeInteger(c.x) || !Number.isSafeInteger(c.y)) {
+    return
+  }
+  const x = c.x!,
+    y = c.y!
+  if (c.text === 'begin') {
+    if (c.edge && /^(n|s|e|w|nw|ne|sw|se)$/.test(c.edge)) {
+      resizing.set(win, { edge: c.edge, x, y, box: win.getBounds() })
+    }
+    return
+  }
+  const start = resizing.get(win)
+  if (!start) {
+    return
+  }
+  const { edge, box } = start
+  const [minW, minH] = win.getMinimumSize()
+  const dx = x - start.x,
+    dy = y - start.y
+  const width = Math.max(minW, box.width + (edge.includes('w') ? -dx : edge.includes('e') ? dx : 0))
+  const height = Math.max(
+    minH,
+    box.height + (edge.includes('n') ? -dy : edge.includes('s') ? dy : 0)
+  )
+  const left = box.x + (edge.includes('w') ? box.width - width : 0)
+  const top = box.y + (edge.includes('n') ? box.height - height : 0)
+  if (width <= 32768 && height <= 32768) {
+    win.setBounds({ x: left, y: top, width, height })
+  }
+}
+export function windowAction(win: BrowserWindow, c: Command) {
+  if (c.text === 'begin' || c.text === 'resize' || c.text === 'end') {
+    resize(win, c)
+  }
   if (c.text === 'close') {
     win.close()
   }

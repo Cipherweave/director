@@ -1,7 +1,7 @@
 import { app, dialog, type BrowserWindow } from 'electron'
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
-import { discover, terminalHome, windows, pickerHome, guestHome } from './runtime'
+import { discover, terminalHome, windows, pickerHome, guestHome, root } from './runtime'
 import { migrateRoles } from '../shared/agent-map/roles'
 import type { View } from './shared'
 
@@ -11,6 +11,14 @@ export async function restore(view: View) {
   view.windows = windows
   view.available = []
   view.error = undefined
+  if (
+    windows &&
+    process.env.ORCA_BACKGROUND_LAUNCH === '1' &&
+    process.argv.includes('--director-header-check') &&
+    /director-check=[0-9a-f]{32}$/.test(root)
+  ) {
+    return
+  }
   try {
     const auto = windows && view.wsl === undefined && !view.folder && !view.board.nodes.length
     await discover(view, view.wsl)

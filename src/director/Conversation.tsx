@@ -135,6 +135,8 @@ export function Conversation({
             variant="outline"
             size="sm"
             className="reload"
+            aria-label={node.line === 'Confirming handover' ? 'Reloading' : 'Reload'}
+            title="Reload"
             data-on={node.line === 'Confirming handover'}
             disabled={!!busy || working || node.state === 'Paused'}
             onClick={() => send('reload', node.id)}

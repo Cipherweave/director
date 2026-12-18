@@ -53,6 +53,22 @@ for (const os of windows ? ['windows', 'linux'] : ['linux']) {
     }
   )
 }
+if (windows) {
+  run(cross ? 'x86_64-w64-mingw32-gcc' : 'gcc', [
+    '-std=c11',
+    '-Wall',
+    '-Werror',
+    '-shared',
+    '-O2',
+    '-s',
+    '-static-libgcc',
+    'config/agent-map/caption.c',
+    '-o',
+    join(projectDir, 'caption.node'),
+    '-lcomctl32',
+    '-luser32'
+  ])
+}
 const electronDist = realpathSync(cross ? process.argv[4] : 'node_modules/electron/dist')
 await build({
   projectDir,

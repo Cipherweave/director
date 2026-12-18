@@ -7,7 +7,8 @@ import { TooltipProvider } from '@/components/ui/tooltip'
 import { Welcome } from './Welcome'
 import { Opening } from './Motion'
 import { Conversation } from './Conversation'
-import { Caption, Menu } from './Chrome'
+import { Menu } from './Chrome'
+import { Caption } from './Caption'
 import { Team } from '../../design/agent-map/Team'
 import { usePanes } from './panes'
 import { command, send, bridge, message } from './client'
@@ -20,6 +21,7 @@ import './base.css'
 import 'director-drawing.css'
 import '../../design/agent-map/stats.css'
 import './style.css'
+import './caption.css'
 
 function Workspace({ view, about }: { view: View; about: () => void }) {
   usePanes()

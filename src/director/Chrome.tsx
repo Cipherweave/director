@@ -1,36 +1,10 @@
-import { useState, useEffect, type ReactNode } from 'react'
-import { Minus, Square, Copy, X } from 'lucide-react'
+import { useState, type ReactNode } from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
-import { command, bridge, send, report } from './client'
+import { command, send, report } from './client'
 import type { View } from './shared'
 import type { runs } from './runs'
 
-export function Caption() {
-  const [max, set] = useState(false)
-  useEffect(() => {
-    void command<boolean>({ action: 'window' }).then(set).catch(report)
-    return bridge.maximized(set)
-  }, [])
-  return (
-    <div className="caption">
-      {(['minimize', 'maximize', 'close'] as const).map((action, i) => {
-        const Icon = [Minus, max ? Copy : Square, X][i]
-        const label = ['Minimize', max ? 'Restore' : 'Maximize', 'Close'][i]
-        return (
-          <button
-            key={action}
-            title={label}
-            aria-label={label}
-            onClick={() => send('window', undefined, action)}
-          >
-            <Icon />
-          </button>
-        )
-      })}
-    </div>
-  )
-}
 export function Menu({
   view,
   about,

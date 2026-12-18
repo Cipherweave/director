@@ -3,6 +3,7 @@ export const bridge = (
   window as unknown as {
     director: {
       command: <T = void>(c: Command) => Promise<T>
+      caption: (cb: (state: number) => void) => () => void
       maximized: (cb: (value: boolean) => void) => () => void
       subscribe: (cb: (v: View) => void) => () => void
     }

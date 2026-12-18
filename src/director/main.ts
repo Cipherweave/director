@@ -109,10 +109,7 @@ async function start() {
       case 'models':
         return c.agent ? catalog(view, c.agent) : []
       case 'limits':
-        if (c.agent) {
-          return host.limits.request(c.agent)
-        }
-        return
+        return c.agent ? host.limits.request(c.agent) : undefined
       case 'install':
         if (c.agent) {
           await clipboard.writeText(installation(view)[c.agent])
@@ -123,10 +120,7 @@ async function start() {
         return host.team.start(view.board.nodes[0], c)
       }
       case 'remove':
-        if (n) {
-          return host.team.remove(n)
-        }
-        return
+        return n ? host.team.remove(n) : undefined
       case 'view':
         return { ...view, windowsLeft: currentLimits() }
       case 'sample': {

@@ -20,7 +20,10 @@ export function usePanes() {
         l = list.getBoundingClientRect(),
         s = sys.getBoundingClientRect()
       if (t.width) {
-        team.style.setProperty('--list', String(Math.max(v.list, 22400 / t.width)))
+        team.style.setProperty(
+          '--list',
+          String(limit(v.list, 30600 / t.width, 100 - 37600 / t.width))
+        )
       }
       a.style.cssText = `left:${t.left}px;top:${t.top}px;height:${t.height}px`
       b.style.cssText = `left:${l.left}px;top:${t.top}px;height:${t.height}px`
