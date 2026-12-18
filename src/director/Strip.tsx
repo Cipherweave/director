@@ -13,6 +13,8 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
   const [sample, show] = useState<Sample>()
   const [history, plot] = useState<Point[]>([])
   const [attempt, refresh] = useState(0)
+  const [checking, check] = useState(false)
+  const [report, tell] = useState('')
   const [offline, fail] = useState(false)
   useEffect(() => {
     let alive = true,
@@ -72,6 +74,7 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
         <div
           className="am-size"
           role="separator"
+          onDoubleClick={() => resize(220)}
           aria-label="Computer height"
           aria-valuenow={height}
           aria-valuemax={460}
@@ -163,11 +166,55 @@ export function Strip({ view, optimize }: { view: View; optimize: () => void }) 
           <Clock3 size={16} />
           <strong>Limits</strong>
           <small>What is left</small>
+          {!!view.board.nodes.length && (
+            <Button
+              variant="ghost"
+              size="sm"
+              disabled={checking}
+              onClick={async () => {
+                check(true)
+                const programs = [
+                  ...new Set(
+                    view.board.nodes.filter((n) => !n.archived && !n.helper).map((n) => n.agent)
+                  )
+                ]
+                const notes = await Promise.all(
+                  programs.map(async (agent) => {
+                    try {
+                      const ok = await command<boolean>({ action: 'limits', agent })
+                      return ok
+                        ? ''
+                        : agent === 'claude'
+                          ? 'Claude did not return a window. Check /usage in the terminal.'
+                          : 'Codex reported no windows.'
+                    } catch (err) {
+                      return String(err).split('Error: ').at(-1)
+                    }
+                  })
+                )
+                tell([...new Set(notes.filter(Boolean))].join(' '))
+                check(false)
+                refresh((v) => v + 1)
+              }}
+            >
+              {checking ? 'Reading…' : 'Check'}
+            </Button>
+          )}
         </header>
+        {!fold && report && <small className="report">{report}</small>}
+        {!fold &&
+          view.board.nodes.some((n) => n.agent === 'claude') &&
+          !sample?.limits.some((l) => l.account === 'Claude') && (
+            <small className="report">
+              Claude may report usage only near the limit. Check opens /usage.
+            </small>
+          )}
         {!fold &&
           (view.board.nodes.length && !sample?.limits.length ? (
             <div className="am-quotas">
-              <small>Waiting for a reported limit</small>
+              {!view.board.nodes.some((n) => n.agent === 'claude') && (
+                <small>Use Check to read Codex limits.</small>
+              )}
             </div>
           ) : (
             <Limits limits={sample?.limits ?? []} now={sample?.at ?? 0} />

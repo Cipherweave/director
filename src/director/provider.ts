@@ -1,14 +1,19 @@
+import type { Frame } from './frame'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { join } from 'node:path'
 import { spawnProcess } from '@orca/process-host'
 import { registerAgentProcess, noteAgentProcessChat } from '../main/memory/agent-process-registry'
+import { activity } from './activity'
 import { observe } from './usage'
 import type { Chat } from './shared'
 
 export type Event = {
   say?: string
   note?: string
+  command?: string
+  effort?: string
+  tasks?: number
   done?: boolean
   failure?: string
   question?: string
@@ -16,31 +21,6 @@ export type Event = {
   context?: number
   model?: string
 }
-type Frame = {
-  type?: string
-  subtype?: string
-  method?: string
-  id?: number
-  session_id?: string
-  request_id?: string
-  request?: { tool_name?: string; input?: Record<string, unknown>; subtype?: string }
-  params?: {
-    item?: { type?: string; text?: string; command?: string }
-    command?: string
-    turn?: { status?: string }
-    tokenUsage?: { last?: { totalTokens?: number } }
-  } & Parameters<typeof observe>[1]
-  error?: { message: string }
-  result?: { model?: string; thread?: { id: string } } | string
-  is_error?: boolean
-  model?: string
-  message?: {
-    model?: string
-    usage?: { input_tokens: number }
-    content?: { type: string; text?: string; name?: string }[]
-  }
-} & Parameters<typeof observe>[1]
-
 export function provider(folder: string, node: Chat, prompt: string, receive: (e: Event) => void) {
   const token = randomUUID()
   const claude = node.agent === 'claude'
@@ -54,17 +34,35 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
         'stream-json',
         '--permission-prompt-tool',
         'stdio',
-        ...(node.model ? ['--model', node.model] : [])
+        ...(node.model ? ['--model', node.model] : []),
+        ...(node.effort ? ['--effort', node.effort] : [])
       ]
     : ['app-server', '--listen', 'stdio://']
   const child = spawnProcess({
-    program: join(process.env.ORCA_MAP_ROOT!, 'programs', node.agent),
-    args,
+    program: '/usr/bin/python3',
+    args: [
+      '-I',
+      join(process.env.ORCA_MAP_ROOT!, '../bin/supervise.py'),
+      join(process.env.ORCA_MAP_ROOT!, 'programs', node.agent),
+      ...args
+    ],
     env: { ...process.env, DIRECTOR_CALLER: token },
     cwd: folder,
-    stdio: 'pipe'
+    stdio: ['pipe', 'pipe', 'pipe', 'pipe']
   })
   let closed = false
+  const status = child.stdio[3]
+  if (status && 'read' in status) {
+    createInterface({ input: status }).on('line', (line) => {
+      if (!closed) {
+        receive({ tasks: Number(line) })
+      }
+    })
+  }
+  const finished = new Promise<boolean>((resolve) => {
+    child.once('exit', (code) => resolve(code === 0))
+    child.once('error', () => resolve(false))
+  })
   const unlink = child.pid ? registerAgentProcess(child.pid) : () => {}
   if (child.pid) {
     noteAgentProcessChat(child.pid, node.id)
@@ -75,14 +73,7 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
     }
     closed = true
     unlink()
-    child.stdin.end()
     child.kill()
-    const timer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        child.kill('SIGKILL')
-      }
-    }, 3000)
-    timer.unref()
   }
   const send = (v: unknown) => {
     if (!closed) {
@@ -101,13 +92,43 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
         session_id: ''
       })
     } else if (thread) {
-      notify('turn/start', { threadId: thread, input: [{ type: 'text', text }] })
+      notify('turn/start', {
+        threadId: thread,
+        input: [{ type: 'text', text }],
+        ...(node.effort ? { effort: node.effort } : {})
+      })
     } else {
       throw new Error('Wait for the provider to connect.')
     }
   }
+  let limitsReply: ((ok: boolean) => void) | undefined
+  function readLimits() {
+    return new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => {
+        limitsReply = undefined
+        resolve(false)
+      }, 12000)
+      limitsReply = (ok) => {
+        clearTimeout(timer)
+        limitsReply = undefined
+        resolve(ok)
+      }
+      send({ method: 'account/rateLimits/read', id: 0 })
+    })
+  }
   function handle(f: Frame) {
+    if (!claude && !f.method && f.id === 0) {
+      const data = f.result as Parameters<typeof observe>[1] | undefined
+      if (data && !f.error) {
+        observe('codex', data)
+      }
+      limitsReply?.(!!data?.rateLimits || !!data?.rateLimitsByLimitId)
+      return
+    }
     if (claude) {
+      if (f.type === 'system' && f.subtype === 'init' && f.model) {
+        receive({ model: f.model })
+      }
       if (f.type === 'rate_limit_event') {
         observe('claude', f)
       }
@@ -116,12 +137,11 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
           if (part.type === 'text' && part.text) {
             receive({
               say: part.text,
-              model: f.message?.model,
-              context: f.message?.usage?.input_tokens
+              model: f.message?.model
             })
           }
           if (part.type === 'tool_use') {
-            receive({ note: part.name })
+            receive(activity(part.name ?? 'tool', part.input))
           }
         }
       }
@@ -173,6 +193,9 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
       })
     } else if (f.id === 2 && !f.method && typeof f.result === 'object' && f.result?.thread) {
       thread = f.result.thread.id
+      if (f.result.reasoningEffort && !node.effort) {
+        receive({ effort: f.result.reasoningEffort })
+      }
       if (f.result.model) {
         receive({ model: f.result.model })
       }
@@ -182,14 +205,33 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
       observe('codex', f.params)
     }
     if (f.method === 'thread/tokenUsage/updated') {
-      receive({ context: f.params?.tokenUsage?.last?.totalTokens })
+      const usage = f.params?.tokenUsage
+      if (usage?.modelContextWindow && usage.last?.totalTokens != null) {
+        receive({
+          context: Math.min(
+            100,
+            Math.round((100 * usage.last.totalTokens) / usage.modelContextWindow)
+          )
+        })
+      }
     }
     const item = f.params?.item
     if (f.method === 'item/completed' && item?.type === 'agentMessage') {
       receive({ say: item.text })
     }
     if (f.method === 'item/started' && item?.type === 'commandExecution') {
-      receive({ note: 'Running command' })
+      const action = item.commandActions?.[0]
+      const description =
+        action?.type === 'read'
+          ? `Read ${action.name ?? 'file'}`
+          : action?.type === 'search'
+            ? `Search for ${action.query ?? 'text'}`
+            : undefined
+      receive(activity('Bash', { description, command: item.command }))
+    } else if (f.method === 'item/started' && item?.type === 'fileChange') {
+      receive(activity('fileChange', { command: item.changes?.map((x) => x.path).join('\n') }))
+    } else if (f.method === 'item/started' && item?.type === 'webSearch') {
+      receive(activity('webSearch', { query: item.query }))
     }
     if (f.method === 'turn/completed') {
       receive(
@@ -241,5 +283,14 @@ export function provider(folder: string, node: Chat, prompt: string, receive: (e
       params: { clientInfo: { name: 'director', title: 'Director', version: '1.0.0' } }
     })
   }
-  return { token, ask, stop }
+  return {
+    token,
+    ask,
+    stop,
+    readLimits,
+    finish: async () => {
+      stop()
+      return Promise.race([finished, new Promise<boolean>((r) => setTimeout(() => r(false), 3800))])
+    }
+  }
 }

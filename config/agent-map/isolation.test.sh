@@ -28,3 +28,21 @@ if "$root/data/programs/claude" 2>"$root/missing"; then exit 10;fi
 grep -qi 'Director command' "$root/missing"
 test ! -e "$root/calls"
 echo 'No fallback, absent command and stopped runtime rejected'
+mkdir -p "$root/runtime" "$root/Windows Programs/ORCA/bin" "$root/old-bin" "$root/normal"
+cp start.sh "$root/"
+cp "$root/other/orca-ide" "$root/old-bin/"
+cat >"$root/runtime/director-desktop" <<'DESKTOP'
+#!/bin/bash
+set -eu
+exec "$ORCA_MAP_ROOT/programs/claude"
+DESKTOP
+cat >"$root/normal/claude" <<'PROGRAM'
+#!/bin/bash
+set -eu
+test "$PATH" = "$HOME/bin:$HOME/normal:/usr/bin:/bin"
+test "$(command -v director)" = "$DIRECTOR_CLI"
+PROGRAM
+chmod 700 "$root/runtime/director-desktop" "$root/normal/claude"
+mv "$root/bin/absent" "$root/bin/director"
+PATH="$root/Windows Programs/ORCA/bin:$root/old-bin:$root/normal:/usr/bin:/bin" bash "$root/start.sh"
+echo 'Provider PATH excludes other installations'

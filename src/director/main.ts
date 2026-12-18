@@ -1,14 +1,14 @@
-import { app, nativeTheme, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
-import { join, resolve } from 'node:path'
+import { app, clipboard, nativeTheme, BrowserWindow, dialog, ipcMain, Menu } from 'electron'
+import { isAbsolute, join, resolve } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { statSync, existsSync, readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { serve } from './commands'
-import { add, defaults, type View, type Command } from './shared'
+import { saveBoard, add, installCommands, defaults, type View, type Command } from './shared'
 import { makeChat, root, sessions } from './sessions'
 import { measure } from './usage'
 import { closeCounters } from '../main/memory/map-computer'
 import { lifecycle } from './lifecycle'
-import { roleFits } from '../shared/agent-map/roles'
+import { migrateRoles, roleFits } from '../shared/agent-map/roles'
 
 if (!root || root !== resolve(__dirname, '../../../data')) {
   throw new Error('Use Director start.sh')
@@ -34,13 +34,21 @@ function start() {
         roles: defaults,
         theme: 'system'
       }
+  view.roles = migrateRoles(view.roles)
   view.unknownTheme = nativeTheme.themeSource === 'dark'
   view.available = (['claude', 'codex'] as const).filter(
     (k) => process.env[`ORCA_MAP_${k.toUpperCase()}`]
   )
   for (const n of view.board.nodes) {
     n.retired = false
-    if (!n.archived && n.state !== 'Done') {
+    n.closing = false
+    n.tasks = 0
+    n.context = undefined
+    if (n.kept) {
+      n.state = 'Idle'
+      n.line = 'Waiting for work'
+    }
+    if (!n.kept && !n.archived && n.state !== 'Done') {
       n.state = 'Stopped'
       n.line = 'Session closed'
     }
@@ -48,6 +56,10 @@ function start() {
     n.question = false
   }
   view.plan = undefined
+  const checking = process.argv.includes('--director-live-check')
+  if (checking && !view.folder && !view.board.nodes.length) {
+    view.folder = join(root, 'workspace')
+  }
   const hidden = process.env.ORCA_BACKGROUND_LAUNCH === '1'
   const win = new BrowserWindow({
     width: 1440,
@@ -67,13 +79,18 @@ function start() {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_web, _permission, cb) => cb(false))
   function update() {
+    for (const n of view.board.nodes) {
+      if (n.kept) {
+        n.background = host.team.count(n)
+      }
+    }
     writeFileSync(
       `${state}.next`,
       JSON.stringify({
         ...view,
         available: [],
         plan: undefined,
-        board: { ...view.board, nodes: view.board.nodes.map((n) => ({ ...n, pending: undefined })) }
+        board: saveBoard(view.board)
       }),
       { mode: 0o600 }
     )
@@ -91,14 +108,56 @@ function start() {
   async function act(c: Command) {
     const n = view.board.nodes.find((x) => x.id === c.id)
     const text = c.text?.trim() ?? ''
+    if ((n?.closing || n?.removed) && c.action !== 'select') {
+      throw new Error('Closing this Manager.')
+    }
     switch (c.action) {
+      case 'limits':
+        if (c.agent) {
+          return host.readLimits(c.agent)
+        }
+        return
+      case 'install':
+        if (c.agent) {
+          await clipboard.writeText(installCommands[c.agent])
+        }
+        return
+      case 'manager': {
+        await host.preflight()
+        return host.team.start(view.board.nodes[0], c)
+      }
+      case 'remove':
+        if (n) {
+          return host.team.remove(n)
+        }
+        return
       case 'view':
         return view
-      case 'sample':
-        return host.sample()
+      case 'sample': {
+        const data = await host.sample()
+        if (checking) {
+          const { at, windows, wsl, memory, disk, gpu, cpu } = data
+          writeFileSync(
+            join(root, 'counters.json'),
+            JSON.stringify({ at, windows, wsl, memory, disk, gpu, cpu }),
+            { mode: 0o600 }
+          )
+        }
+        return data
+      }
       case 'folder': {
         if (view.board.nodes.length) {
           throw new Error('Finish the current run before changing folders.')
+        }
+        if (text) {
+          const path = text.startsWith('~/')
+            ? join(process.env.ORCA_MAP_TERMINAL_HOME!, text.slice(2))
+            : text
+          if (!isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+            throw new Error('Enter an existing absolute folder path.')
+          }
+          view.folder = resolve(path)
+          break
         }
         const folder = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
         if (!folder.canceled) {
@@ -129,6 +188,7 @@ function start() {
         try {
           await host.preflight()
           const director = makeChat('Director', c.agent, c.model ?? '')
+          director.effort = c.effort
           add(director, text, 'You')
           host.launch(director, text)
           view.board.nodes.push(director)
@@ -177,6 +237,9 @@ function start() {
         await jobs.approve()
         break
       case 'new': {
+        if (view.board.nodes.some((x) => x.kept || x.closing)) {
+          throw new Error('Remove always on Managers before starting another run.')
+        }
         if (
           view.board.nodes.some((x) => x.question || host.changing(x.id) || x.state === 'Working')
         ) {
@@ -185,9 +248,13 @@ function start() {
         for (const node of view.board.nodes) {
           host.close(node)
         }
-        writeFileSync(join(root, `run-${view.board.run}.json`), JSON.stringify(view.board), {
-          mode: 0o600
-        })
+        writeFileSync(
+          join(root, `run-${view.board.run}.json`),
+          JSON.stringify(saveBoard(view.board)),
+          {
+            mode: 0o600
+          }
+        )
         view.board = { nodes: [], areas: [], run: randomUUID() }
         view.plan = undefined
         break
@@ -201,6 +268,8 @@ function start() {
     }
     return act(c)
   })
+  process.once('SIGTERM', () => win.destroy())
+  process.once('SIGINT', () => win.destroy())
   win.on('closed', () => {
     clearInterval(interval)
     for (const node of view.board.nodes) {

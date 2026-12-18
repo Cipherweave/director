@@ -19,6 +19,9 @@ export type AgentNode = {
   start: number
   end?: number
   steps?: string[]
+  kept?: boolean
+  closing?: boolean
+  background?: number
   retired?: boolean
   archived?: boolean
   question?: boolean

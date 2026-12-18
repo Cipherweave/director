@@ -1,11 +1,23 @@
 import { defaultRoles as defaults } from '../shared/agent-map/roles'
 export { defaults }
+export const installCommands = {
+  claude: 'curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'npm install -g @openai/codex'
+}
 import type { AgentBoard, AgentNode } from '../shared/agent-map/types'
 import type { Resources } from '../shared/agent-map/resources'
 export type Program = 'claude' | 'codex'
 export type Chat = AgentNode & {
   agent: Program
-  messages: { from: string; text: string }[]
+  messages: { from: string; text: string; command?: string }[]
+  effort?: string
+  wake?: { at: number; text: string }
+  context?: number
+  notes?: string[]
+  computer?: Record<string, string>
+  removed?: boolean
+  alerts?: Record<string, number>
+  tasks?: number
   depth: number
   swapped?: number
   spent?: number
@@ -36,6 +48,9 @@ export type Command = {
   text?: string
   agent?: Program
   model?: string
+  effort?: string
+  name?: string
+  force?: boolean
   roles?: typeof defaults
 }
 export type Sample = Resources & { miss: Record<string, number> }
@@ -44,10 +59,21 @@ export function modelLabel(id: string) {
     id
       .replace(/^claude-/i, '')
       .replace(/-(\d{8})$/, '')
-      .replace(/^(haiku|sonnet|opus)-(\d+)-(\d+)$/i, '$1 $2.$3')
+      .replace(/^(haiku|sonnet|opus|fable)-(\d+)-(\d+)$/i, '$1 $2.$3')
       .replace(/^gpt-/, 'GPT ')
+      .replace(/^(GPT \d+)-(\d+)/, '$1.$2')
       .replace(/^./, (c) => c.toUpperCase()) || 'Default'
   )
+}
+export function saveBoard(board: Board) {
+  return {
+    ...board,
+    nodes: board.nodes.map((n) => ({
+      ...n,
+      pending: undefined,
+      messages: n.messages.map(({ text, from }) => ({ text, from }))
+    }))
+  }
 }
 export function add(n: Chat, text: string, from = n.name) {
   n.messages.push({ text, from })

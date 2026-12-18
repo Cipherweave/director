@@ -1,6 +1,6 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
-import { ChevronRight, Plus, FolderOpen, X } from 'lucide-react'
+import { ChevronRight, FolderOpen, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Input } from '@/components/ui/input'
@@ -11,6 +11,7 @@ import { Team } from '@/components/agent-map/Team'
 import { useSplit } from '@/components/agent-map/splits'
 import { roleFits } from '../shared/agent-map/roles'
 import { command, send, bridge } from './client'
+import { Manager, Missing, Folder, Effort } from './Controls'
 import { Strip } from './Strip'
 import { defaults, modelLabel, type Program, type View } from './shared'
 import license from '../../LICENSE?raw'
@@ -44,6 +45,7 @@ function Start({ view, submit }: { view: View; submit: () => void }) {
     view.available.find((x) => x === localStorage.getItem('provider')) ?? view.available[0]
   )
   const [model, setModel] = useState(localStorage.getItem(`model.${agent}`) ?? '')
+  const [effort, setEffort] = useState(localStorage.getItem('effort') ?? '')
   const [roles, change] = useState(view.roles)
   const [open, expand] = useState(false)
   const [busy, wait] = useState(false)
@@ -60,7 +62,8 @@ function Start({ view, submit }: { view: View; submit: () => void }) {
         wait(true)
         try {
           await command({ action: 'roles', roles })
-          await command({ action: 'start', agent, text: goal, model: model.trim() })
+          await command({ action: 'start', agent, text: goal, model: model.trim(), effort })
+          localStorage.setItem('effort', effort)
           localStorage.setItem('provider', agent)
           localStorage.setItem(`model.${agent}`, model)
           submit()
@@ -108,6 +111,7 @@ function Start({ view, submit }: { view: View; submit: () => void }) {
           placeholder="Default model"
         />
       </div>
+      <Effort value={effort} set={setEffort} />
       {open && (
         <>
           {(['director', 'manager'] as const).map((k) => (
@@ -140,7 +144,7 @@ function Workspace({ view }: { view: View }) {
   const chat = useSplit('chat')
   const board = view.board
   const director = board.nodes[0]
-  const node = board.nodes.find((x) => x.id === selected) ?? director
+  const node = board.nodes.find((x) => x.id === selected && !x.removed && !x.closing) ?? director
   function pick(id: string) {
     select(id)
     send('select', id)
@@ -186,6 +190,7 @@ function Workspace({ view }: { view: View }) {
       <aside className="agent-map-panel" style={{ flex: 1 - chat.ratio }}>
         <Team
           board={visible}
+          remove={(id) => send('remove', id)}
           selected={node?.id}
           select={(n) => pick(n.id)}
           onTell={(_, text) =>
@@ -208,14 +213,7 @@ function Workspace({ view }: { view: View }) {
           }
           controls={
             director ? (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label="New run"
-                onClick={() => send('new')}
-              >
-                <Plus />
-              </Button>
+              <Manager view={view} pick={pick} />
             ) : form ? (
               <Button
                 size="icon-sm"
@@ -297,6 +295,11 @@ function App() {
           </Button>
         )}
         <span className="grow" />
+        {!!view.board.nodes.length && (
+          <Button size="sm" variant="ghost" onClick={() => send('new')}>
+            New run
+          </Button>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -349,18 +352,13 @@ function App() {
                   <ChevronRight />
                 </Button>
               ))}
-              {!view.available.length && (
-                <p>Install and sign in through your terminal, then restart Director there.</p>
-              )}
+              <Missing view={view} />
             </>
           ) : (
             <>
               <h1>Choose a folder</h1>
               <p>This is where your agents will work.</p>
-              <Button onClick={() => send('folder')}>
-                <FolderOpen />
-                Choose folder
-              </Button>
+              <Folder />
               <Button variant="ghost" onClick={() => choose(false)}>
                 Back
               </Button>

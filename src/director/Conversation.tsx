@@ -9,35 +9,26 @@ export function Logo({ name }: { name: Program }) {
   return name === 'claude' ? <ClaudeIcon size={18} /> : <OpenAIIcon size={18} />
 }
 function Context({ node }: { node: Chat }) {
-  const label = useRef<HTMLElement>(null)
-  const previous = useRef({ session: node.session, count: node.spent ?? 0 })
-  useEffect(() => {
-    const prev = previous.current
-    previous.current = { session: node.session, count: node.spent ?? 0 }
-    const el = label.current
-    if (
-      !el ||
-      !node.swapped ||
-      prev.session === node.session ||
-      matchMedia('(prefers-reduced-motion: reduce)').matches
-    ) {
-      return
-    }
-    const start = performance.now()
-    let id: number
-    function frame(time: number) {
-      const pct = Math.min(1, (time - start) / 480)
-      if (el) {
-        el.textContent = `${Math.round(prev.count * (1 - pct) + (node.spent ?? 0) * pct).toLocaleString()} tokens`
-      }
-      if (pct < 1) {
-        id = requestAnimationFrame(frame)
-      }
-    }
-    id = requestAnimationFrame(frame)
-    return () => cancelAnimationFrame(id)
-  }, [node.session, node.spent, node.swapped])
-  return node.spent != null ? <small ref={label}>{node.spent.toLocaleString()} tokens</small> : null
+  if (node.context == null) {
+    return null
+  }
+  return (
+    <small className="capacity" title="Session context used">
+      <svg width="15" height="15" viewBox="0 0 18 18" fill="none" strokeWidth="2">
+        <circle cx="9" cy="9" r="7" stroke="var(--border)" />
+        <circle
+          cx="9"
+          cy="9"
+          r="7"
+          stroke="currentColor"
+          pathLength="100"
+          strokeDasharray={`${node.context} 100`}
+          transform="rotate(-90 9 9)"
+        />
+      </svg>
+      {node.context}%
+    </small>
+  )
 }
 export function Conversation({
   view,
@@ -67,7 +58,7 @@ export function Conversation({
     }
   }, [node.id, node.messages.length, node.pending, view.plan?.ready])
   const plan = view.plan
-  const isSpeed = node.helper === 'Speed'
+  const isSpeed = node.helper === 'Speed' || node.removed || node.closing
   const busy = node.state === 'Working' || node.question || node.line === 'Confirming handover'
   return (
     <>
@@ -98,7 +89,14 @@ export function Conversation({
         {node.messages.map((m, i) => (
           <article data-self={m.from === 'You'} key={i}>
             {m.from !== 'You' && <strong>{m.from}</strong>}
-            <p>{m.text}</p>
+            {m.command ? (
+              <details>
+                <summary>{m.text}</summary>
+                <pre>{m.command}</pre>
+              </details>
+            ) : (
+              <p>{m.text}</p>
+            )}
           </article>
         ))}
         {node.pending && (

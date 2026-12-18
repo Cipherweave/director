@@ -112,7 +112,7 @@ export function checklist(board: Board, n: Chat, arg: ReturnType<typeof flags>) 
   }
   let area = board.areas.find((a) => a.name === name)
   if (!area) {
-    const manager = board.nodes.find((x) => x.depth === 1 && x.name === name)
+    const manager = board.nodes.find((x) => x.depth === 1 && x.name === name && !x.archived)
     area = {
       id: randomUUID(),
       name,

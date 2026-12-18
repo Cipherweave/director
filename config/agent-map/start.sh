@@ -5,6 +5,17 @@ base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 for key in ${!ORCA_@} ${!DIRECTOR_@}; do
   if [[ $key != ORCA_BACKGROUND_LAUNCH ]];then unset "$key";fi
 done
+IFS=: read -ra dirs <<<"$PATH"
+clean=
+for dir in "${dirs[@]}"; do
+  [[ "$dir" = /* ]] || continue
+  case "${dir,,}/" in
+    */orca/*|*/orca-ide/*|*/orca-dev/*|*/orca.app/*|*/orca-agent-map/*|*/.orca/*|*/orca\ ide/*) continue ;;
+  esac
+  if [[ -x "$dir/orca" || -x "$dir/orca-ide" || -x "$dir/orca-dev" ]]; then continue; fi
+  clean="${clean:+$clean:}$dir"
+done
+export PATH="${clean:-/usr/bin:/bin}"
 export ORCA_MAP_ROOT="$base/data"
 export ORCA_MAP_TERMINAL_HOME="$HOME" ORCA_MAP_TERMINAL_PATH="$PATH"
 for key in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR CODEX_HOME TMPDIR;do

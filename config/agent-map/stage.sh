@@ -10,6 +10,6 @@ for file in node_modules/electron/dist/*; do
 done
 mv "$base/runtime/electron" "$base/runtime/director-desktop"
 install -m 700 config/agent-map/start.sh "$base/"
-install -m 700 config/agent-map/{agent,director} "$base/bin/"
+install -m 700 config/agent-map/{agent,director,supervise.py} "$base/bin/"
 node config/agent-map/build.mjs "$base"
 printf '%s\n' 'director.private.v1' > "$base/.director-install"

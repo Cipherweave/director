@@ -10,6 +10,9 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     const now = Date.now()
     if (
       !n.parent ||
+      n.kept ||
+      n.closing ||
+      (n.tasks ?? 0) > 0 ||
       n.id === selected ||
       n.archived ||
       n.retired ||
@@ -48,6 +51,7 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     }, 580)
   }
   function sweep() {
+    host.team.tick()
     for (const n of view.board.nodes) {
       if (view.plan && !view.plan.done && view.plan.eligible.includes(n.session!)) {
         continue

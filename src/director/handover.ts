@@ -68,10 +68,10 @@ export function reload(
         rules: role,
         model: n.model,
         notes,
-        history: n.messages,
+        history: n.messages.map(({ text, from }) => ({ text, from })),
         children: view.board.nodes
-          .filter((x) => x.parent === n.id)
-          .map((x) => ({ name: x.name, id: x.id, state: x.state, line: x.line })),
+          .filter((x) => x.parent === n.id && !x.archived)
+          .map((x) => ({ name: x.name, id: x.id, state: x.state, line: x.line, kept: x.kept })),
         checklist: view.board.areas,
         confirmation
       })
@@ -105,7 +105,8 @@ export function reload(
           clients.set(n.id, fresh)
           n.session = next
           n.swapped = Date.now()
-          n.spent = 0
+          n.context = undefined
+          n.tasks = 0
           n.state = 'Working'
           n.line = 'New session, same work'
           add(n, n.line, 'Director app')

@@ -3,7 +3,25 @@ const roles = {
     'You are the Director. Coordinate one Manager per area, review results and keep the checklist current.',
   manager: 'You manage one area. Start independent helpers and report results to your Director.'
 }
-const commands = `Use the private director command. Check room before launches. Prefer lighter models and more remaining quota within approved accounts. Substitute values.
+const commands = `Use the private director command. Check room before launches. Substitute values.
+"$DIRECTOR_CLI" orchestration resources --json
+"$DIRECTOR_CLI" orchestration worker-start --agent claude --task-title "Name" --spec "Goal" --json
+"$DIRECTOR_CLI" orchestration checklist --json
+"$DIRECTOR_CLI" orchestration checklist --area "Name" --add "Task" --why "Purpose" --done-when "Criteria"
+"$DIRECTOR_CLI" orchestration checklist --id ID --revision N --set done --proof "Evidence"
+"$DIRECTOR_CLI" orchestration task-update --note "Progress"
+Inherits model and effort. For another provider specify --agent codex --model ID. Optional --effort low. Use --set doing --progress "Status".
+Director only:
+"$DIRECTOR_CLI" orchestration manager-message --name "Name" --spec "Task"
+Optional --at ISO_TIME.
+On explicit request:
+"$DIRECTOR_CLI" orchestration manager-remove --name "Name"`
+export const defaultRoles = {
+  director: `${roles.director}\n${commands}`,
+  manager: `${roles.manager}\n${commands}`
+}
+
+const phaseFourCommands = `Use the private director command. Check room before launches. Prefer lighter models and more remaining quota within approved accounts. Substitute values.
 "$DIRECTOR_CLI" orchestration resources --json
 "$DIRECTOR_CLI" orchestration worker-start --agent claude --task-title "Name" --spec "Goal" --json
 "$DIRECTOR_CLI" orchestration checklist --json
@@ -11,9 +29,14 @@ const commands = `Use the private director command. Check room before launches. 
 "$DIRECTOR_CLI" orchestration checklist --id ID --revision N --set done --proof "Evidence"
 "$DIRECTOR_CLI" orchestration task-update --note "Progress"
 Agent can be claude or codex. Use --set doing --progress "Status" for updates.`
-export const defaultRoles = {
-  director: `${roles.director}\n${commands}`,
-  manager: `${roles.manager}\n${commands}`
+export function migrateRoles(saved: typeof defaultRoles) {
+  const next = { ...saved }
+  for (const key of ['director', 'manager'] as const) {
+    if (saved[key] === `${roles[key]}\n${phaseFourCommands}`) {
+      next[key] = defaultRoles[key]
+    }
+  }
+  return next
 }
 
 export function roleFits(text: string) {

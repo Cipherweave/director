@@ -11,6 +11,7 @@ export function Team({
   selected,
   select,
   controls,
+  remove,
   onTell,
   empty,
   paused = false,
@@ -20,6 +21,7 @@ export function Team({
   selected: string
   select: (n: AgentNode) => void
   controls?: ReactNode
+  remove?: (id: string) => void
   empty?: ReactNode
   onTell?: (id: string, text: string) => void
   paused?: boolean
@@ -92,6 +94,7 @@ export function Team({
     branch?: { open: boolean; toggle: () => void }
   ) => (
     <Row
+      remove={remove}
       branch={branch}
       key={node.session ?? node.id}
       node={node}
@@ -115,7 +118,7 @@ export function Team({
     const open = fold[k] ?? true
     return (
       <Branch
-        leaving={n.retired && n.id !== selected}
+        leaving={n.retired && (n.closing || n.id !== selected)}
         directHelper={Boolean(n.helper)}
         key={n.id}
         animate={!initial.has(n.id)}

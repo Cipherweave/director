@@ -110,7 +110,8 @@ function Task({
       </PopoverTrigger>
       <PopoverContent
         aria-label={item.text}
-        collisionPadding={10}
+        collisionPadding={12}
+        sticky="always"
         side="left"
         align="start"
         sideOffset={8}
@@ -196,6 +197,7 @@ export function Checklist({
       !!item.assignee &&
       nodes.some((n) => n.id === item.assignee && n.state === 'Working'))
   const count = history.filter(({ item }) => unread(item)).length
+  const remaining = entries.filter((e) => !completed(e)).length
   const groups = [
     { id: 'done', name: 'Done', items: history, missing: false },
     ...areas
@@ -216,7 +218,7 @@ export function Checklist({
       <div className="am-title">
         <ListChecks size={16} />
         <strong>Checklist</strong>
-        <small>{entries.filter((e) => !completed(e)).length} open</small>
+        <small>{remaining ? `${remaining} open` : 'All done'}</small>
       </div>
       <div className="am-list scrollbar-sleek">
         {groups.map(({ id, name, items, missing }, i) => {
@@ -265,7 +267,7 @@ export function Checklist({
             )
           }
           return (
-            <div key={id}>
+            <div key={id} className={past ? 'am-history-list' : undefined}>
               <Clipped>
                 <Button
                   variant="ghost-inset"
@@ -275,7 +277,15 @@ export function Checklist({
                 >
                   <ChevronRight />
                   <span className="am-box">
-                    {past ? <Check /> : items.some(working) && <Building />}
+                    {past ? (
+                      <Check />
+                    ) : items.some(working) ? (
+                      <Building />
+                    ) : (
+                      <span className="quiet">
+                        <Building />
+                      </span>
+                    )}
                   </span>
                   <strong>{name}</strong>
                   {missing && <small>Manager not started</small>}
@@ -301,8 +311,9 @@ export function Checklist({
                         const key = `past:${area.id}`
                         const expanded = fold[key] ?? true
                         const group = visible.filter((e) => e.area === area)
+                        const fresh = group.filter(({ item }) => unread(item)).length
                         return (
-                          <div className="pl-4" key={area.id}>
+                          <div className="am-subgroup" key={area.id}>
                             <Button
                               variant="ghost-inset"
                               className="am-area"
@@ -311,6 +322,9 @@ export function Checklist({
                             >
                               <ChevronRight />
                               <strong>{area.name}</strong>
+                              {!expanded && fresh > 0 && (
+                                <small className="am-new-tag">{fresh} new</small>
+                              )}
                               <small>{group.length}</small>
                             </Button>
                             {expanded && group.map(renderTask)}

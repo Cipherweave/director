@@ -10,7 +10,11 @@ import type { Sample } from './shared'
 type WindowData = { windowDurationMins?: number; usedPercent?: number; resetsAt?: number }
 type EventData = {
   rate_limit_info?: { rateLimitType?: string; utilization?: number; resetsAt?: number }
-  rateLimits?: { primary?: WindowData; secondary?: WindowData | null }
+  rateLimits?: { primary?: WindowData | null; secondary?: WindowData | null }
+  rateLimitsByLimitId?: Record<
+    string,
+    { primary?: WindowData | null; secondary?: WindowData | null; limitName?: string }
+  >
 }
 const reset = (value?: number) => (value ? (value < 1e12 ? value * 1000 : value) : null)
 function windowData(w?: WindowData | null): RateLimitWindow | null {
@@ -34,9 +38,24 @@ export function observe(provider: 'claude' | 'codex', data: EventData) {
     error: null,
     status: 'ok'
   }
-  if (provider === 'codex' && data.rateLimits) {
-    next.session = windowData(data.rateLimits.primary)
-    next.weekly = windowData(data.rateLimits.secondary)
+  if (provider === 'codex' && (data.rateLimits || data.rateLimitsByLimitId)) {
+    const groups = data.rateLimitsByLimitId ?? {}
+    const primary = groups.codex ?? data.rateLimits
+    next.session = windowData(primary?.primary)
+    next.weekly = windowData(primary?.secondary)
+    next.buckets = []
+    for (const [key, value] of Object.entries(groups)) {
+      if (key === 'codex') {
+        continue
+      }
+      for (const item of [value.primary, value.secondary]) {
+        const w = windowData(item)
+        if (w) {
+          next.buckets.push({ ...w, name: value.limitName || key })
+        }
+      }
+    }
+    cached = undefined
     state.codex = next
   }
   const info = data.rate_limit_info
@@ -62,6 +81,18 @@ export function observe(provider: 'claude' | 'codex', data: EventData) {
     }
     state.claude = next
   }
+}
+export function setClaudeWindows(buckets: (RateLimitWindow & { name: string })[]) {
+  state.claude = {
+    provider: 'claude',
+    session: null,
+    weekly: null,
+    buckets,
+    status: 'ok',
+    updatedAt: Date.now(),
+    error: null
+  }
+  cached = undefined
 }
 const quotas = limitsReader()
 const misses: Record<string, number> = { cpu: 0, disk: 0, memory: 0 }

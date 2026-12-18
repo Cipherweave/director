@@ -111,8 +111,10 @@ export function Row({
   select,
   now,
   animate,
+  remove,
   branch
 }: {
+  remove?: (id: string) => void
   branch?: { open: boolean; toggle: () => void }
   node: AgentNode
   compact: boolean
@@ -123,6 +125,8 @@ export function Row({
 }) {
   const [open, setOpen] = useState(false)
   const [all, setAll] = useState(false)
+  const [ask, confirm] = useState(false)
+  const bg = node.background ?? 0
   const history = node.steps ?? []
   const live = node.state === 'Working'
   const done = node.state === 'Done'
@@ -132,6 +136,7 @@ export function Row({
   return (
     <div
       className={compact ? 'am-content am-compact' : 'am-content'}
+      data-kept={node.kept}
       data-state={node.state}
       data-new={animate}
     >
@@ -164,12 +169,24 @@ export function Row({
               <strong>{/^Speed [a-f0-9-]{36}$/i.test(node.name) ? 'Speed' : node.name}</strong>
               {node.helper && <small>View only</small>}
               {!compact && <small className="am-model">{node.model || node.agent}</small>}
+              {node.kept && <small className="am-kept">Always on</small>}
               <span className="am-state">{node.state}</span>
               {!compact && node.start > 0 && <small className="am-clock">{time}</small>}
             </span>
             {!compact && <Rolling node={node} />}
           </Button>
         </Clipped>
+        {node.kept && remove && !node.closing && (
+          <Button
+            variant="ghost-inset"
+            size="sm"
+            className="am-remove"
+            aria-expanded={ask}
+            onClick={() => confirm(!ask)}
+          >
+            Remove
+          </Button>
+        )}
         {branch && (
           <Button
             variant="ghost-inset"
@@ -195,6 +212,31 @@ export function Row({
           </Button>
         )}
       </div>
+      {node.kept && remove && (
+        <Fold open={ask && !node.closing}>
+          <div className="am-ask">
+            <span>
+              {bg
+                ? `This stops its ${bg} background task${bg === 1 ? '' : 's'} and closes ${node.name}.`
+                : `This closes ${node.name}.`}
+            </span>
+            <Button variant="ghost-inset" size="sm" onClick={() => confirm(false)}>
+              Keep
+            </Button>
+            <Button
+              variant="ghost-inset"
+              size="sm"
+              className="am-go"
+              onClick={() => {
+                confirm(false)
+                remove(node.id)
+              }}
+            >
+              Remove
+            </Button>
+          </div>
+        </Fold>
+      )}
       {history.length > 0 && (
         <Fold open={open}>
           {history.length > 5 && (

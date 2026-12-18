@@ -1,38 +1,27 @@
+import { quotaReader } from './limits'
 import { reload } from './handover'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, lstatSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { runProcess } from '@orca/process-host'
-import { add, type Chat, type View, type Program } from './shared'
+import { add, type Chat, type View } from './shared'
 import { provider, type Event } from './provider'
 import { setAgentProcessChatReader } from '../main/memory/agent-process-registry'
 import { measure } from './usage'
-import { alarms, percent } from '../shared/agent-map/resources'
+import { workers } from './workers'
+import { step } from './activity'
+import { alarms } from '../shared/agent-map/resources'
 import { flags, checklist } from './commands'
 export const root = process.env.ORCA_MAP_ROOT!
 const cli = resolve(root, '../bin/director')
 type Client = ReturnType<typeof provider>
-export function makeChat(name: string, agent: Program, model: string, parent?: Chat): Chat {
-  return {
-    id: randomUUID(),
-    session: randomUUID(),
-    name,
-    parent: parent?.id ?? null,
-    agent,
-    model,
-    depth: parent ? parent.depth + 1 : 0,
-    state: 'Starting',
-    start: Date.now(),
-    messages: [],
-    line: 'Starting'
-  }
-}
+export { makeChat } from './workers'
 export function sessions(view: View, update: () => void) {
   const clients = new Map<string, Client>()
   const replies = new Map<string, (yes: boolean) => void>()
   const preparing = new Map<string, (e: Event) => void>()
   const swaps = new Map<string, () => void>()
-  const signals = new Set<string>()
+
   const find = (id: string) => view.board.nodes.find((n) => n.id === id)
   setAgentProcessChatReader((id) => {
     const n = find(id)
@@ -56,9 +45,17 @@ export function sessions(view: View, update: () => void) {
       throw new Error('Director command missing. Reinstall Director before starting an agent.')
     }
   }
+  const probes = new Set<string>()
   async function preflight() {
     verify()
-    const r = await runProcess({ program: cli, args: ['ping'], timeoutMs: 5000 })
+    const key = randomUUID()
+    probes.add(key)
+    const r = await runProcess({
+      program: cli,
+      args: ['ping'],
+      env: { ...process.env, DIRECTOR_CALLER: key },
+      timeoutMs: 5000
+    }).finally(() => probes.delete(key))
     if (r.code !== 0 || r.stdout.trim() !== JSON.stringify(view.board.run)) {
       throw new Error('Private Director runtime unavailable. Restart this copy of Director.')
     }
@@ -71,16 +68,25 @@ export function sessions(view: View, update: () => void) {
     }
     if (e.say) {
       add(n, e.say)
-      n.line = e.say.split('\n')[0].slice(0, 180)
+      n.line = step(e.say)
     }
     if (e.model) {
       n.model = e.model
     }
     if (e.context != null) {
-      n.spent = e.context
+      n.context = e.context
+    }
+    if (e.effort) {
+      n.effort = e.effort
+    }
+    if (e.tasks != null) {
+      n.tasks = e.tasks
     }
     if (e.note) {
-      n.line = e.note
+      if (e.command) {
+        n.messages.push({ from: n.name, text: e.note, command: e.command })
+      }
+      n.line = step(e.note)
     }
     if (e.question && e.answer) {
       if (replies.has(n.id)) {
@@ -93,7 +99,7 @@ export function sessions(view: View, update: () => void) {
       n.state = 'Waiting for you'
     }
     if (e.done && !n.question) {
-      n.state = n.parent ? 'Done' : 'Idle'
+      n.state = n.parent && !n.kept ? 'Done' : 'Idle'
       n.end = Date.now()
     }
     if (e.failure) {
@@ -113,27 +119,44 @@ export function sessions(view: View, update: () => void) {
     const prompt = [role, text].filter(Boolean).join('\n\n')
     const client = provider(view.folder, n, prompt, (e) => receive(n, e))
     clients.set(n.id, client)
-    n.line = text.split('\n')[0]
+    n.line = step(text)
     n.state = 'Working'
     n.end = undefined
   }
-  function say(n: Chat, text: string) {
+  function say(n: Chat, text: string, from = 'You') {
+    if (n.closing || n.removed || n.helper) {
+      throw new Error('This chat is read only.')
+    }
     if (n.pending || n.question || swaps.has(n.id) || n.state === 'Working') {
       throw new Error('Wait for the current turn to finish.')
     }
+    const notes = [...(n.notes ?? []), ...Object.values(n.computer ?? {})]
+    const prompt = notes.length
+      ? `Context from Director, for information only. Do not take action on resource notices.\n${notes.join('\n')}\n\n${text}`
+      : text
     const session = clients.get(n.id)
     if (session) {
-      session.ask(text)
+      session.ask(prompt)
     } else {
       n.session = randomUUID()
-      const prior = n.messages.length ? JSON.stringify(n.messages.slice(-12)) : ''
-      launch(n, [prior, text].filter(Boolean).join('\n'))
+      const prior = n.messages.length
+        ? JSON.stringify(
+            (n.kept && n.messages.length > 12
+              ? [n.messages[0], ...n.messages.slice(-12)]
+              : n.messages.slice(-12)
+            ).map(({ text, from }) => ({ text, from }))
+          )
+        : ''
+      launch(n, [prior, prompt].filter(Boolean).join('\n'))
     }
     n.end = undefined
     n.state = 'Working'
     n.retired = false
     n.archived = false
-    add(n, text, 'You')
+    n.notes = undefined
+    n.computer = undefined
+    n.line = step(text)
+    add(n, text, from)
     update()
   }
   function answer(n: Chat, yes: boolean) {
@@ -148,102 +171,70 @@ export function sessions(view: View, update: () => void) {
     respond(yes)
     update()
   }
-  let starting = false
+  const team = workers(view, update, clients, launch, say, close, (id) => swaps.has(id))
   async function execute(args: string[], token?: string): Promise<unknown> {
     const [group, op, ...rest] = args
+    if (group === 'ping' && token && probes.delete(token)) {
+      return view.board.run
+    }
+    const pair = token && [...clients].find(([, client]) => client.token === token)
+    const actor = pair && find(pair[0])
+    if (!actor || actor.archived || actor.closing || swaps.has(actor.id)) {
+      throw new Error('This command requires a live Director session.')
+    }
     if (group === 'ping') {
       return view.board.run
     }
     if (group !== 'orchestration') {
-      throw new Error(
-        'Use director orchestration resources, checklist, worker-start or task-update.'
-      )
+      throw new Error('Use director orchestration.')
+    }
+    if (rest.includes('--force')) {
+      throw new Error('Only the app window can override capacity.')
     }
     if (op === 'resources') {
       return measure()
     }
-    const pair = [...clients].find(([, client]) => client.token === token)
-    const n = pair && find(pair[0])
     const arg = flags(rest)
-    const person = !token && arg('force', false) && op === 'worker-start'
-    const actor = person ? view.board.nodes[0] : n
-    if (!actor || actor.archived || swaps.has(actor.id)) {
-      throw new Error('This command requires a live Director session.')
-    }
     if (op === 'checklist') {
       const result = checklist(view.board, actor, arg)
       update()
       return result
     }
     if (op === 'task-update') {
-      actor.line = arg('note')
+      actor.line = step(arg('note'))
       update()
       return { updated: true }
     }
-    if (op !== 'worker-start' || actor.depth >= 2) {
-      throw new Error('Only the Director and Managers start workers.')
-    }
-    if (starting) {
-      throw new Error('Another launch is in progress. Retry shortly.')
-    }
-    starting = true
-    try {
-      const agent = arg('agent')
-      if (agent !== 'claude' && agent !== 'codex') {
-        throw new Error('Choose claude or codex.')
-      }
-      const task = arg('spec')
-      const data = await measure()
-      if (!person && (data.room === 0 || (percent(data.memory) ?? 0) > 92)) {
-        throw new Error(`${data.summary}. Only the person can use --force.`)
-      }
-      if (
-        !view.board.nodes.includes(actor) ||
-        (!person && clients.get(actor.id)?.token !== token)
-      ) {
-        throw new Error('Session changed.')
-      }
-      const worker = makeChat(arg('task-title'), agent, arg('model', false), actor)
-      add(worker, task, actor.name)
-      launch(worker, task)
-      view.board.nodes.push(worker)
-      for (const a of view.board.areas) {
-        if (!a.manager && a.name === worker.name) {
-          a.manager = worker.id
-        }
-      }
-      update()
-      return { dispatchId: worker.id, resources: data.summary }
-    } finally {
-      starting = false
-    }
+    return team.route(actor, op, arg)
   }
   async function sample() {
     const data = await measure()
     const director = view.board.nodes[0]
-    if (!director || director.state !== 'Idle' || swaps.has(director.id)) {
-      return data
-    }
-    const warnings = []
-    for (const [id, msg] of alarms(data)) {
-      if (!msg) {
-        signals.delete(id)
-      } else if (!signals.has(id)) {
-        warnings.push(msg)
-        signals.add(id)
+    if (director) {
+      const now = Date.now()
+      const active = alarms(data)
+      const notices: string[] = []
+      for (const [id, msg] of active) {
+        if (!msg || now - (director.alerts?.[id] ?? 0) < 3600000) {
+          continue
+        }
+        ;(director.alerts ??= {})[id] = now
+        notices.push(msg)
       }
-    }
-    if (warnings.length && clients.has(director.id)) {
-      const text = warnings.join('. ')
-      add(director, text, 'Computer')
-      clients.get(director.id)?.ask(text)
-      director.state = 'Working'
-      update()
+      if (notices.length) {
+        director.computer = {
+          ...director.computer,
+          ...Object.fromEntries([...active].filter(([, msg]) => notices.includes(msg)))
+        }
+        update()
+      }
     }
     return data
   }
   return {
+    team,
     close,
+    readLimits: quotaReader(view, clients),
     launch,
     say,
     answer,

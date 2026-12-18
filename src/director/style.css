@@ -263,3 +263,206 @@ button.back {
     display: none;
   }
 }
+.messages details summary {
+  cursor: pointer;
+  color: var(--muted-foreground);
+  font-size: var(--text-settings-detail, 12.5px);
+}
+.messages details pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  padding: 8px;
+  background: var(--muted);
+}
+.capacity {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.welcome {
+  overflow: auto;
+  padding: 12px 0;
+}
+.missing {
+  font-size: 13px;
+  margin-top: 16px;
+}
+.missing .line {
+  padding: 6px 0;
+}
+.am-new-manager form,
+.am-new-manager label {
+  display: grid;
+  gap: 10px;
+}
+.am-new-manager label,
+.am-new-manager small {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  gap: 4px;
+}
+.am-new-manager {
+  width: min(320px, 95vw);
+  max-height: calc(100vh - 30px);
+  overflow: auto;
+}
+.effort {
+  background: var(--background);
+  color: var(--muted-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+  padding: 6px;
+}
+.am-team .am-add[data-slot] {
+  gap: 4px;
+}
+@container (width < 1000px) {
+  .am-add > span {
+    display: none;
+  }
+  .am-add[data-slot] {
+    width: 28px;
+  }
+}
+.am-head {
+  position: relative;
+}
+.am-content[data-kept='true'] .am-roll {
+  padding-right: 54px;
+}
+.am-ask {
+  flex-wrap: wrap;
+}
+.am-ask span {
+  overflow-wrap: anywhere;
+}
+.am-area .quiet svg {
+  color: var(--muted-foreground);
+  opacity: 0.32;
+}
+.am-area .quiet rect {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+.report {
+  display: block;
+  padding: 4px 12px;
+}
+[data-map-open] [data-app-page-column] + .is-gutter {
+  background: var(--border);
+}
+@container (max-width:410px) {
+  .am-content[data-kept='true'] .am-model {
+    display: none;
+  }
+}
+.am-team .am-kept {
+  color: var(--muted-foreground);
+  font-size: 11.5px;
+  font-weight: 400;
+  white-space: nowrap;
+}
+.am-team .am-kept:before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-right: 5px;
+  vertical-align: 1.5px;
+  background: currentColor;
+  opacity: 0.7;
+}
+.am-team .am-head .am-remove[data-slot] {
+  position: absolute;
+  right: 0;
+  top: 26px;
+  z-index: 2;
+  height: 20px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  white-space: nowrap;
+  overflow: visible !important;
+  padding: 0 !important;
+  border-radius: 4px !important;
+  background: none !important;
+  box-shadow: none !important;
+  font: 400 11.5px/20px var(--app-font-family) !important;
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition:
+    opacity 120ms ease,
+    color 120ms ease;
+}
+.am-team .am-head .am-remove[data-slot]:before,
+.am-team .am-head .am-remove[data-slot]:after {
+  display: none !important;
+}
+.am-team .am-head:hover .am-remove,
+.am-team .am-head:focus-within .am-remove,
+.am-team .am-remove[aria-expanded='true'],
+.am-team .am-node[data-current='true'] ~ .am-remove {
+  opacity: 1;
+}
+.am-team .am-head .am-remove[data-slot]:hover,
+.am-team .am-head .am-remove[aria-expanded='true'] {
+  color: var(--foreground);
+  background: none !important;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, var(--foreground) 40%, transparent);
+}
+.am-ask {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 0 6px 0;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+.am-ask span {
+  flex: 1;
+  min-width: 0;
+}
+.am-team .am-ask button[data-slot] {
+  height: 24px !important;
+  padding: 0 8px !important;
+  font: 500 12px/1 var(--app-font-family) !important;
+}
+.am-team .am-ask .am-go {
+  color: var(--destructive);
+}
+.am-history-list:not(:last-child) {
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 6px;
+  padding-bottom: 6px;
+}
+.am-history-list .am-task[data-done='true'] .am-square {
+  background: transparent;
+  color: var(--muted-foreground);
+}
+.am-team .am-subgroup .am-area[data-slot] {
+  padding-left: 24px;
+  height: 30px;
+}
+.am-team .am-subgroup .am-area strong {
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
+.am-team .am-subgroup .am-area:hover strong {
+  color: var(--foreground);
+}
+.am-history-list .am-task {
+  padding-left: 48px;
+}
+.am-team .am-history-list .am-new-tag {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 11%, var(--background));
+  padding: 0 5px;
+  border-radius: 4px;
+  flex: none;
+  line-height: 16px;
+}

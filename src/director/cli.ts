@@ -7,7 +7,7 @@ socket.setTimeout(15000, () => socket.destroy(new Error('Timeout')))
 let output = ''
 socket.on('connect', () =>
   socket.write(
-    `${JSON.stringify({ args: process.argv.slice(2), caller: process.env.DIRECTOR_CALLER ?? (process.stdin.isTTY ? undefined : 'noninteractive') })}\n`
+    `${JSON.stringify({ args: process.argv.slice(2), caller: process.env.DIRECTOR_CALLER })}\n`
   )
 )
 socket.on('data', (chunk) => {
