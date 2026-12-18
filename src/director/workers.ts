@@ -1,3 +1,5 @@
+import { closers } from './worker-close'
+import { effortFor } from './shared'
 import { randomUUID } from 'node:crypto'
 import { checkStart } from './capacity'
 import { add, type Chat, type Command, type Program, type View } from './shared'
@@ -40,6 +42,7 @@ export function workers(
     add(director, text, 'Director app')
     ;(director.notes ??= []).push(text)
   }
+  const end = closers(view, clients, update, close, changing)
   let starting = false
   async function start(actor: Chat, request: Command, token?: string) {
     if (starting) {
@@ -52,8 +55,9 @@ export function workers(
     if (!name?.trim() || !text?.trim() || !agent || !view.available.includes(agent)) {
       throw new Error('Enter a name, a task and an available program.')
     }
-    const manual = request.action === 'manager'
-    if (manual && actor.parent) {
+    const manual = request.action === 'manager' && !token
+    const keep = request.action === 'manager'
+    if (keep && actor.parent) {
       throw new Error('Choose the Director first.')
     }
     if (
@@ -83,13 +87,14 @@ export function workers(
       if (!manual && !inherit && !model?.trim()) {
         throw new Error('Specify --model when changing providers.')
       }
-      worker.effort = effort || inherit?.effort || director.effort
+      worker.effort = effortFor(worker.model, agent, effort || inherit?.effort || director.effort)
       worker.folder =
-        (actor.depth ? view.settings?.helper : view.settings?.manager)?.folder ||
+        (keep ? view.settings?.manager : view.settings?.helper)?.folder ||
         actor.folder ||
         view.folder
       worker.interactive = view.settings?.realTerminal !== false
-      worker.kept = manual
+      worker.slot = data?.at
+      worker.kept = keep
       add(worker, text, manual ? 'You' : actor.name)
       if (!data?.memory) {
         add(worker, 'Started without a memory reading.', 'Director app')
@@ -100,7 +105,7 @@ export function workers(
       if (area && worker.depth === 1) {
         area.manager = worker.id
       }
-      if (manual) {
+      if (keep) {
         if (!area) {
           view.board.areas.push({
             id: randomUUID(),
@@ -180,8 +185,11 @@ export function workers(
     return { removed: manager.id }
   }
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
-    if (op === 'worker-start') {
-      const preset = actor.depth ? view.settings?.helper : view.settings?.manager
+    if (op === 'worker-stop') {
+      return end.stop(actor, arg)
+    }
+    if (op === 'worker-start' || op === 'manager-start') {
+      const preset = op === 'manager-start' ? view.settings?.manager : view.settings?.helper
       const agent = arg('agent', false) || preset?.agent || actor.agent
       if (agent !== 'claude' && agent !== 'codex') {
         throw new Error('Choose claude or codex.')
@@ -189,8 +197,8 @@ export function workers(
       return start(
         actor,
         {
-          action: 'worker',
-          name: arg('task-title'),
+          action: op === 'manager-start' ? 'manager' : 'worker',
+          name: arg('name', false) || arg('task-title'),
           text: arg('spec'),
           agent,
           model: arg('model', false) || (preset?.agent === agent ? preset.model : ''),
@@ -207,7 +215,7 @@ export function workers(
       (n) => n.kept && n.name === name && !n.archived && !n.closing
     )
     if (!target) {
-      throw new Error('Unknown always on Manager.')
+      throw new Error('Use manager-start for a new Manager or worker-stop --id for a helper.')
     }
     if (op === 'manager-remove') {
       const message = actor.messages
@@ -267,5 +275,5 @@ export function workers(
       }
     }
   }
-  return { start, route, remove, count, tick }
+  return { start, route, remove, count, tick, finish: end.finish }
 }

@@ -91,3 +91,25 @@ export function output(n: Chat, e: Event) {
     }
   }
 }
+
+export function properties(n: Chat, e: Event) {
+  if (e.model && !e.model.startsWith('<')) {
+    n.model = e.model
+  }
+  if (e.context != null) {
+    n.context = e.context
+  }
+  if (e.effort) {
+    n.effort = e.effort
+  }
+  if (e.tasks != null) {
+    n.tasks = e.tasks
+  }
+}
+
+export function endPartial(n: Chat) {
+  const last = n.messages.at(-1)
+  if (last) {
+    last.partial = false
+  }
+}

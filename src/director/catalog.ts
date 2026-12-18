@@ -5,7 +5,15 @@ import {
   CLAUDE_MODEL_LIST_STDIN,
   parseClaudeModelList
 } from '../shared/agent-session/options/model-catalog/claude-model-list-probe'
-import { modelLabel, modelError, type Choice, type Program, type View } from './shared'
+import {
+  efforts,
+  known,
+  modelLabel,
+  modelError,
+  type Choice,
+  type Program,
+  type View
+} from './shared'
 
 const lists = new Map<string, Promise<Choice[]>>()
 export function catalog(view: View, agent: Program) {
@@ -68,7 +76,13 @@ function discover(folder: string, agent: Program) {
           for (const item of frame.result.data) {
             const id = item?.model || item?.id
             if (typeof id === 'string' && !item.hidden) {
-              rows.push({ id, label: modelLabel(id) })
+              rows.push({
+                id,
+                label: modelLabel(id),
+                efforts: item.supportedReasoningEfforts?.map(
+                  (x: { reasoningEffort: string }) => x.reasoningEffort
+                )
+              })
             }
           }
           finish(rows)
@@ -94,4 +108,22 @@ export async function validateModel(view: View, agent: Program, id: string) {
   if (error) {
     throw new Error(error)
   }
+}
+
+export async function models(view: View) {
+  const result: Partial<Record<Program, unknown>> = {}
+  for (const agent of view.available) {
+    const list = await catalog(view, agent)
+    result[agent] = (list.length ? list : known[agent]).map((m) => ({
+      id: m.id,
+      efforts: m.efforts ?? efforts(m.id, agent),
+      cost: /haiku|mini|nano/i.test(m.id)
+        ? 'cheap'
+        : /opus|fable|pro|astra/i.test(m.id)
+          ? 'strongest'
+          : 'balanced',
+      source: list.length ? 'program' : 'fallback'
+    }))
+  }
+  return result
 }

@@ -269,19 +269,42 @@ button.choice[data-state='open'] {
 .shell-surface .xterm-viewport {
   background: var(--background) !important;
 }
-.terminal-mode .am-scroll {
-  display: none !important;
+.am-team.terminal-mode :is(.am-scroll, .am-toolbar) {
+  opacity: 0.4;
+  pointer-events: none;
 }
-.terminal-mode .terminal-note {
-  display: grid;
-  place-items: center;
-  position: static;
-  flex: 1;
-  text-align: center;
+.am-team.terminal-mode .terminal-note {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  padding: 8px 12px;
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
   font-size: var(--text-xs);
+  white-space: nowrap;
 }
-.terminal-mode .am-toolbar {
-  opacity: 1;
+.am-team .am-context,
+.settings-body .sign-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.am-team .am-context {
+  flex-shrink: 0;
+}
+.settings-body .sign-help[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.settings-body article section {
+  padding: 16px;
+  gap: 12px;
+}
+.chat .summary .reload-error {
+  color: var(--destructive);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 :root[data-reduced='false'] .thinking .progressWords svg {
   animation: directorSpin 1s linear infinite;
@@ -448,7 +471,7 @@ button.choice[data-state='open'] {
   scroll-snap-type: x mandatory;
 }
 .tab-track:has(.work-tab:nth-child(2)) .work-tab {
-  flex: 0 0 var(--tab-width, 192px);
+  flex: 0 0 min(192px, var(--tab-width, 192px));
   scroll-snap-align: start;
 }
 .tab-track:has(.work-tab:nth-child(2)) [role='tab'] {
@@ -465,4 +488,17 @@ button.choice[data-state='open'] {
 }
 .chat .tab-track:has(.work-tab:nth-child(2)):hover {
   scrollbar-color: var(--border) transparent;
+}
+
+.chat .tab-track:has(.work-tab:nth-child(2):last-child) .work-tab {
+  flex: 0 1 auto;
+  max-width: 192px;
+  min-width: 0;
+}
+.chat .director-menu.slash {
+  overflow-y: auto;
+  z-index: 30;
+}
+.sys-c.show-limits {
+  background: var(--accent);
 }

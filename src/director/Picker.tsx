@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Check, ChevronDown } from 'lucide-react'
+import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Input } from '@/components/ui/input'
 import type { Choice } from './shared'
@@ -28,7 +28,9 @@ export function Picker({
   const matches = rows
     .filter((x) => !x.group || x.group === active)
     .filter((x) => [x.label, x.group, x.id].join(' ').toLowerCase().includes(query.toLowerCase()))
-  const visible = matches.filter((x) => !x.older || all || query || x === current)
+  const visible = matches
+    .filter((x) => x.id !== 'other')
+    .filter((x) => !x.older || all || query || x === current)
   return (
     <Popover
       open={open}
@@ -99,9 +101,24 @@ export function Picker({
             </div>
           ))}
           {!visible.length && <small>No matching models</small>}
-          {matches.length > visible.length && (
+          {all && matches.some((x) => x.id === 'other') && (
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  toggle(false)
+                  expand(false)
+                  set('')
+                  choose('other')
+                }}
+              >
+                Type a model id…
+              </button>
+            </div>
+          )}
+          {!all && matches.length > visible.length && (
             <button type="button" onClick={() => expand(true)}>
-              More models
+              More models <ChevronRight size={14} />
             </button>
           )}
         </div>

@@ -20,3 +20,9 @@ export async function checkStart(force = false, manual = true) {
   }
   return sample
 }
+
+export function releaseSlot(at?: number) {
+  if (at === sampleTime) {
+    launches = Math.max(0, launches - 1)
+  }
+}

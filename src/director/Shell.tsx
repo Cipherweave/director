@@ -48,11 +48,13 @@ export function Shell({
     const insert = async (files: File[]) => {
       for (const file of files) {
         const text = bridge.path(file)
-        if (!text && (!file.type.startsWith('image/') || file.size > 25 * 1024 * 1024)) {
-          continue
+        if (!text && file.size > 25 * 1024 * 1024) {
+          throw new Error('Use a local path for files over 25 MB.')
         }
         const bytes = text ? undefined : new Uint8Array(await file.arrayBuffer())
-        term.paste(await command<string>({ action: 'attachment', id, text, bytes }))
+        term.paste(
+          await command<string>({ action: 'attachment', id, text, bytes, name: file.name })
+        )
       }
     }
     function files(e: ClipboardEvent | DragEvent) {

@@ -59,6 +59,7 @@ function Row({node,compact,chosen,select,now,animate,remove}:{node:AgentNode;com
  <span className="am-top"><Logo agent={n.agent}/><strong>{n.name}</strong>
  {n.helper&&<small>View only</small>}
  {!compact&&<small className="am-model">{n.model||n.agent}</small>}
+ {n.context!=null&&<small className="am-context" title="Context used"><svg width="14" height="14" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--border)" strokeWidth="2"/><circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="2" pathLength="100" strokeDasharray={n.context+' 100'} transform="rotate(-90 8 8)"/></svg>{n.context}%</small>}
  {(n as any).kept&&<small className="am-kept">Always on</small>}
  <span className="am-state">{n.state}</span>
  {!compact&&n.start>0&&<small className="am-clock">{time}</small>}</span>
@@ -182,11 +183,11 @@ export function Team({terminal,children,empty,board,selected,select,tell,control
  const checks=areas.flatMap(a=>a.checks)
  const working=(c:MapCheck)=>c.state==='doing'||(c.state!=='done'&&nodes.some(n=>n.id===c.assignee&&n.state==='Working'))
  return <div className={terminal?"am-team terminal-mode":"am-team"} data-paused={paused} ref={host}>
- <div className="am-toolbar"><Network size={16}/><strong>Agent map</strong><small>{nodes.length}</small><span style={{flex:1}}/>
+ <div inert={terminal} className="am-toolbar"><Network size={16}/><strong>Agent map</strong><small>{nodes.length}</small><span style={{flex:1}}/>
  {waits.length>0&&<Button variant="ghost" size="sm" className="am-wait" onClick={()=>select(waits[0])}>{waits.length} waiting for you</Button>}
  {add&&<Button variant="ghost" size="sm" className="am-add" aria-label="Add a manager" aria-haspopup="dialog" aria-expanded={!!adding} onClick={e=>{const b=e.currentTarget.getBoundingClientRect();setAdding(adding?null:{right:Math.max(8,innerWidth-b.right),top:b.bottom+6})}}><Plus/><span>Manager</span></Button>}{controls}
  {adding&&add&&<AddManager at={adding} close={()=>setAdding(null)} add={add}/>}</div>
- {terminal&&<div className="terminal-note">Terminal tab</div>}<div inert={terminal} className="am-scroll scrollbar-sleek">
+ {terminal&&<div className="terminal-note">Showing {root?.name||"Director"}&apos;s team</div>}<div inert={terminal} className="am-scroll scrollbar-sleek">
  <div className="am-tree scrollbar-sleek" onKeyDown={e=>{
  const buttons=Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('[data-agent]')).filter(b=>!b.closest('[inert]'))
  const i=buttons.indexOf(e.target as HTMLButtonElement)

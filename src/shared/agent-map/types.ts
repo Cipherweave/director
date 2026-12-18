@@ -4,6 +4,7 @@ export type AgentNode = {
   name: string
   agent: string
   model: string
+  context?: number
   line: string
   state:
     | 'Working'

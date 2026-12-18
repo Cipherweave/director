@@ -13,9 +13,7 @@ export function activity(name: string, input: Input = {}) {
   const path = String(input.file_path ?? input.path ?? '')
   const file = path.split(/[\\/]/).at(-1)
   const label: Record<string, string> = {
-    Bash: /\b(?:pytest|test|vitest|jest)\b/i.test(String(input.command))
-      ? 'Running the tests'
-      : 'Running a command',
+    Bash: 'Running a command',
     Read: `Reading ${file}`,
     Edit: `Editing ${file}`,
     Write: `Writing ${file}`,

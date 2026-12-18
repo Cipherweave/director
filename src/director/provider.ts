@@ -1,3 +1,4 @@
+import { claudeContext } from './native'
 import { servers } from './connectors-data'
 import { program } from './program'
 import { claudeFrame } from './claude'
@@ -123,7 +124,15 @@ export function provider(
     })
   }
   const startup = new Map<string, string>()
+  const context = claudeContext()
   function handle(f: Frame) {
+    if (
+      claude
+        ? ['user', 'assistant', 'system', 'result'].includes(f.type ?? '')
+        : f.params?.item || f.method === 'turn/plan/updated' || f.method?.startsWith('process/')
+    ) {
+      receive({ native: f, context: claude ? context(f) : undefined })
+    }
     if (claude && f.type === 'system' && Array.isArray(f.mcp_servers)) {
       receive({ connectors: servers(f.mcp_servers) })
     }

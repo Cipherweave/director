@@ -84,13 +84,15 @@ export function Conversation({
   const first = node.messages.findIndex((m) => m.from === node.name && !m.command && !m.tool)
   const slash = draft.trimStart().startsWith('/')
   function choose(key: string) {
-    if (!commands.includes(key)) {
-      fail(
-        `${key.split(/\s/)[0]} opens in Terminal. Find connectors in Settings → Connectors.`
-      )
+    if (key !== '/' && !commands.includes(key)) {
+      fail(`${key.split(/\s/)[0]} opens in Terminal. Find connectors in Settings → Connectors.`)
       return
     }
     edit('')
+    if (key === '/help' || key === '/') {
+      edit('/')
+      return
+    }
     runSlash(key)
   }
   const post = async () => {
@@ -274,9 +276,16 @@ export function Conversation({
               <>
                 <span className={`status ${node.state.split(' ')[0]}`}>
                   <Status />
-                  {node.state}
+                  {node.interactive && node.question ? node.line : node.state}
                 </span>
-                <span>{statusText(node)}</span>
+                {node.reloadError ? (
+                  <span className="reload-error" role="alert" title={node.reloadError}>
+                    {node.reloadError}
+                  </span>
+                ) : (
+                  node.state !== 'Idle' &&
+                  !(node.interactive && node.question) && <span>{statusText(node)}</span>
+                )}
               </>
             )}
             {node.state === 'Paused' && (
@@ -344,17 +353,6 @@ export function Conversation({
                 <SessionOptions view={view} node={node} />
               )}
               {parent && <span className="spacer" />}
-              {node.context != null && (
-                <>
-                  <span
-                    className="meter"
-                    style={{
-                      background: `conic-gradient(var(--muted-foreground) ${node.context}%,var(--accent) 0)`
-                    }}
-                  />
-                  {node.context}%
-                </>
-              )}
               <Button
                 aria-label={busy ? 'Stop' : 'Send'}
                 variant="composer-primary"

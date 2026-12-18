@@ -3,7 +3,7 @@ import type { BrowserWindow } from 'electron'
 import type { Command, Chat } from './shared'
 import { openLink } from './terminal'
 import { providerPath, windows } from './runtime'
-import { join } from 'node:path'
+import { join, extname } from 'node:path'
 import { root } from './runtime'
 import { writeFileSync, mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
@@ -40,11 +40,12 @@ export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
     port(c, send)
   }
 }
-export function attachment(folder: string, path: string, bytes?: Uint8Array) {
+export function attachment(folder: string, path: string, bytes?: Uint8Array, name = '') {
   if (!path && bytes && bytes.length <= 25 * 1024 * 1024) {
     const dir = join(root, 'attachments')
     mkdirSync(dir, { mode: 0o700, recursive: true })
-    path = join(dir, `${randomUUID()}.png`)
+    const ext = extname(name)
+    path = join(dir, `${randomUUID()}${/^\.[a-z0-9]{1,12}$/i.test(ext) ? ext : ''}`)
     writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
     path = providerPath(folder, path)
   } else if (windows && folder.startsWith('/')) {
@@ -61,7 +62,7 @@ export function attachment(folder: string, path: string, bytes?: Uint8Array) {
 
 export function termAction(c: Command, win: BrowserWindow, active: Entry, target?: Entry) {
   if (c.action === 'attachment') {
-    return attachment(active.view.folder, c.text ?? '', c.bytes)
+    return attachment(active.view.folder, c.text ?? '', c.bytes, c.name)
   }
   if (target?.shell) {
     if (c.action === 'link' && target === active) {

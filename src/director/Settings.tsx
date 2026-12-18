@@ -1,7 +1,8 @@
 import { Picker } from './Picker'
 import { useEffect, useState } from 'react'
 import { Connectors } from './Connectors'
-import { ArrowLeft } from 'lucide-react'
+import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
+import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
@@ -19,14 +20,14 @@ import license from '../../LICENSE?raw'
 const sections = [
   'Accounts',
   'Defaults',
+  'Agents',
   'Roles',
+  'Connectors',
   'Appearance',
   'Terminal',
   'Notifications',
   'Limits and computer',
-  'About',
-  'Connectors',
-  'Agents'
+  'About'
 ]
 function Accounts({ view }: { view: View }) {
   const [status, set] = useState<Record<string, string>>({})
@@ -73,11 +74,16 @@ function Accounts({ view }: { view: View }) {
               : ''}
             {status[agent] ?? 'Checking…'}
           </p>
-          <details>
-            <summary>How to sign in</summary>Run{' '}
-            <code>{agent === 'claude' ? 'claude auth login' : 'codex login'}</code> in your
-            terminal.
-          </details>
+          <Collapsible>
+            <CollapsibleTrigger className="sign-help">
+              <ChevronRight size={14} />
+              How to sign in
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              Run <code>{agent === 'claude' ? 'claude auth login' : 'codex login'}</code> in your
+              terminal.
+            </CollapsibleContent>
+          </Collapsible>
         </section>
       ))}
       <Button
@@ -94,27 +100,34 @@ function Accounts({ view }: { view: View }) {
   )
 }
 function Roles({ view }: { view: View }) {
-  const [roles, set] = useState(view.roles)
-  const valid = Object.values(roles).every(roleFits)
-  function change(v: typeof roles) {
-    set(v)
-    if (Object.values(v).every(roleFits)) {
-      void command({ action: 'roles', roles: v }).catch(report)
+  const [note, set] = useState(view.roles.director || view.roles.manager || defaults.director)
+  const [off, toggle] = useState(!view.roles.director && !view.roles.manager)
+  const valid = off || roleFits(note)
+  function change(text: string, disabled = false) {
+    set(text)
+    toggle(disabled)
+    const value = disabled ? '' : text
+    if (roleFits(value)) {
+      void command({ action: 'roles', roles: { director: value, manager: value } }).catch(report)
     }
   }
   return (
     <>
-      {(['director', 'manager'] as const).map((k) => (
-        <label key={k}>
-          {k === 'director' ? 'Director' : 'Manager'}
-          <Textarea value={roles[k]} onChange={(e) => change({ ...roles, [k]: e.target.value })} />
+      <section>
+        <label className="line">
+          Add nothing
+          <Switch aria-label="Add nothing" checked={off} onCheckedChange={(v) => change(note, v)} />
         </label>
-      ))}
+        <label>
+          Session note
+          <Textarea disabled={off} value={note} onChange={(e) => change(e.target.value)} />
+        </label>
+        <p>
+          {off || !note ? '0 tokens' : `About ${Math.ceil(note.length / 4)} tokens`} per new session
+        </p>
+      </section>
       {!valid && <p>Use up to 120 words per role to save changes.</p>}
-      <Button variant="outline" onClick={() => change({director:'',manager:''})}>
-        Add nothing
-      </Button>
-      <Button variant="outline" onClick={() => change(defaults)}>
+      <Button variant="outline" onClick={() => change(defaults.director)}>
         Restore defaults
       </Button>
     </>
@@ -197,7 +210,12 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                         inherited={k === 'director' ? 'Last model' : 'Parent model'}
                         choose={(agent, model) => change({ agent, model })}
                       />
-                      <Effort value={preset.effort ?? ''} set={(effort) => change({ effort })} />
+                      <Effort
+                        agent={preset.agent}
+                        model={preset.model}
+                        value={preset.effort ?? ''}
+                        set={(effort) => change({ effort })}
+                      />
                     </div>
                   </section>
                 )
@@ -301,10 +319,15 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
           {page === 'About' && (
             <>
               <strong>Director {view.version}</strong>
-              <details>
-                <summary>Built on Orca · Licence</summary>
-                <pre>{license}</pre>
-              </details>
+              <Collapsible>
+                <CollapsibleTrigger className="sign-help">
+                  <ChevronRight size={14} />
+                  Built on Orca · Licence
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <pre>{license}</pre>
+                </CollapsibleContent>
+              </Collapsible>
               <p>{view.dataPath}</p>
               <Button variant="outline" onClick={() => send('openData')}>
                 Open folder

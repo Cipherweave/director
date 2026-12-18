@@ -111,7 +111,7 @@ body:has(.welcome-scroll) #root:before {
   display: grid;
   gap: 10px;
   border-bottom: 1px solid var(--border);
-  padding-bottom: 20px;
+  padding: 16px;
   min-width: 0;
 }
 .settings-body strong {
@@ -249,19 +249,6 @@ body:has(.welcome-scroll) #root:before {
 }
 .chat .session-pickers select {
   field-sizing: content;
-}
-.terminal-mode .am-tree {
-  padding-top: 44px;
-}
-.terminal-mode .terminal-note {
-  left: 14px;
-  text-align: left;
-}
-.terminal-mode .am-toolbar {
-  pointer-events: auto;
-}
-.terminal-mode .am-wait {
-  pointer-events: none;
 }
 .settings-body article {
   margin: 0;

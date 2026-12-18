@@ -1,8 +1,10 @@
 import type { Chat } from './shared'
 import { dialog, idlePrompt } from './usage-screen'
-export function options(node: Chat, id: string, role: string, resume?: string) {
+export function options(node: Chat, id: string, resume?: string) {
   const names = [
     'SessionStart',
+    'SubagentStart',
+    'SubagentStop',
     'UserPromptSubmit',
     'PreToolUse',
     'PostToolUse',
@@ -22,7 +24,6 @@ export function options(node: Chat, id: string, role: string, resume?: string) {
       ...model,
       ...(node.effort ? ['--effort', node.effort] : []),
       ...(resume ? ['--resume', resume] : ['--session-id', id]),
-      ...(role ? ['--append-system-prompt', role] : []),
       '--settings',
       JSON.stringify({ hooks })
     ]
@@ -30,7 +31,6 @@ export function options(node: Chat, id: string, role: string, resume?: string) {
   return [
     ...model,
     ...(node.effort ? ['-c', `model_reasoning_effort=${JSON.stringify(node.effort)}`] : []),
-    ...(role ? ['-c', `developer_instructions=${JSON.stringify(role)}`] : []),
     ...names.flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${command}"}]}]`]),
     ...(resume ? ['resume', resume] : [])
   ]
@@ -48,8 +48,9 @@ export function prompt(screen: string, agent: Chat['agent'], afterTurn: boolean)
     .map((x) => x.trim())
     .filter(Boolean)
   if (agent === 'codex') {
-    const banner = lines.slice(0,-2)
-    const known = (banner.length === 1 && /^OpenAI Codex \(v\d+\.\d+\.\d+\)$/.test(banner[0])) ||
+    const banner = lines.slice(0, -2)
+    const known =
+      (banner.length === 1 && /^OpenAI Codex \(v\d+\.\d+\.\d+\)$/.test(banner[0])) ||
       (banner.length === 5 &&
         /^╭─+╮$/.test(banner[0]) &&
         /^│\s+>_ OpenAI Codex \(v\d+\.\d+\.\d+\)\s+│$/.test(banner[1]) &&

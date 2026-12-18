@@ -1,3 +1,4 @@
+import { effortFor } from './shared'
 import { preview as imagePreview } from './upload'
 import { account } from './accounts'
 import { clipboard, type BrowserWindow } from 'electron'
@@ -47,7 +48,7 @@ export function controller(
     Object.assign(director, {
       agent,
       model,
-      effort: pref?.effort,
+      effort: effortFor(model, agent, pref?.effort),
       conversation: undefined,
       state: 'Idle',
       line: 'Ready',
@@ -55,7 +56,7 @@ export function controller(
     })
     view.draft = true
     view.blocked = undefined
-    view.preference = { agent, model, effort: pref?.effort }
+    view.preference = { agent, model, effort: effortFor(model, agent, pref?.effort) }
     jobs.select(director.id)
     try {
       await host.preflight()
@@ -136,7 +137,11 @@ export function controller(
         if (!c.agent || !view.available.includes(c.agent)) {
           throw new Error('Choose an available provider.')
         }
-        const options = { agent: c.agent, model: c.model ?? '', effort: c.effort }
+        const options = {
+          agent: c.agent,
+          model: c.model ?? '',
+          effort: effortFor(c.model ?? '', c.agent, c.effort)
+        }
         if (first && !view.draft) {
           host.reload(first, options)
           return

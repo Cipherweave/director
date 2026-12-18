@@ -28,10 +28,30 @@ func main() {
 				return
 			}
 			event := map[string]any{}
-			for _, k := range []string{"session_id", "hook_event_name", "transcript_path", "tool_name", "tool_use_id", "turn_id", "notification_type", "event_id", "prompt", "last_assistant_message"} {
+			for _, k := range []string{"session_id", "hook_event_name", "transcript_path", "tool_name", "tool_use_id", "turn_id", "notification_type", "event_id", "prompt", "last_assistant_message", "agent_id", "agent_type", "source", "model"} {
 				if value, ok := raw[k].(string); ok && len(value) <= 16000 {
 					event[k] = value
 				}
+			}
+			if args, ok := raw["tool_input"].(map[string]any); ok {
+				safe := map[string]any{}
+				for _, k := range []string{"plan", "todos"} {
+					if rows, ok := args[k].([]any); ok {
+						var tasks []map[string]string
+						for _, row := range rows {
+							t, _ := row.(map[string]any)
+							item := map[string]string{}
+							for _, field := range []string{"content", "step", "status"} {
+								if value, ok := t[field].(string); ok && len(value) <= 2000 {
+									item[field] = value
+								}
+							}
+							tasks = append(tasks, item)
+						}
+						safe[k] = tasks
+					}
+				}
+				event["tool_input"] = safe
 			}
 			data, err := json.Marshal(event)
 			if err != nil || len(data) > 48000 {
@@ -47,6 +67,9 @@ func main() {
 		}
 		if json.NewEncoder(c).Encode(input) == nil && json.NewDecoder(c).Decode(&reply) == nil {
 			if hook {
+				if reply.Ok && len(reply.Result) > 0 && string(reply.Result) != "null" {
+					fmt.Println(string(reply.Result))
+				}
 				return
 			}
 			if reply.Ok {

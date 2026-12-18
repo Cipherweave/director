@@ -1,5 +1,5 @@
 import { Picker } from './Picker'
-import { missingReading } from './shared'
+import { efforts, missingReading } from './shared'
 import { useState } from 'react'
 import { Plus, FolderOpen, Ellipsis } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -117,24 +117,36 @@ export function Folder() {
     </form>
   )
 }
-export function Effort({ value, set }: { value: string; set: (x: string) => void }) {
+export function Effort({
+  value,
+  set,
+  model,
+  agent
+}: {
+  model?: string
+  agent?: Program
+  value: string
+  set: (x: string) => void
+}) {
   return (
     <Picker
       label="Effort"
-      value={value}
+      value={efforts(model, agent).includes(value) ? value : ''}
       choose={set}
-      rows={['low', 'medium', 'high', 'xhigh', 'max', ''].map((id, i) => ({
-        id,
-        label: id || 'Default effort',
-        hint: [
-          'Quick answers',
-          'Everyday work',
-          'Detailed analysis',
-          'Harder problems',
-          'Most thorough',
-          'Use program setting'
-        ][i]
-      }))}
+      rows={['low', 'medium', 'high', 'xhigh', 'max', '']
+        .map((id, i) => ({
+          id,
+          label: id || 'Default effort',
+          hint: [
+            'Quick answers',
+            'Everyday work',
+            'Detailed analysis',
+            'Harder problems',
+            'Most thorough',
+            'Use program setting'
+          ][i]
+        }))
+        .filter((x) => !x.id || efforts(model, agent).includes(x.id))}
     />
   )
 }
@@ -322,7 +334,7 @@ export function Manager({
                 ))}
               </div>
               <Models picker={picker} />
-              <Effort value={effort} set={setEffort} />
+              <Effort model={model} agent={agent} value={effort} set={setEffort} />
             </>
           )}
           <CapacityNotice reason={reason} allow={force} approve={(v) => approve(v ? reason : '')} />

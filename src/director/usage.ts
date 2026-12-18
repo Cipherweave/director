@@ -119,6 +119,15 @@ export function currentLimits() {
   return quotas(state, Date.now())
 }
 
+export const observedWork = new Set<string>()
+function available(sample: Sample) {
+  const room = Math.max(0, sample.room - observedWork.size)
+  return {
+    ...sample,
+    room,
+    summary: `Room for ${room} more ${room === 1 ? 'agent' : 'agents'} · ${sample.reason}`
+  }
+}
 const quotas = limitsReader()
 const misses: Record<string, number> = { cpu: 0, disk: 0, memory: 0 }
 let cached: Sample | undefined
@@ -127,7 +136,7 @@ let requestedAt: number | undefined
 export function startReading() {
   const reading = measure().catch(() => undefined)
   if (cached && Date.now() - cached.at < 12000) {
-    return Promise.resolve(cached)
+    return Promise.resolve(available(cached))
   }
   const left = Math.max(0, 3000 - (Date.now() - (requestedAt ?? Date.now())))
   return Promise.race([reading, new Promise<undefined>((resolve) => setTimeout(resolve, left))])
@@ -152,7 +161,7 @@ async function read() {
 }
 export async function measure() {
   if (cached && Date.now() - cached.at < 1450) {
-    return { ...cached, limits: currentLimits() }
+    return available({ ...cached, limits: currentLimits() })
   }
   if (!pending) {
     requestedAt ??= Date.now()
@@ -160,5 +169,5 @@ export async function measure() {
   pending ??= read().finally(() => {
     pending = undefined
   })
-  return pending
+  return pending.then(available)
 }

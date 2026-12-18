@@ -16,11 +16,16 @@ export type Hook = {
   transcript_path?: string
   last_assistant_message?: string
   prompt?: string
+  agent_id?: string
+  agent_type?: string
+  source?: string
+  model?: string
+  tool_input?: Record<string, unknown>
   notification_type?: string
 }
-const channels = new Map<string, (f: Hook) => Promise<void>>()
-export function register(token: string, read: (f: Hook) => Promise<void>) {
-  let pending = Promise.resolve()
+const channels = new Map<string, (f: Hook) => Promise<string | void>>()
+export function register(token: string, read: (f: Hook) => Promise<string | void>) {
+  let pending: Promise<string | void> = Promise.resolve()
   channels.set(token, (frame) => {
     pending = pending.then(() => read(frame)).catch(() => undefined)
     return pending
@@ -36,7 +41,10 @@ export async function signal(token: string | undefined, raw: string) {
   if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(frame.session_id)) {
     return
   }
-  await channel(frame)
+  const note = await channel(frame)
+  if (note) {
+    return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: note } }
+  }
 }
 
 function basePath(claude: boolean, guest: boolean) {
@@ -80,8 +88,8 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
     }
     const size = Math.min(stat.size - from, 524288)
     const buf = Buffer.alloc(size)
-    const {bytesRead} = await handle.read(buf, 0, size, stat.size - size)
-    const lines = buf.toString('utf8',0,bytesRead).split('\n')
+    const { bytesRead } = await handle.read(buf, 0, size, stat.size - size)
+    const lines = buf.toString('utf8', 0, bytesRead).split('\n')
     if (size < stat.size - from) {
       lines.shift()
     }
@@ -136,7 +144,7 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
       }
     }
     if (matched && reply) {
-      node.transcriptCursor = {session:f.session_id, bytes:stat.size - size + bytesRead}
+      node.transcriptCursor = { session: f.session_id, bytes: stat.size - size + bytesRead }
       return reply
     }
   } finally {

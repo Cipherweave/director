@@ -1,7 +1,7 @@
 import type { Preferences } from './preferences'
 import type { Tab } from '../../design/agent-map/Tabs'
-const note = 'Map and checklist commands: director orchestration help'
-export const defaults = {director: note, manager: note}
+import { defaultRoles as defaults } from '../shared/agent-map/roles'
+export { defaults }
 export function installation(view: View) {
   return view.windows && !view.wsl
     ? {
@@ -60,6 +60,9 @@ export type Chat = AgentNode & {
   effort?: string
   wake?: { at: number; text: string }
   context?: number
+  reloadError?: string
+  observed?: string
+  slot?: number
   notes?: string[]
   computer?: Record<string, string>
   removed?: boolean
@@ -173,7 +176,20 @@ export function add(n: Chat, text: string, from = n.name) {
   n.messages.push({ text, from, at: Date.now() })
 }
 
-export type Choice = { id: string; label: string }
+export type Choice = { id: string; label: string; efforts?: string[] }
+export function efforts(id = '', agent?: Program) {
+  if (/haiku-4-5|sonnet-4-5|opus-4-1|claude-3/i.test(id)) {
+    return []
+  }
+  const basic = ['low', 'medium', 'high']
+  if (/opus-4-5/i.test(id)) {
+    return basic
+  }
+  return [...basic, 'xhigh', ...(agent === 'codex' ? [] : ['max'])]
+}
+export function effortFor(id: string, agent: Program, value?: string) {
+  return value && efforts(id, agent).includes(value) ? value : undefined
+}
 export const known: Record<Program, Choice[]> = {
   claude: [
     'claude-haiku-5-5',

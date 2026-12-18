@@ -78,7 +78,12 @@ export function flags(args: string[]) {
 export const help = {
   command: 'director orchestration',
   examples: [
+    'help',
     'resources --json',
+    'models --json',
+    'worker-stop --id ID --reason "Finished"',
+    'manager-start --name "Review" --spec "Check changes"',
+    'checklist --id ID --revision 0 --drop yes',
     'worker-start --task-title "Review" --spec "Check the change"',
     'checklist --json',
     'checklist --area "Review" --add "Read patch" --why "Check changes" --done-when "Reviewed"',
@@ -95,6 +100,15 @@ export function checklist(board: Board, n: Chat, arg: ReturnType<typeof flags>) 
     const t = board.areas.flatMap((a) => a.checks).find((x) => x.id === id)
     if (!t || Number(arg('revision')) !== t.revision) {
       throw new Error('Read the current checklist and revision.')
+    }
+    if (id.startsWith('todos-')) {
+      throw new Error('Use the program’s own todo tool to edit this item.')
+    }
+    if (arg('drop', false) === 'yes') {
+      for (const area of board.areas) {
+        area.checks = area.checks.filter((x) => x !== t)
+      }
+      return { dropped: id }
     }
     const state = arg('set')
     if (state !== 'doing' && state !== 'done' && state !== 'open') {
@@ -141,4 +155,10 @@ export function checklist(board: Board, n: Chat, arg: ReturnType<typeof flags>) 
   }
   area.checks.push(item)
   return item
+}
+
+export function guidance(op: string, error: unknown) {
+  const message = error instanceof Error ? error.message : 'Command failed.'
+  const example = help.examples.find((x) => x.startsWith(`${op} `)) ?? 'help'
+  return new Error(`${message} Try director orchestration ${example}`)
 }

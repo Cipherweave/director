@@ -22,13 +22,7 @@ export function program(
   const token = randomUUID(),
     screen = randomUUID()
   const id = resume || randomUUID()
-  const child = launchProgram(
-    folder,
-    node.agent,
-    options(node, id, role, resume),
-    'interactive',
-    token
-  )
+  const child = launchProgram(folder, node.agent, options(node, id, resume), 'interactive', token)
   const unlink = child.pid ? registerAgentProcess(child.pid) : () => {}
   if (child.pid) {
     noteAgentProcessChat(child.pid, node.id)
@@ -76,16 +70,20 @@ export function program(
       buffer = (buffer + text).slice(-1048576)
     }
   })
-  let pendingUser = task.replace(/[\r\n]+/g, " ").trim()
+  let pendingUser = task.replace(/[\r\n]+/g, ' ').trim()
   let turn: { prompt?: string; id?: string } | undefined
+  let started = false
   const off = register(token, async (f) => {
     const name = f.hook_event_name
     if (closed || !name) {
       return
     }
+    if (name === 'SessionStart' && f.source === 'compact') {
+      return
+    }
     if (conversation && f.session_id !== conversation) {
       if (name === 'SessionStart') {
-        receive({failure: 'Session ID changed. Continue from the saved session.'})
+        receive({ failure: 'Session ID changed. Continue from the saved session.' })
       }
       return
     }
@@ -97,9 +95,30 @@ export function program(
     }
     conversation = f.session_id
     if (name === 'SessionStart') {
+      if (started) {
+        return
+      }
+      started = true
       receive({ conversation })
+      guard.event(name)
+      return role
+    } else if (name === 'SubagentStart' || name === 'SubagentStop') {
+      if (f.agent_id) {
+        const stop = name === 'SubagentStop'
+        receive({
+          native: {
+            type: 'system',
+            subtype: stop ? 'task_notification' : 'task_started',
+            task_id: f.agent_id,
+            status: stop ? 'completed' : 'running',
+            description: f.agent_type || 'Agent',
+            model: f.model
+          }
+        })
+      }
+      return
     } else if (name === 'UserPromptSubmit') {
-      turn = {prompt: f.prompt, id:f.turn_id}
+      turn = { prompt: f.prompt, id: f.turn_id }
       if (f.prompt && pendingUser !== f.prompt) {
         receive({ user: f.prompt })
       }
@@ -123,6 +142,25 @@ export function program(
       receive({ done: true })
     } else if (name === 'PreToolUse' || name.startsWith('PostToolUse')) {
       receive(tool(f))
+      if (
+        name === 'PreToolUse' &&
+        f.tool_name === 'TodoWrite' &&
+        Array.isArray(f.tool_input?.todos)
+      ) {
+        receive({
+          native: {
+            type: 'assistant',
+            message: { content: [{ type: 'tool_use', name: 'TodoWrite', input: f.tool_input }] }
+          }
+        })
+      }
+      if (
+        name === 'PreToolUse' &&
+        f.tool_name === 'update_plan' &&
+        Array.isArray(f.tool_input?.plan)
+      ) {
+        receive({ native: { method: 'turn/plan/updated', params: { plan: f.tool_input.plan } } })
+      }
     } else if (name === 'Notification' && f.notification_type !== 'permission_prompt') {
       return
     }

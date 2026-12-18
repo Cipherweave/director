@@ -1,7 +1,7 @@
 import { Picker, modelRows } from './Picker'
 import { useState } from 'react'
 import { FolderChoice, Pickers, leaf } from '../../design/agent-map/Tabs'
-import { modelLabel, type Program, type View, type Chat } from './shared'
+import { effortFor, modelLabel, type Program, type View, type Chat } from './shared'
 import { command, report } from './client'
 import { Effort } from './Controls'
 import { useModels } from './Models'
@@ -71,7 +71,13 @@ export function ModelList({
 }
 export function SessionOptions({ view, node }: { view: View; node: Chat }) {
   function set(agent = node.agent, model = node.model, effort = node.effort) {
-    void command({ action: 'configure', run: view.board.run, agent, model, effort }).catch(report)
+    void command({
+      action: 'configure',
+      run: view.board.run,
+      agent,
+      model,
+      effort: effortFor(model, agent, effort)
+    }).catch(report)
   }
   return (
     <Pickers
@@ -89,7 +95,14 @@ export function SessionOptions({ view, node }: { view: View; node: Chat }) {
         )
       }
       model={<ModelList view={view} agent={node.agent} model={node.model} choose={set} />}
-      effort={<Effort value={node.effort ?? ''} set={(v) => set(node.agent, node.model, v)} />}
+      effort={
+        <Effort
+          model={node.model}
+          agent={node.agent}
+          value={node.effort ?? ''}
+          set={(v) => set(node.agent, node.model, v)}
+        />
+      }
     />
   )
 }

@@ -16,10 +16,14 @@ Director only:
 Optional --at ISO_TIME.
 On explicit request:
 "$DIRECTOR_CLI" orchestration manager-remove --name "Name"`
-export const defaultRoles = {
+const previous = {
   director: `You are the Director. You work for the user. Coordinate Managers, review results and maintain the checklist.\n${commands}`,
   manager: `${roles.manager}\n${commands}`
 }
+
+const note =
+  'This session runs inside Director. Optional map and checklist commands are listed by director orchestration help.'
+export const defaultRoles = { director: note, manager: note }
 
 const phaseFourCommands = `Use the private director command. Check room before launches. Prefer lighter models and more remaining quota within approved accounts. Substitute values.
 "$DIRECTOR_CLI" orchestration resources --json
@@ -33,7 +37,11 @@ export function migrateRoles(saved: typeof defaultRoles) {
   const next = { ...saved }
   for (const key of ['director', 'manager'] as const) {
     if (
+      saved[key] === 'Map and checklist commands: director orchestration help' ||
+      saved[key] === previous[key] ||
       saved[key] === `${roles[key]}\n${commands}` ||
+      saved[key] === 'Map and checklist commands: director orchestration help' ||
+      saved[key] === previous[key] ||
       saved[key] === `${roles[key]}\n${phaseFourCommands}`
     ) {
       next[key] = defaultRoles[key]

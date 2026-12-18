@@ -8,12 +8,16 @@ export type Frame = {
   id?: number
   mcp_servers?: unknown
   session_id?: string
+  task_id?: string
+  description?: string
+  status?: string
   request_id?: string
   request?: { tool_name?: string; input?: Record<string, unknown>; subtype?: string }
   params?: {
     name?: string
     status?: string
     delta?: string
+    plan?: unknown
     item?: {
       id?: string
       status?: string
@@ -49,6 +53,7 @@ export type Frame = {
 } & Parameters<typeof observe>[1]
 
 export type Event = {
+  native?: Frame
   connectors?: Chat['connectors']
   conversation?: string
   user?: string

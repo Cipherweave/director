@@ -2,8 +2,8 @@ import { app, dialog, type BrowserWindow } from 'electron'
 import { mkdirSync, realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
 import { discover, terminalHome, windows, pickerHome, guestHome, root } from './runtime'
-import { defaultRoles, migrateRoles } from '../shared/agent-map/roles'
-import { defaults, type View } from './shared'
+import { migrateRoles } from '../shared/agent-map/roles'
+import type { View } from './shared'
 
 export async function initialFolder(view: View, win: BrowserWindow) {
   if (!view.folder && view.available.length && !view.board.nodes.length && !view.terminal) {
@@ -14,11 +14,6 @@ export async function initialFolder(view: View, win: BrowserWindow) {
 }
 export async function restore(view: View) {
   view.roles = migrateRoles(view.roles)
-  for (const k of ['director','manager'] as const) {
-    if (view.roles[k] === defaultRoles[k]) {
-      view.roles[k] = defaults[k]
-    }
-  }
   view.version = app.getVersion()
   view.windows = windows
   view.available = []
@@ -60,6 +55,10 @@ export async function restore(view: View) {
       }
     }
     if (!n.archived) {
+      if (n.observed) {
+        n.archived = true
+        continue
+      }
       if (n.helper) {
         n.state = 'Done'
         n.line = 'Check ended'

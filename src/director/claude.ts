@@ -3,6 +3,22 @@ import type { Event } from './provider'
 import { activity } from './activity'
 import { observe } from './usage'
 
+function failure(f: Frame) {
+  const reason = typeof f.result === 'string' ? f.result : f.error?.message || ''
+  if (/effort|reasoning/i.test(reason)) {
+    return 'The model rejected this effort.'
+  }
+  if (/model|not.found/i.test(reason)) {
+    return 'The selected model is unavailable.'
+  }
+  if (/auth|login|sign.in/i.test(reason)) {
+    return 'Sign in to Claude.'
+  }
+  if (/permission|denied/i.test(reason)) {
+    return 'Claude could not read the handover.'
+  }
+  return 'Claude did not complete the request.'
+}
 export function claudeFrame(
   f: Frame,
   receive: (event: Event) => void,
@@ -39,11 +55,7 @@ export function claudeFrame(
     }
   }
   if (f.type === 'result') {
-    receive(
-      f.is_error
-        ? { failure: 'Claude could not finish. Check sign in and permissions in the terminal.' }
-        : { done: true }
-    )
+    receive(f.is_error ? { failure: failure(f) } : { done: true })
   }
   if (f.type === 'control_request') {
     const request = f.request

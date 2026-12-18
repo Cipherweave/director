@@ -1,33 +1,57 @@
 import { send } from './client'
-export const commands = ['/model', '/effort', '/reload', '/settings', '/connectors', '/terminal']
+const targets: Record<string, string> = {
+  '/mcp': 'header .connector-count',
+  '/model': '.composer [aria-label="Model"]',
+  '/effort': '.composer [aria-label="Effort"]',
+  '/usage': '[aria-label="Refresh limits"]',
+  '/resume': '.more-tabs',
+  '/reload': 'header .reload',
+  '/compact': 'header .reload',
+  '/login': '.settings-gear',
+  '/config': '.settings-gear',
+  '/settings': '.settings-gear',
+  '/connectors': 'header .connector-count'
+}
+export const commands = [...Object.keys(targets), '/clear', '/new', '/terminal', '/help']
 export function runSlash(key: string) {
-  if (key === '/terminal') {
-    send('newTerminal')
+  if (key === '/terminal' || key === '/clear' || key === '/new') {
+    send(key === '/terminal' ? 'newTerminal' : 'new')
     return
   }
-  const selector: Record<string, string> = {
-    '/model': '.composer [aria-label="Model"]',
-    '/effort': '.composer [aria-label="Effort"]',
-    '/reload': 'header .reload',
-    '/settings': '.settings-gear',
-    '/connectors': 'header .connector-count'
+  const button = document.querySelector<HTMLButtonElement>(targets[key])
+  button?.click()
+  if (key === '/login') {
+    requestAnimationFrame(() =>
+      document
+        .querySelectorAll<HTMLButtonElement>('.sign-help[data-state="closed"]')
+        .forEach((el) => el.click())
+    )
   }
-  document.querySelector<HTMLButtonElement>(selector[key])?.click()
+  if (key === '/usage') {
+    const strip = button?.closest('.sys-c')
+    strip?.scrollIntoView({ block: 'nearest' })
+    strip?.classList.add('show-limits')
+    setTimeout(() => strip?.classList.remove('show-limits'), 1800)
+  }
+  if (key === '/resume') {
+    requestAnimationFrame(() =>
+      document.querySelector('.runs small:last-of-type')?.scrollIntoView({ block: 'nearest' })
+    )
+  }
 }
 export function Slash({ text, choose }: { text: string; choose: (key: string) => void }) {
   const rows = commands.filter((x) => x.startsWith(text))
   return (
-    <div className="director-menu slash">
+    <div className="director-menu slash scrollbar-sleek">
       {rows.length ? (
         rows.map((x) => (
           <button type="button" key={x} onClick={() => choose(x)}>
             {x}
+            {x === '/compact' && <small>Reload with a short handover</small>}
           </button>
         ))
       ) : (
-        <p role="status">
-          Use this command in the program’s Terminal view.
-        </p>
+        <p role="status">Use this command in the program’s Terminal view.</p>
       )}
     </div>
   )
