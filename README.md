@@ -2,10 +2,7 @@
 
 Director brings Claude Code and Codex into one desktop workspace. Give the Director a goal and follow the work as managers and helpers take on different parts. Open any conversation, review the checklist, and see how much computer capacity and plan usage remain.
 
-[![Download Director for Windows 10 or 11 x64](docs/assets/director/windows.svg)](https://github.com/Cipherweave/director/releases/latest/download/Director-Setup-x64.exe)
-[![Download Director for Linux x64](docs/assets/director/linux.svg)](https://github.com/Cipherweave/director/releases/latest/download/Director-x64.AppImage)
-
-**Windows will warn about an unknown publisher.** This installer is unsigned. Only continue if you trust the download. Both buttons point to the [latest published release](https://github.com/Cipherweave/director/releases). They become active once a release with these files is public.
+> **Status: in development.** The first public download for Windows and Linux is being prepared and will appear on the [Releases page](https://github.com/Cipherweave/director/releases). Until then you can build it from source with the [build instructions](config/agent-map/README.md).
 
 ![Director showing a sample pilot project, team conversations, checklists and limits with sample data](docs/assets/director/workspace.png)
 
