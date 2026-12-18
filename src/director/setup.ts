@@ -1,18 +1,127 @@
 import { app, dialog, type BrowserWindow } from 'electron'
-import { mkdirSync, realpathSync, statSync } from 'node:fs'
-import { isAbsolute, join, resolve } from 'node:path'
-import { discover, terminalHome, windows, pickerHome, guestHome, root } from './runtime'
+import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { basename, isAbsolute, join, relative, resolve } from 'node:path'
+import {
+  discover,
+  terminalHome,
+  windows,
+  internalFolder,
+  guestHome,
+  root,
+  portable
+} from './runtime'
 import { migrateRoles } from '../shared/agent-map/roles'
-import type { View } from './shared'
+import { ubuntuShare } from './ubuntu'
+import { dev, slug } from './channel'
+import { effortFor, type View } from './shared'
 
-export async function initialFolder(view: View, win: BrowserWindow) {
-  if (!view.folder && view.available.length && !view.board.nodes.length && !view.terminal) {
-    const path = join(root, 'workspace')
-    mkdirSync(path, { recursive: true, mode: 0o700 })
-    await chooseFolder(view, win, path)
+type Saved = View & { others?: View[]; order?: string[] }
+
+function unused(v: View) {
+  return (
+    !v.board.areas.length &&
+    (!v.board.nodes.length ||
+      (v.draft &&
+        v.board.nodes.length === 1 &&
+        !v.board.nodes[0].conversation &&
+        !v.board.nodes[0].messages.length))
+  )
+}
+
+export function firstStart(view: Saved, fresh: boolean) {
+  if (!fresh) {
+    if (
+      !internalFolder(view.folder) ||
+      ![view, ...(view.others ?? [])].every((v) => unused(v) && internalFolder(v.folder))
+    ) {
+      return
+    }
+    view.board.nodes = []
+    view.others = []
+    view.terminal = false
+    view.active = undefined
+    view.selected = undefined
+    view.order = undefined
+    view.recent = []
+    view.folder = ''
+  }
+  if (/director-check=[0-9a-f]{32}$/.test(root) || process.argv.includes('--director-live-check')) {
+    return
+  }
+  const other = dev ? 'Director' : 'Director Dev'
+  const sibling = dev ? 'director' : 'director-dev'
+  const dirs = windows
+    ? [other]
+    : [
+        sibling + (portable ? '-appimage' : ''),
+        slug + (portable ? '' : '-appimage'),
+        sibling + (portable ? '' : '-appimage')
+      ]
+  const base = windows ? process.env.LOCALAPPDATA! : join(terminalHome, '.local/share')
+  if (!portable && relative(join(base, slug, 'data'), root)) {
+    return
+  }
+  for (const dir of dirs) {
+    try {
+      const file = join(base, dir, 'data/director.json')
+      if (!lstatSync(file).isFile() || relative(file, realpathSync(file))) {
+        continue
+      }
+      const source: Saved = JSON.parse(readFileSync(file, 'utf8'))
+      const tab = [source, ...(source.others ?? [])].find(
+        (v) => v.folder && !internalFolder(v.folder) && !v.terminal
+      )
+      const folder =
+        tab?.folder ||
+        source.settings?.director?.folder ||
+        source.recent?.find((f) => !internalFolder(f))
+      const wsl = windows && !!(tab ?? source).wsl
+      if (!folder || internalFolder(folder) || [...folder].some((c) => c.charCodeAt(0) < 32)) {
+        continue
+      }
+      if (
+        wsl
+          ? !/^\/(?!\/)/.test(folder)
+          : !isAbsolute(folder) ||
+            (windows && !/^[a-z]:[\\/]/i.test(folder)) ||
+            !statSync(folder).isDirectory() ||
+            internalFolder(realpathSync(folder))
+      ) {
+        continue
+      }
+      const pref =
+        tab?.board.nodes[0] ?? tab?.preference ?? source.preference ?? source.settings?.director
+      if (pref?.agent === 'claude' || pref?.agent === 'codex') {
+        const model = pref.model ?? ''
+        if (!model || /^[a-z0-9][a-z0-9._:/[\]-]{0,95}$/i.test(model)) {
+          view.preference = {
+            agent: pref.agent,
+            model,
+            effort: effortFor(model, pref.agent, pref.effort)
+          }
+        }
+      }
+      view.wsl = wsl
+      view.folder = folder
+      if (['light', 'dark', 'system'].includes(source.theme)) {
+        view.theme = source.theme
+      }
+      const name = dir.toLowerCase().includes('dev') ? 'Director Dev' : 'Director'
+      const mode = windows ? (wsl ? 'Ubuntu' : 'Windows') : 'Linux'
+      view.setupNotice = `Set up like your ${name}: ${mode}, ${basename(folder) || folder}`
+      return
+    } catch {
+      // Try the earlier install if this channel has no usable profile.
+    }
   }
 }
+
 export async function restore(view: View) {
+  if (internalFolder(view.folder) && unused(view)) {
+    view.folder = ''
+    view.selected = undefined
+    view.board.nodes = []
+  }
   view.roles = migrateRoles(view.roles)
   view.version = app.getVersion()
   view.windows = windows
@@ -39,6 +148,10 @@ export async function restore(view: View) {
       }
     }
   } catch {
+    if (!view.board.nodes.length) {
+      view.folder = ''
+      view.setupNotice = undefined
+    }
     view.error = 'Check that Ubuntu can access this folder.'
   }
   for (const n of view.board.nodes) {
@@ -96,15 +209,21 @@ export async function chooseFolder(view: View, win: BrowserWindow, text: string)
   if (!path) {
     const result = await dialog.showOpenDialog(win, {
       properties: ['openDirectory'],
-      defaultPath: view.wsl ? pickerHome() : undefined
+      defaultPath: view.wsl ? ubuntuShare(guestHome() ?? '/home') : undefined
     })
     if (result.canceled) {
       return
     }
     path = result.filePaths[0]
   }
+  if (internalFolder(path)) {
+    throw new Error('Choose a project folder outside Director.')
+  }
   if (view.wsl) {
     const next = await discover({ ...view, folder: path }, true)
+    if (internalFolder(next.folder)) {
+      throw new Error('Choose a project folder outside Director.')
+    }
     Object.assign(view, next)
     return
   }
@@ -112,7 +231,11 @@ export async function chooseFolder(view: View, win: BrowserWindow, text: string)
     if (!isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
       throw new Error('Enter an existing absolute folder path.')
     }
-    view.folder = realpathSync(resolve(path))
+    const folder = realpathSync(resolve(path))
+    if (internalFolder(folder)) {
+      throw new Error('Internal folder')
+    }
+    view.folder = folder
   } catch {
     throw new Error('Enter the full path to an existing folder.')
   }

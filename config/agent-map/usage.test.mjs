@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 
-const dir = mkdtempSync(join(tmpdir(), 'director-usage-'))
+const dir = mkdtempSync(join(tmpdir(), 'Director Dev usage '))
 const portable = process.argv[2] === '--portable'
 const win = process.platform === 'win32'
 const require = createRequire(import.meta.url)

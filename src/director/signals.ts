@@ -29,6 +29,10 @@ const events = new Set([
 export function hookName(name: string) {
   return events.has(name) ? name : 'unknown'
 }
+export function helperDiagnostic(line: string) {
+  return line.match(/^helper: [a-z ]{1,40} \(\d{1,10}\)$/m)?.[0]
+}
+
 export function recorder(screen: string) {
   return (reason: string) => {
     if (!enabled) {

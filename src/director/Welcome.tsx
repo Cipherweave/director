@@ -8,7 +8,12 @@ import { command, message } from './client'
 import { Motion } from './Motion'
 import type { View } from './shared'
 export function Welcome({ view }: { view: View }) {
-  const [chosen, choose] = useState(false)
+  const [chosen, choose] = useState(!!view.available.length && !view.error)
+  const [selected, select] = useState(
+    view.preference && view.available.includes(view.preference.agent)
+      ? view.preference.agent
+      : view.available[0]
+  )
   const [error, fail] = useState(view.error ?? '')
   const [busy, wait] = useState(false)
   async function connect(ubuntu = false) {
@@ -53,6 +58,7 @@ export function Welcome({ view }: { view: View }) {
                 disabled={busy}
                 onClick={() => {
                   localStorage.setItem('provider', name)
+                  select(name)
                   fail('')
                   choose(true)
                 }}
@@ -80,10 +86,13 @@ export function Welcome({ view }: { view: View }) {
       ) : (
         <>
           <h1>Choose a folder</h1>
-          <p>This is where your agents will work.</p>
-          <Folder />
+          <p>
+            Choose where to open {selected === 'claude' ? 'Claude' : 'Codex'}
+            {view.windows ? (view.wsl ? ' in Ubuntu' : ' in Windows') : ''}.
+          </p>
+          <Folder agent={selected} preference={view.preference} />
           <Button variant="ghost" onClick={() => choose(false)}>
-            Back
+            Change program
           </Button>
         </>
       )}

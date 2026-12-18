@@ -121,7 +121,8 @@ func run(mode string, args []string) bool {
 	if mode == "list" {
 		time.AfterFunc(8*time.Second, func() { signals <- syscall.SIGTERM })
 	}
-	done := forward(input, output, mode, func(rows, cols uint16) error { return pty.Setsize(input, &pty.Winsize{Rows: rows, Cols: cols}) })
+	go io.Copy(os.Stdout, output)
+	done := forward(input, mode, func(rows, cols uint16) error { return pty.Setsize(input, &pty.Winsize{Rows: rows, Cols: cols}) })
 	timer := time.NewTicker(400 * time.Millisecond)
 	last := -1
 	for {

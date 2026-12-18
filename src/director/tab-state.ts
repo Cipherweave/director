@@ -25,7 +25,7 @@ export function describe(e: Entry) {
     live: !!e.shell,
     count,
     agent: nodes[0]?.agent,
-    state: waiting ? 'Waiting for you' : working ? 'Working' : 'Idle'
+    state: waiting ? 'Waiting for you' : working ? 'Working' : (nodes[0]?.state ?? 'Idle')
   }
 }
 

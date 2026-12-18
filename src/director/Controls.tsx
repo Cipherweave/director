@@ -48,7 +48,7 @@ export function Missing({ view, agent }: { view: View; agent: Program }) {
     </section>
   )
 }
-export function Folder() {
+export function Folder({ agent, preference }: { agent: Program; preference?: View['preference'] }) {
   const [path, set] = useState('')
   const [busy, wait] = useState(false)
   const [error, fail] = useState('')
@@ -59,15 +59,16 @@ export function Folder() {
     wait(true)
     fail('')
     try {
-      const agent = localStorage.getItem('provider') === 'codex' ? 'codex' : 'claude'
+      const previous = preference?.agent === agent ? preference : undefined
       await command({
         action: 'folder',
         text,
         agent,
         model:
+          previous?.model ??
           localStorage.getItem(`model.${agent}`) ??
           (agent === 'claude' ? 'claude-haiku-5-5' : 'gpt-5.4'),
-        effort: localStorage.getItem('effort') ?? ''
+        effort: previous?.effort ?? localStorage.getItem('effort') ?? ''
       })
     } catch (e) {
       fail(message(e))
@@ -92,7 +93,8 @@ export function Folder() {
           aria-describedby={error ? 'folderError' : undefined}
           value={path}
           aria-label="Folder path"
-          placeholder="Paste a folder path and press Enter"
+          placeholder="Folder path"
+          title="Paste a folder path and press Enter"
           onChange={(e) => {
             fail('')
             set(e.target.value)

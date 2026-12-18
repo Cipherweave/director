@@ -316,6 +316,16 @@ main {
 .sys .sys-b {
   font-variant-numeric: tabular-nums;
 }
+.sys-c .sys-l > div,
+.sys-c .sys-r p > span {
+  min-width: 0;
+}
+.sys-c .sys-l .report {
+  display: block;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .sys .report,
 .sys .am-quotas small,
 .sys-r p span {

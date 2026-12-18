@@ -6,7 +6,7 @@ import type { Entry } from './workspace'
 import type { Preferences } from './preferences'
 import type { View, Command } from './shared'
 import { save, read } from './runs'
-import { initialFolder, restore } from './setup'
+import { restore } from './setup'
 export async function nextView(
   c: Command,
   source: View,
@@ -51,15 +51,15 @@ export async function nextView(
   v.theme = source.theme
   v.unknownTheme = source.unknownTheme
   await restore(v)
-  if (!old) {
-    await initialFolder(v, win)
-  }
   return v
 }
 export async function changeMode(e: Entry, settings: Preferences, c: Command) {
   const v = {
     ...e.view,
     folder: '',
+    blocked: undefined,
+    launchError: undefined,
+    setupNotice: undefined,
     board: { nodes: [], areas: [], run: randomUUID() },
     draft: true,
     terminal: false,

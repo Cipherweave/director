@@ -59,7 +59,7 @@ export function programScreen(
     idle = ''
     working = false
     settling = false
-    if (!question && state !== 'waiting') {
+    if (!question && state !== 'waiting' && state !== 'timeout') {
       report('missing', 'no recent signal')
     }
   }
@@ -110,6 +110,9 @@ export function programScreen(
       report('idle', 'manual terminal input')
       return
     }
+    if (!screenSeen && state === 'timeout') {
+      return
+    }
     if (!screenSeen || settling) {
       report('idle', !screenSeen ? 'awaiting first screen' : 'settling after idle hook')
       return
@@ -155,11 +158,17 @@ export function programScreen(
     clearTimeout(stale)
     outbound.start(line)
   }
+  const opening = setTimeout(() => {
+    if (!screenSeen && !working && !question && !manual) {
+      report('timeout', 'no visible output after 10 seconds')
+    }
+  }, 10000)
   record('ready=false: no SessionStart seen')
   watchdog()
   return {
     ask,
     retry: outbound.retry,
+    visible: () => screenSeen,
     missing,
     event(name: string) {
       if (closed) {
@@ -191,7 +200,7 @@ export function programScreen(
         idle = name
         working = false
         settling = true
-        if (!task) {
+        if (!task && state !== 'timeout') {
           report('idle', `${name} received`)
         }
         // Start the guard interval once per hook. Repaints and resize events never restart it.
@@ -214,7 +223,14 @@ export function programScreen(
       parser.feed(data, () => {
         if (!closed && current === revision) {
           parsed = current
-          screenSeen = true
+          if (!screenSeen && parser.text().trim()) {
+            screenSeen = true
+            clearTimeout(opening)
+            record('visible terminal output')
+            if ((!idle && !state) || state === 'timeout') {
+              report('opening', 'waiting for session signal')
+            }
+          }
           check()
         }
       })
@@ -262,6 +278,7 @@ export function programScreen(
       }
     },
     close() {
+      clearTimeout(opening)
       closed = true
       outbound.clear()
       clearTimeout(settle)
