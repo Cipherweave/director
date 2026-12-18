@@ -1,10 +1,11 @@
+import { helperError } from './commands'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
 import { launchProgram } from './runtime'
 import { options } from './program-options'
-import { register, remember, tool, transcript } from './program-events'
-import { hookName, recorder } from './signals'
+import { register, remember, tool, transcript, type Hook } from './program-events'
+import { hookName, recorder, helperDiagnostic } from './signals'
 import { servers } from './connectors-data'
 import { programScreen } from './program-screen'
 import { programPort } from './program-io'
@@ -65,6 +66,9 @@ export function program(
     if (closed) {
       return
     }
+    if (!buffer) {
+      record('terminal output received')
+    }
     guard.feed(chunk)
     const text = decoder.write(chunk)
     buffer = (buffer + text).slice(-1048576)
@@ -72,7 +76,8 @@ export function program(
   })
   let turn: { prompt?: string; id?: string } | undefined
   let started = false
-  const off = register(token, async (f) => {
+  const off = register(token, (f) => handleHook(f).finally(guard.check))
+  async function handleHook(f: Hook) {
     const name = f.hook_event_name
     record(`hook ${hookName(name)}`)
     if (closed || !name) {
@@ -207,9 +212,16 @@ export function program(
       }
     }
     guard.event(name)
-  })
+  }
+  let helperFailed = false
   createInterface({ input: child.stderr }).on('line', (line) => {
     if (closed || !child.pid) {
+      return
+    }
+    const diagnostic = helperDiagnostic(line)
+    if (diagnostic) {
+      record(diagnostic)
+      helperFailed = !diagnostic.startsWith('helper: program exit')
       return
     }
     const tasks = reportJob(child.pid, line)
@@ -241,7 +253,14 @@ export function program(
   function ended() {
     if (!closed) {
       stop()
-      receive({ failure: 'Program closed. Open Terminal to continue.' })
+      record(`terminal closed, exit ${child.exitCode}`)
+      receive({
+        failure: helperFailed
+          ? helperError
+          : !guard.visible()
+            ? 'The program closed before showing its prompt.'
+            : 'The program closed.'
+      })
     }
   }
   child.on('close', ended).on('error', ended)

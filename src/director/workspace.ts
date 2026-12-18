@@ -15,10 +15,11 @@ import {
 } from './tab-files'
 import type { BrowserWindow } from 'electron'
 import { controller } from './controller'
-import { initialFolder, restore, chooseFolder } from './setup'
+import { restore, chooseFolder } from './setup'
+import { internalFolder } from './runtime'
 import { runs, archive } from './runs'
 import { automaticLimits } from './quota'
-import { terminal, openLink } from './terminal'
+import { type terminal, openLink, openTabShell } from './terminal'
 import type { Command, View } from './shared'
 export type Entry = ReturnType<typeof controller> & { shell?: ReturnType<typeof terminal> }
 export function workspace(
@@ -32,9 +33,9 @@ export function workspace(
     closed = false
   let settings = { ...base, ...first.settings }
   const notices = new Map<string, string>()
-  let recent = first.recent ?? [],
+  let recent = (first.recent ?? []).filter((f) => !internalFolder(f)),
     preference = first.preference
-  let list: Entry[] = []
+  const list: Entry[] = []
   const id = (e: Entry) => e.view.board.run
   const find = (key: string) => list.find((e) => id(e) === key)
   const selected = () => find(active) ?? list[0]
@@ -73,7 +74,9 @@ export function workspace(
     publish()
   }
   function remember(e: Entry) {
-    recent = recentFolders(recent, e.view.folder)
+    if (!internalFolder(e.view.folder)) {
+      recent = recentFolders(recent, e.view.folder)
+    }
   }
   function pick(e: Entry) {
     active = id(e)
@@ -81,15 +84,6 @@ export function workspace(
       last = active
     }
     remember(e)
-  }
-  function openShell(e: Entry) {
-    if (!e.view.terminal || e.shell || !e.view.folder) {
-      return
-    }
-    e.shell = terminal(win, id(e), e.view.folder, settings.shell, () => {
-      e.shell = undefined
-      preview()
-    })
   }
   async function create(c: Command) {
     const source = current().view
@@ -106,7 +100,7 @@ export function workspace(
     update()
     if (!old) {
       if (v.terminal) {
-        openShell(e)
+        openTabShell(e, win, preview)
       } else if (v.folder) {
         await e.act(warmCommand(c))
       }
@@ -125,7 +119,7 @@ export function workspace(
       return
     }
     archive(e.view)
-    list = list.filter((x) => x !== e)
+    list.splice(list.indexOf(e), 1)
     e.shell?.stop()
     notices.delete(id(e))
     e.stop()
@@ -155,15 +149,14 @@ export function workspace(
       return
     }
     const e = current()
-    if (!initial) {
-      await initialFolder(e.view, win)
-    }
     if (!recent.length) {
       remember(e)
     }
     limits.refresh(e.view, e.host.clients)
     if (!e.view.terminal && e.view.folder && !e.view.board.nodes.length && !initial) {
       await e.act({ action: 'warm' })
+    } else if (!initial) {
+      update()
     }
   })()
   const interval = setInterval(() => {
@@ -205,13 +198,20 @@ export function workspace(
           return remove(target, c.force)
         }
         return
+      case 'retryShell':
+        if (target?.view.terminal && target === selected() && target.shell) {
+          target.shell.stop()
+          update()
+          openTabShell(target, win, preview)
+        }
+        break
       case 'shell':
         if (target && target.view.terminal) {
           if (c.text !== undefined && !target.shell) {
             await chooseFolder(target.view, win, c.text)
           }
           remember(target)
-          openShell(target)
+          openTabShell(target, win, preview)
         }
         break
       case 'settings':
@@ -228,7 +228,6 @@ export function workspace(
         break
       case 'mode': {
         const v = await changeMode(e, settings, c)
-        await initialFolder(v, win)
         recent = []
         if ((!e.view.draft && e.view.board.nodes.length) || e.view.terminal) {
           pick(add(v))

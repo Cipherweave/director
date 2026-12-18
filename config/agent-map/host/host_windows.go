@@ -2,8 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"os"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -11,7 +13,15 @@ import (
 )
 
 func connect(socket string) (io.ReadWriteCloser, error) {
-	return os.OpenFile(socket, os.O_RDWR, 0)
+	// A burst of hooks can occupy every listening pipe instance.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		file, err := os.OpenFile(socket, os.O_RDWR, 0)
+		if !errors.Is(err, w.ERROR_PIPE_BUSY) || time.Now().After(deadline) {
+			return file, err
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
 }
 
 var kernel = w.NewLazySystemDLL("kernel32.dll")
@@ -66,35 +76,35 @@ func measure(pid uint32, prev map[uint32]sample) (point, sample, bool) {
 func run(mode string, args []string) bool {
 	job, err := w.CreateJobObject(nil, nil)
 	if err != nil {
-		return false
+		return diagnostic("create job", err)
 	}
 	defer w.CloseHandle(job)
 	var limits w.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 	limits.BasicLimitInformation.LimitFlags = w.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 	if _, e := w.SetInformationJobObject(job, w.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&limits)), uint32(unsafe.Sizeof(limits))); e != nil {
-		return false
+		return diagnostic("job limits", e)
 	}
 	r, input, e := os.Pipe()
 	if e != nil {
-		return false
+		return diagnostic("input pipe", e)
 	}
 	output, out, e := os.Pipe()
 	if e != nil {
-		return false
+		return diagnostic("output pipe", e)
 	}
 	nul, e := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
 	if e != nil {
-		return false
+		return diagnostic("null handle", e)
 	}
 	attr, e := w.NewProcThreadAttributeList(2)
 	if e != nil {
-		return false
+		return diagnostic("attributes", e)
 	}
 	defer attr.Delete()
 	// Assign at creation, before any provider or child can run.
 	const jobList = 0x2000D
-	if attr.Update(jobList, unsafe.Pointer(&job), unsafe.Sizeof(job)) != nil {
-		return false
+	if e := attr.Update(jobList, unsafe.Pointer(&job), unsafe.Sizeof(job)); e != nil {
+		return diagnostic("job list", e)
 	}
 	var si w.StartupInfoEx
 	si.Cb = uint32(unsafe.Sizeof(si))
@@ -105,24 +115,30 @@ func run(mode string, args []string) bool {
 	console := mode == "pty" || (mode == "shell" || mode == "interactive")
 	if console {
 		cols, rows := initialSize(mode)
-		if kernel.NewProc("CreatePseudoConsole").Find() != nil || w.CreatePseudoConsole(w.Coord{X: int16(cols), Y: int16(rows)}, handles[0], handles[1], 0, &pc) != nil {
-			return false
+		if e := kernel.NewProc("CreatePseudoConsole").Find(); e != nil {
+			return diagnostic("find console", e)
 		}
+		if e := w.CreatePseudoConsole(w.Coord{X: int16(cols), Y: int16(rows)}, handles[0], handles[1], 0, &pc); e != nil {
+			return diagnostic("create console", e)
+		}
+		// Drain startup output before CreateProcess or a failed attach can block console teardown.
+		go io.Copy(os.Stdout, output)
 		defer w.ClosePseudoConsole(pc)
 		// This attribute takes the value of HPCON, unlike the job and handle lists.
-		ok, _, _ := updateAttribute.Call(uintptr(unsafe.Pointer(attr.List())), 0, 0x20016, uintptr(pc), unsafe.Sizeof(pc), 0, 0)
+		ok, _, cause := updateAttribute.Call(uintptr(unsafe.Pointer(attr.List())), 0, 0x20016, uintptr(pc), unsafe.Sizeof(pc), 0, 0)
 		if ok == 0 {
-			return false
+			return diagnostic("attach console", cause)
 		}
 	} else {
 		flags |= w.CREATE_NO_WINDOW
+		go io.Copy(os.Stdout, output)
 		for _, h := range handles {
-			if w.SetHandleInformation(h, w.HANDLE_FLAG_INHERIT, w.HANDLE_FLAG_INHERIT) != nil {
-				return false
+			if e := w.SetHandleInformation(h, w.HANDLE_FLAG_INHERIT, w.HANDLE_FLAG_INHERIT); e != nil {
+				return diagnostic("inherit handles", e)
 			}
 		}
-		if attr.Update(w.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), 3*unsafe.Sizeof(job)) != nil {
-			return false
+		if e := attr.Update(w.PROC_THREAD_ATTRIBUTE_HANDLE_LIST, unsafe.Pointer(&handles[0]), 3*unsafe.Sizeof(job)); e != nil {
+			return diagnostic("handle list", e)
 		}
 		si.Flags = w.STARTF_USESTDHANDLES
 		si.StdInput, si.StdOutput, si.StdErr = handles[0], handles[1], handles[2]
@@ -133,18 +149,21 @@ func run(mode string, args []string) bool {
 	var pi w.ProcessInformation
 	path, e := w.UTF16PtrFromString(args[0])
 	if e != nil {
-		return false
+		return diagnostic("program path", e)
 	}
 	line, e := w.UTF16PtrFromString(w.ComposeCommandLine(args))
-	if e != nil || w.CreateProcess(path, line, nil, nil, !console, flags, nil, nil, &si.StartupInfo, &pi) != nil {
-		return false
+	if e != nil {
+		return diagnostic("command line", e)
+	}
+	if e = w.CreateProcess(path, line, nil, nil, !console, flags, nil, nil, &si.StartupInfo, &pi); e != nil {
+		return diagnostic("create process", e)
 	}
 	r.Close()
 	out.Close()
 	nul.Close()
 	w.CloseHandle(pi.Thread)
 	defer w.CloseHandle(pi.Process)
-	stopped := forward(input, output, mode, func(rows, cols uint16) error {
+	stopped := forward(input, mode, func(rows, cols uint16) error {
 		return w.ResizePseudoConsole(pc, w.Coord{X: int16(cols), Y: int16(rows)})
 	})
 	last := map[uint32]sample{}
@@ -165,7 +184,14 @@ func run(mode string, args []string) bool {
 			return false
 		default:
 		}
-		if err != nil || result == w.WAIT_OBJECT_0 {
+		if err != nil {
+			return diagnostic("wait", err)
+		}
+		if result == w.WAIT_OBJECT_0 {
+			var code uint32
+			if w.GetExitCodeProcess(pi.Process, &code) == nil && code != 0 {
+				diagnostic("program exit", syscall.Errno(code))
+			}
 			w.TerminateJobObject(job, 1)
 			return false
 		}

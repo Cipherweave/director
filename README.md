@@ -1,36 +1,45 @@
 # Director
 
-Director brings Claude Code and Codex into one desktop workspace. Give the Director a goal and follow the work as managers and helpers take on different parts. Open any conversation, review the checklist, and see how much computer capacity and plan usage remain.
+Director is a desktop app for working with Claude Code and Codex in separate tabs. Give the Director a goal, then follow the work on a shared checklist or open a conversation with any helper.
 
-> **Status: in development.** The first public download for Windows and Linux is being prepared and will appear on the [Releases page](https://github.com/Cipherweave/director/releases). Until then you can build it from source with the [build instructions](config/agent-map/README.md).
+![Director showing a sample field guide project in Chat, with a team checklist and usage limits](docs/assets/director/workspace.png)
 
-![Director showing a sample pilot project, team conversations, checklists and limits with sample data](docs/assets/director/workspace.png)
+## Download
 
-## Start a project
+The first release for Windows and Linux is coming soon. It will appear on the [Releases page](https://github.com/Cipherweave/director/releases).
 
-1. On **Windows**, open the installer and find **Director** in Start. It installs for your account without administrator access. On **Linux**, make the AppImage executable in its file properties and open it.
-2. Choose Claude Code or Codex. If you have neither, copy one install command from **Connect** and run it in PowerShell on Windows or your terminal on Linux. Open that program and sign in there. Return to Director and choose **Check again**. If your programs already run in Ubuntu on Windows, select **Use the programs in WSL (Ubuntu)**.
-3. Choose a folder you trust, select **Start a Director**, and describe what you want. Try “Review this project and tell me how it works. Leave the files unchanged.”
+Windows will warn about an unknown publisher because the installer is unsigned.
 
-Your programs use their own permissions and accounts. Their normal usage charges and plan limits apply. For Claude limits, wait for a reply before choosing **Check**. If Claude needs a decision, open it yourself in that folder.
+## Your first project
 
-## Return to your work
+1. **Open Director.** On Windows, run the installer and open Director from the Start menu. On Linux, allow the AppImage to run as a program in its file properties, then open it.
+2. **Connect your AI.** Sign in to Claude Code or Codex in the program itself. If you need to install one, Director shows the command to run. Return to Director and choose **Check again**. If you already use these programs inside Ubuntu on Windows, turn on **Ubuntu (WSL)**. You can change this later under **Settings → Accounts → Use Ubuntu programs**.
+3. **Choose a folder you trust.** The terminal opens as soon as you choose the folder. Try asking “What does this project do? Leave the files unchanged.” Switch between **Terminal** and **Chat** to see the same conversation. If the program asks for permission, review the request in Terminal.
 
-Open Director again to return to the same run. Idle agents resume their conversations on your next message. If a program no longer has the session, Director tells you and passes along the saved chat. Work interrupted by closing the app stays paused until you choose **Continue** or **Continue all**. Background programs stop when Director closes.
+Use **+** to open a new Director or a plain terminal in another tab. Director shows usage limits automatically when the program makes them available. Open **Settings** to change your default folder, model, appearance or notifications.
 
-Click the agent name above the conversation to find **New run**, earlier runs and **About Director**. Starting a new run keeps the old one. If an older run has no saved folder, choose the folder it originally used.
+## Updates and removal
 
-## Privacy and updates
+In **Settings → About**, choose **Check for a new version** to check GitHub. To update, close Director and run the new Windows installer or replace the Linux AppImage.
 
-Director never reads your login files, asks for a provider token, or switches accounts. It saves conversations and settings locally. Your chosen programs handle sign in and send work to their services.
+To uninstall, remove Director from **Installed apps** on Windows or delete the AppImage on Linux. Both leave your saved data in place.
 
-Director sends no telemetry. Opening **About Director** checks GitHub for a newer release. Director never downloads or installs an update automatically.
+## Your data and privacy
 
-Windows stores the app and your data separately under `%LOCALAPPDATA%\Director`. Uninstalling keeps your data unless you explicitly choose to erase it. Linux stores data under `~/.local/share/director-appimage/data`.
+Director stores conversations and settings on your computer. **Settings → About → Open folder** takes you to your data. If you want to erase it, close Director and delete that data folder.
+
+| System | Data folder |
+| --- | --- |
+| Windows | `%LOCALAPPDATA%\Director\data` |
+| Linux | `~/.local/share/director-appimage/data` |
+
+Director sends no telemetry. Claude Code and Codex use your own accounts and can send prompts and project content to their services. Their permissions, charges and plan limits apply.
+
+## Built on Orca
+
+Director is built on [Orca](https://github.com/stablyai/orca) by Lovecast Inc. and is available under the [MIT licence](LICENSE).
 
 [Build instructions and platform notes](config/agent-map/README.md)
-
-Built on Orca by Lovecast Inc. (MIT). [License](LICENSE)
 
 <details>
 <summary>Original upstream documentation and credits</summary>

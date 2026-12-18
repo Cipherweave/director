@@ -57,7 +57,17 @@ export type Event = {
   connectors?: Chat['connectors']
   conversation?: string
   user?: string
-  screenState?: 'sending' | 'unsent' | 'busy' | 'ready' | 'waiting' | 'missing' | 'blocked' | 'idle'
+  screenState?:
+    | 'timeout'
+    | 'opening'
+    | 'sending'
+    | 'unsent'
+    | 'busy'
+    | 'ready'
+    | 'waiting'
+    | 'missing'
+    | 'blocked'
+    | 'idle'
   rejected?: boolean
   delta?: string
   toolId?: string

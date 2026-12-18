@@ -1,16 +1,8 @@
 import { product, slug } from './channel'
-import { linuxFolder, ubuntuShare } from './ubuntu'
+import { linuxFolder } from './ubuntu'
 import { launchStaged } from './legacy'
 import { randomUUID } from 'node:crypto'
-import {
-  accessSync,
-  constants,
-  existsSync,
-  mkdirSync,
-  realpathSync,
-  statSync,
-  symlinkSync
-} from 'node:fs'
+import * as fs from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { runProcess, spawnProcess } from '@orca/process-host'
@@ -73,14 +65,16 @@ function pathEntries() {
       return false
     }
     try {
-      if (foreign.test(realpathSync(dir))) {
+      if (foreign.test(fs.realpathSync(dir))) {
         return false
       }
     } catch {
       return false
     }
     return !['orca', 'orca-ide', 'orca-dev'].some((n) =>
-      (windows ? ['.exe', '.cmd', '.bat', ''] : ['']).some((ext) => existsSync(join(dir, n + ext)))
+      (windows ? ['.exe', '.cmd', '.bat', ''] : ['']).some((ext) =>
+        fs.existsSync(join(dir, n + ext))
+      )
     )
   })
 }
@@ -106,7 +100,7 @@ export function initialize() {
   }
   env.PATH = pathEntries().join(delimiter)
   env.ORCA_MAP_ROOT = root
-  mkdirSync(join(root, 'director'), { recursive: true, mode: 0o700 })
+  fs.mkdirSync(join(root, 'director'), { recursive: true, mode: 0o700 })
 }
 let paths: string[] = []
 function privateEnv(token?: string) {
@@ -138,15 +132,15 @@ function find(agent: Program) {
     for (const ext of windows ? ['.exe', '.cmd'] : ['']) {
       const file = join(dir, agent + ext)
       try {
-        if (!statSync(file).isFile() || foreign.test(realpathSync(file))) {
+        if (!fs.statSync(file).isFile() || foreign.test(fs.realpathSync(file))) {
           continue
         }
-        accessSync(file, constants.X_OK)
+        fs.accessSync(file, fs.constants.X_OK)
         if (ext === '.cmd') {
           const shim = resolveWindowsCmdShim(file, privateEnv())
           if (
             !shim ||
-            [shim.program, ...shim.prefixArgs].some((p) => foreign.test(realpathSync(p)))
+            [shim.program, ...shim.prefixArgs].some((p) => foreign.test(fs.realpathSync(p)))
           ) {
             continue
           }
@@ -162,12 +156,14 @@ function find(agent: Program) {
 }
 const guest = (folder: string) => windows && folder.startsWith('/')
 let mapped: { folder?: string; data?: string; home?: string } = {}
-export function pickerHome() {
-  return ubuntuShare(mapped.home ?? '/home')
+export function internalFolder(folder: string) {
+  return (
+    !!folder &&
+    (relative(join(root, 'workspace'), folder) === '' ||
+      /(?:^|[\\/])director(?: dev|-dev)?(?:-appimage)?[\\/]data[\\/]workspace[\\/]*$/i.test(folder))
+  )
 }
-export function guestHome() {
-  return mapped.home
-}
+export const guestHome = () => mapped.home
 function ubuntu(folder: string, args: string[], token?: string) {
   const guestFolder = linuxFolder(folder)
   return {
@@ -225,8 +221,8 @@ export async function discover(view: View, wsl = false) {
       }
       if (!portable) {
         const link = join(root, 'programs', name)
-        if (!existsSync(link)) {
-          symlinkSync(join(bin, 'agent'), link)
+        if (!fs.existsSync(link)) {
+          fs.symlinkSync(join(bin, 'agent'), link)
         }
         env[`ORCA_MAP_${name.toUpperCase()}`] = target.program
         env.ORCA_MAP_TERMINAL_PATH = paths.join(delimiter)
@@ -267,6 +263,9 @@ export function launchProgram(
   mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
   token?: string
 ) {
+  if (internalFolder(folder)) {
+    throw new Error('Choose a project folder outside Director.')
+  }
   if (!portable) {
     return launchStaged(folder, agent, args, mode, token)
   }

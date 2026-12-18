@@ -34,6 +34,8 @@ function packed(view: View) {
     quotas: undefined,
     plan: undefined,
     blocked: undefined,
+    setupNotice: undefined,
+    launchError: undefined,
     board: saveBoard(view.board)
   }
 }

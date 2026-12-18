@@ -78,7 +78,7 @@ export function automaticLimits(
     if (pending) {
       return pending
     }
-    if (!view.available.includes(agent)) {
+    if (!view.folder || !view.available.includes(agent)) {
       return Promise.resolve(false)
     }
     const entry = (saved[mode + agent] ??= {})

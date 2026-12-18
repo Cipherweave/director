@@ -1,3 +1,4 @@
+import { programNotice } from './program-notice'
 import { Outgoing } from './Outgoing'
 import { useChatScroll } from './useChatScroll'
 import { Attach, Files } from './Files'
@@ -184,10 +185,11 @@ export function Conversation({
                 </div>
               )
             }
-            if (m.from === 'Director app') {
+            const notice = m.from === 'You' && programNotice(m.text)
+            if (notice || m.from === 'Director app') {
               return (
                 <div key={i} className="carry">
-                  <span>{m.text}</span>
+                  <span>{notice || m.text}</span>
                 </div>
               )
             }

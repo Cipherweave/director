@@ -35,7 +35,7 @@ export function programScreen(
       return
     }
     const decision = `ready=${next === 'ready'}: ${reason}`
-    if (lastReason !== decision) {
+    if (next === 'waiting' || lastReason !== decision) {
       record(decision)
       lastReason = decision
     }
@@ -69,7 +69,7 @@ export function programScreen(
     idle = ''
     working = false
     settling = false
-    if (!question && state !== 'waiting') {
+    if (!question && state !== 'waiting' && state !== 'timeout') {
       report('missing', 'no recent signal')
     }
   }
@@ -89,9 +89,11 @@ export function programScreen(
     }
     if (outbound.active()) {
       if (outbound.dialog()) {
-        outbound.fail('dialog while submitting')
+        const reason = `dialog while submitting: ${veto()}`
+        record(reason)
+        outbound.fail(reason)
         if (agent === 'codex') {
-          report('waiting', 'dialog while submitting')
+          report('waiting', reason)
         }
       } else {
         outbound.inspect()
@@ -102,7 +104,7 @@ export function programScreen(
     if (question || dialog) {
       task = ''
       clearTimeout(stale)
-      report('waiting', question ? 'permission or question hook' : `screen check failed: ${dialog}`)
+      report('waiting', dialog ? `screen check failed: ${dialog}` : 'permission or question hook')
       return
     }
     if (working) {
@@ -118,6 +120,9 @@ export function programScreen(
     }
     if (manual) {
       report('idle', 'manual terminal input')
+      return
+    }
+    if (!screenSeen && state === 'timeout') {
       return
     }
     if (!screenSeen || settling) {
@@ -138,16 +143,8 @@ export function programScreen(
   }
   function checkedLine(text: string) {
     const reason = pending() ? 'terminal output pending' : veto()
-    if (
-      outbound.active() ||
-      state !== 'ready' ||
-      !idle ||
-      working ||
-      manual ||
-      question ||
-      closed ||
-      reason
-    ) {
+    const unsafe = !idle || working || manual || question || closed
+    if (outbound.active() || state !== 'ready' || unsafe || reason) {
       record(`write refused: ${reason || lastReason}`)
       throw new Error('Check the prompt in Terminal before sending.')
     }
@@ -166,11 +163,18 @@ export function programScreen(
     slash = command
     outbound.start(line)
   }
+  const opening = setTimeout(() => {
+    if (!screenSeen && !working && !question && !manual) {
+      report('timeout', 'no visible output after 10 seconds')
+    }
+  }, 10000)
   record('ready=false: no SessionStart seen')
   watchdog()
   return {
     ask: (text: string) => ask(text),
+    check,
     retry: outbound.retry,
+    visible: () => screenSeen,
     missing,
     event(name: string) {
       if (closed) {
@@ -203,7 +207,7 @@ export function programScreen(
         idle = name
         working = false
         settling = true
-        if (!task) {
+        if (!task && state !== 'timeout') {
           report('idle', `${name} received`)
         }
         // Start the guard interval once per hook. Repaints and resize events never restart it.
@@ -211,7 +215,6 @@ export function programScreen(
           settling = false
           check()
         }, 2000)
-        check()
       } else if (name === 'PermissionRequest' || name === 'Notification') {
         question = true
         working = false
@@ -226,7 +229,14 @@ export function programScreen(
       parser.feed(data, () => {
         if (!closed && current === revision) {
           parsed = current
-          screenSeen = true
+          if (!screenSeen && parser.text().trim()) {
+            screenSeen = true
+            clearTimeout(opening)
+            record('visible terminal output')
+            if ((!idle && !state) || state === 'timeout') {
+              report('opening', 'waiting for session signal')
+            }
+          }
           check()
         }
       })
@@ -276,6 +286,7 @@ export function programScreen(
       }
     },
     close() {
+      clearTimeout(opening)
       closed = true
       outbound.clear()
       clearTimeout(settle)

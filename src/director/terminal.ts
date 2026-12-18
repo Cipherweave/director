@@ -1,9 +1,26 @@
 import { shell, type BrowserWindow } from 'electron'
-import { shellEnvironment, terminalHome, portable, cli, windows } from './runtime'
+import { shellEnvironment, internalFolder, terminalHome, portable, cli, windows } from './runtime'
 import { isAbsolute, join } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { spawnProcess } from '@orca/process-host'
+import type { Entry } from './workspace'
 import type { Command } from './shared'
+
+export function openTabShell(e: Entry, win: BrowserWindow, preview: () => void) {
+  if (!e.view.terminal || e.shell || !e.view.folder) {
+    return
+  }
+  e.shell = terminal(
+    win,
+    e.view.board.run,
+    e.view.folder,
+    e.view.settings?.shell ?? 'Default',
+    () => {
+      e.shell = undefined
+      preview()
+    }
+  )
+}
 
 export function terminal(
   win: BrowserWindow,
@@ -79,6 +96,9 @@ export function openLink(link: string) {
   throw new Error('Only web links can open here.')
 }
 export function openShell(folder: string, choice: string) {
+  if (internalFolder(folder)) {
+    throw new Error('Choose a project folder outside Director.')
+  }
   const { base, path, bin, foreign, guest, ubuntu } = shellEnvironment()
   const env = process.env
   if (guest(folder)) {

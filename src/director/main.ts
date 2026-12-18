@@ -3,17 +3,18 @@ import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
-import { realpathSync, existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { signal } from './program-events'
 import { serve } from './commands'
 import { defaults, type View, type Command } from './shared'
 import { root } from './sessions'
+import { firstStart } from './setup'
 import { workspace } from './workspace'
 
 import { measure } from './usage'
 import { closeCounters } from '../main/memory/map-computer'
 
-import { initialize, socket, portable } from './runtime'
+import { initialize, socket } from './runtime'
 
 import { desktop, windowAction } from './window'
 
@@ -47,24 +48,19 @@ async function start() {
   }
   Menu.setApplicationMenu(null)
   const state = join(root, 'director.json')
-  const view: View = existsSync(state)
+  const saved = existsSync(state)
+  const view: View = saved
     ? JSON.parse(readFileSync(state, 'utf8'))
     : {
         board: { nodes: [], areas: [], run: randomUUID() },
         folder: '',
+        available: [],
         roles: defaults,
         theme: 'system'
       }
+  firstStart(view, !saved)
   configureSignals(view.settings)
   view.unknownTheme = nativeTheme.themeSource === 'dark'
-  if (
-    !portable &&
-    process.argv.includes('--director-live-check') &&
-    !view.folder &&
-    !view.board.nodes.length
-  ) {
-    view.folder = realpathSync(join(root, 'workspace'))
-  }
   const win = desktop(view)
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())

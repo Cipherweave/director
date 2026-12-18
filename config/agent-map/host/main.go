@@ -3,11 +3,20 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
+	"syscall"
 	"time"
 )
+
+func diagnostic(stage string, err error) bool {
+	var code syscall.Errno
+	errors.As(err, &code)
+	fmt.Fprintf(os.Stderr, "helper: %s (%d)\n", stage, code)
+	return false
+}
 
 func main() {
 	args := os.Args[1:]
@@ -88,7 +97,11 @@ func main() {
 			Result json.RawMessage
 			Error  string
 		}
-		if json.NewEncoder(c).Encode(input) == nil && json.NewDecoder(c).Decode(&reply) == nil {
+		if e := json.NewEncoder(c).Encode(input); e != nil {
+			diagnostic("write", e)
+		} else if e := json.NewDecoder(c).Decode(&reply); e != nil {
+			diagnostic("reply", e)
+		} else {
 			if hook {
 				if reply.Ok && len(reply.Result) > 0 && string(reply.Result) != "null" {
 					fmt.Println(string(reply.Result))
@@ -102,6 +115,8 @@ func main() {
 			fmt.Fprintln(os.Stderr, reply.Error)
 			os.Exit(1)
 		}
+	} else {
+		diagnostic("connect", err)
 	}
 	fmt.Fprintln(os.Stderr, "Director is not running or unavailable. Start this copy of Director.")
 	os.Exit(1)
@@ -141,7 +156,7 @@ func initialSize(mode string) (uint16, uint16) {
 	return 80, 24
 }
 
-func forward(input *os.File, output *os.File, mode string, resize func(uint16, uint16) error) <-chan struct{} {
+func forward(input *os.File, mode string, resize func(uint16, uint16) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		if mode == "shell" || mode == "interactive" {
@@ -166,6 +181,5 @@ func forward(input *os.File, output *os.File, mode string, resize func(uint16, u
 			close(done)
 		}
 	}()
-	go io.Copy(os.Stdout, output)
 	return done
 }

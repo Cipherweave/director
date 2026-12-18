@@ -1,3 +1,4 @@
+import { programNotice } from './program-notice'
 import { step } from './activity'
 import { add, type View, type Chat } from './shared'
 import type { Event } from './provider'
@@ -19,6 +20,14 @@ function terminalText(text: string) {
 export function reflect(view: View, n: Chat, e: Event) {
   if (e.user) {
     const draft = n.outgoing
+    const notice = programNotice(e.user)
+    if (notice) {
+      add(n, notice, 'Director app')
+      if (draft) {
+        draft.failed = true
+      }
+      return
+    }
     const sent = draft && !draft.failed
     const text = sent ? draft.text : n.agent === 'claude' ? terminalText(e.user) : e.user
     add(n, text, sent ? draft.from : 'You')
@@ -34,7 +43,13 @@ export function reflect(view: View, n: Chat, e: Event) {
   }
   n.ready = e.screenState === 'ready'
   n.question = e.screenState === 'waiting'
-  if (e.screenState === 'sending' || e.screenState === 'unsent') {
+  if (e.screenState === 'timeout') {
+    n.state = 'Connection lost'
+    n.line = 'No terminal output'
+  } else if (e.screenState === 'opening' || (e.screenState === 'idle' && n.state === 'Starting')) {
+    n.state = 'Starting'
+    n.line = 'Waiting for the prompt'
+  } else if (e.screenState === 'sending' || e.screenState === 'unsent') {
     const failed = e.screenState === 'unsent'
     if (n.outgoing) {
       n.outgoing.failed = failed
@@ -49,7 +64,7 @@ export function reflect(view: View, n: Chat, e: Event) {
     n.line = e.screenState === 'missing' ? 'No recent signal' : 'Check Terminal to send the task'
   } else if (n.ready || e.screenState === 'idle') {
     n.state = n.parent && !n.kept && n.completedTurn ? 'Done' : 'Idle'
-    n.line = 'Ready'
+    n.line = n.ready ? 'Ready' : 'Check Terminal'
   } else {
     n.state = 'Working'
     n.line = 'Working'

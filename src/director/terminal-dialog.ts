@@ -1,8 +1,11 @@
 const dialogs: [string, RegExp][] = [
+  ['workspace trust (safety check)', /quick safety check:/i],
+  ['workspace trust (accept option)', /yes, i trust this folder/i],
   [
-    'workspace trust',
-    /quick safety check:|yes, i trust this folder|do you (?:want to )?trust (?:the |this |these )?(?:folder|files|directory|project)|^accessing workspace:/im
+    'workspace trust (question)',
+    /do you (?:want to )?trust (?:the |this |these )?(?:folder|files|directory|project)/i
   ],
+  ['workspace trust (access banner)', /^accessing workspace:/im],
   ['cloud memory', /(?:use|enable|allow|turn on) cloud memory|cloud memory\?/i],
   [
     'sign in',

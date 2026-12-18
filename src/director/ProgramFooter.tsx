@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { Motion } from './Motion'
 import { SessionOptions } from './Start'
 import { command, report, send } from './client'
 import type { Chat, View } from './shared'
@@ -7,7 +8,19 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
     <div className="program-footer">
       {!node.screen && (
         <div className="shell-rest">
-          {view.blocked ? (
+          {view.launchError ? (
+            <>
+              <span role="status">{view.launchError}</span>
+              <Button
+                size="sm"
+                onClick={() => void command({ action: 'warm', run: view.board.run }).catch(report)}
+              >
+                Retry
+              </Button>
+            </>
+          ) : node.state === 'Starting' ? (
+            <Motion>{node.agent === 'claude' ? 'Opening Claude…' : 'Opening Codex…'}</Motion>
+          ) : view.blocked ? (
             <div className="capacity-warning">
               {view.blocked}
               <button
@@ -20,7 +33,7 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
             </div>
           ) : (
             <Button size="sm" onClick={() => send('continue', node.id)}>
-              Continue
+              {node.conversation ? 'Continue' : 'Retry'}
             </Button>
           )}
         </div>
@@ -28,7 +41,7 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
       <div className="program-options">
         {!node.parent && <SessionOptions node={node} view={view} />}
 
-        {view.paused && (
+        {view.paused && node.screen && (
           <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
             Continue all
           </Button>

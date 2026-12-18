@@ -94,6 +94,8 @@ export type View = {
   active?: string
   terminal?: boolean
   recent?: string[]
+  launchError?: string
+  setupNotice?: string
   blocked?: string
   draft?: boolean
   preference?: { agent: Program; model: string; effort?: string }

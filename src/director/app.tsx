@@ -66,7 +66,16 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
     toggle(true)
   }
   const [views, chooseView] = useState<Record<string, boolean>>({})
-  const showing = !!node?.interactive && !term && views[node.id] !== false
+  const showing =
+    !!node && !term && (!!view.launchError || (!!node.interactive && views[node.id] !== false))
+  const [notice, dismiss] = useState(view.setupNotice)
+  useEffect(() => {
+    if (!notice) {
+      return
+    }
+    const timer = setTimeout(() => dismiss(undefined), 10000)
+    return () => clearTimeout(timer)
+  }, [notice])
   const visible = mapBoard(board, now)
   return (
     <main className={small ? '' : 'mapOnly'}>
@@ -79,6 +88,11 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
           settings={about}
           back={() => toggle(false)}
         />
+        {notice && (
+          <div className="setup-notice" role="status" title={notice}>
+            {notice}
+          </div>
+        )}
         {tabs
           .filter((t) => t.terminal)
           .map((t) => (
@@ -95,6 +109,15 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
             key={key}
             tab={{ id: key, live: true, state: '', folder: '' }}
             active={showing && node.screen === key}
+            program={
+              node?.screen === key
+                ? {
+                    name: node.agent === 'claude' ? 'Claude' : 'Codex',
+                    slow: node.state === 'Connection lost',
+                    retry: () => send('retryTerminal', node.id, key)
+                  }
+                : undefined
+            }
             font={view.settings?.font ?? 14}
             recent={[]}
           />

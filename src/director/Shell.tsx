@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { Motion } from './Motion'
+import { terminalReply } from './terminal-dialog'
+import { useEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -10,13 +12,17 @@ export function Shell({
   tab,
   active,
   font,
-  recent
+  recent,
+  program
 }: {
+  program?: { name: string; retry: () => void; slow: boolean }
   tab: Tab
   active: boolean
   font: number
   recent: string[]
 }) {
+  const [opening, setOpening] = useState(true)
+  const [slow, setSlow] = useState(false)
   const el = useRef<HTMLDivElement>(null)
   const instance = useRef<Terminal | null>(null)
   const fitter = useRef<FitAddon | null>(null)
@@ -27,7 +33,13 @@ export function Shell({
     if (!root || !tab.live) {
       return
     }
+    setOpening(true)
+    setSlow(false)
+    const timer = setTimeout(() => setSlow(true), 10000)
     const term = new Terminal({
+      minimumContrastRatio: 4.5,
+      cursorStyle: 'bar',
+      cursorInactiveStyle: 'none',
       fontSize: initialFont.current,
       scrollback: 10000,
       fontFamily: getComputedStyle(document.body).getPropertyValue('--font-mono').trim(),
@@ -47,6 +59,24 @@ export function Shell({
       })
     )
     term.open(root)
+    let visible = false
+    const parsed = term.onWriteParsed(() => {
+      const buffer = term.buffer.active
+      for (let i = 0; i < term.rows; i++) {
+        if (
+          buffer
+            .getLine(buffer.baseY + i)
+            ?.translateToString(true)
+            .trim()
+        ) {
+          visible = true
+          clearTimeout(timer)
+          setOpening(false)
+          parsed.dispose()
+          break
+        }
+      }
+    })
     const insert = async (files: File[]) => {
       for (const file of files) {
         const text = bridge.path(file)
@@ -75,7 +105,11 @@ export function Shell({
         term.write(text)
       }
     })
-    term.onData((text) => send('input', id, text))
+    term.onData((text) => {
+      if (visible || terminalReply(text)) {
+        send('input', id, text)
+      }
+    })
     term.onResize(({ cols, rows }) => {
       void command({ action: 'size', id, x: cols, y: rows }).catch(report)
     })
@@ -122,8 +156,18 @@ export function Shell({
         white: color('foreground'),
         red: color('destructive'),
         green: color('status-success'),
-        blue: color('primary'),
-        yellow: color('status-warning')
+        blue: color('unread'),
+        yellow: color('agent-working-text'),
+        magenta: color('ai-action-accent'),
+        cyan: color('chart-2'),
+        brightBlack: color('muted-foreground'),
+        brightWhite: color('foreground'),
+        brightRed: color('destructive'),
+        brightGreen: color('status-success'),
+        brightBlue: color('unread'),
+        brightYellow: color('agent-working-text'),
+        brightMagenta: color('ai-action-accent'),
+        brightCyan: color('chart-2')
       }
       swatch.remove()
     }
@@ -135,6 +179,7 @@ export function Shell({
     return () => {
       root.removeEventListener('paste', files, true)
       root.removeEventListener('drop', files, true)
+      clearTimeout(timer)
       colors.disconnect()
       observer.disconnect()
       off()
@@ -144,16 +189,34 @@ export function Shell({
   }, [id, tab.live])
   useEffect(() => {
     const t = instance.current
-    if (t && active) {
+    if (t && active && !opening) {
       t.options.fontSize = font
       t.focus()
       fitter.current?.fit()
     }
-  }, [active, font, tab.live])
+  }, [active, font, tab.live, opening])
   return (
     <div className="plain-shell" hidden={!active}>
       {tab.live ? (
-        <div ref={el} className="shell-surface" />
+        <>
+          <div ref={el} className="shell-surface" inert={opening} />
+          {opening && (
+            <div className="shell-rest shell-opening">
+              {(program ? program.slow : slow) ? (
+                <>
+                  <span role="status">
+                    {program?.name ?? 'The terminal'} hasn’t shown a prompt after 10 seconds.
+                  </span>
+                  <Button size="sm" onClick={program?.retry ?? (() => send('retryShell', id))}>
+                    Retry
+                  </Button>
+                </>
+              ) : (
+                <Motion>{`Opening ${program?.name ?? 'terminal'}…`}</Motion>
+              )}
+            </div>
+          )}
+        </>
       ) : (
         <div className="shell-rest">
           <FolderChoice

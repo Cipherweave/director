@@ -34,6 +34,24 @@
 body:has(.welcome-scroll) #root:before {
   display: none;
 }
+@container chat-pane (max-width: 365px) {
+  .welcome .folder .line {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .welcome button {
+    white-space: normal;
+    height: auto;
+    padding: 8px;
+    max-width: 100%;
+  }
+  .welcome .account,
+  .welcome .missing .line {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 8px;
+  }
+}
 .settings-gear {
   position: absolute;
   bottom: 7px;
@@ -173,7 +191,23 @@ body:has(.welcome-scroll) #root:before {
 .confirm-tab .line {
   margin-top: 18px;
 }
+.setup-notice {
+  padding: 6px 12px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.shell-opening {
+  position: absolute;
+  inset: 0;
+  background: var(--background);
+  z-index: 1;
+}
 .plain-shell {
+  position: relative;
   flex: 1;
   min-height: 0;
   min-width: 0;
@@ -185,6 +219,10 @@ body:has(.welcome-scroll) #root:before {
   height: 100%;
 }
 .shell-rest {
+  justify-items: center;
+  text-align: center;
+  padding-inline: 16px;
+  font-size: var(--text-sm);
   display: grid;
   justify-content: center;
   align-content: center;

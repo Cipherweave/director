@@ -1,4 +1,5 @@
 import { runProcess } from '@orca/process-host'
+import { recorder, helperDiagnostic } from './signals'
 import { cli, probe } from './runtime'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
@@ -166,28 +167,41 @@ export function guidance(op: string, error: unknown) {
   return new Error(`${message} Try director orchestration ${example}`)
 }
 
+export const helperError = 'Director’s helper did not start.'
+
 export function verify(cli: string) {
   try {
     if (!lstatSync(cli).isFile()) {
-      throw new Error('Invalid command path')
+      throw new Error('Invalid helper path')
     }
     accessSync(cli, constants.X_OK)
   } catch {
-    throw new Error('Director command missing. Reinstall Director before starting an agent.')
+    recorder('startup')('helper missing or not executable')
+    throw new Error(helperError)
   }
 }
 
 export async function preflight(view: View, probes: Set<string>) {
   verify(cli)
   const key = randomUUID()
+  const record = recorder('startup')
   probes.add(key)
-  const r = await runProcess({
-    ...probe(key, view.folder),
-    timeoutMs: 5000
-  }).finally(() => probes.delete(key))
-  if (r.code !== 0 || r.stdout.trim() !== JSON.stringify(view.board.run)) {
-    throw new Error('Private Director runtime unavailable. Restart this copy of Director.')
+  try {
+    const r = await runProcess({ ...probe(key, view.folder), timeoutMs: 5000 })
+    if (r.code === 0 && r.stdout.trim() === JSON.stringify(view.board.run)) {
+      record('helper ping passed')
+      return
+    }
+    record(
+      helperDiagnostic(r.stderr) ??
+        (r.timedOut ? 'helper ping timed out' : `helper ping mismatch, exit ${r.code}`)
+    )
+  } catch (err) {
+    record(`helper spawn failed ${(err as NodeJS.ErrnoException).code ?? ''}`)
+  } finally {
+    probes.delete(key)
   }
+  throw new Error(helperError)
 }
 
 export function schedule(target: Chat, text: string, arg: ReturnType<typeof flags>) {

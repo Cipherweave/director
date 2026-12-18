@@ -1,9 +1,90 @@
-import type { Chat, View, Plan } from './shared'
+import type { BrowserWindow } from 'electron'
+import { helperError } from './commands'
+import { checkStart, CapacityError } from './capacity'
+import { known, effortFor, type View, type Chat, type Plan, type Command } from './shared'
 import { measure } from './usage'
 import { makeChat, type sessions } from './sessions'
 
 const show = (n?: number) => (n == null ? 'unavailable' : `${n.toFixed(1)}%`)
-export function lifecycle(view: View, host: ReturnType<typeof sessions>, update: () => void) {
+export function lifecycle(
+  view: View,
+  host: ReturnType<typeof sessions>,
+  update: () => void,
+  preview: () => void,
+  win: BrowserWindow
+) {
+  let resumeId: string | undefined
+  async function prepare(c: Command) {
+    if (view.terminal || !view.folder || (view.board.nodes.length && !view.draft)) {
+      return
+    }
+    const old = view.board.nodes[0]
+    if (!old || c.action !== 'warm') {
+      resumeId =
+        c.action === 'warm' &&
+        c.agent === 'claude' &&
+        c.text &&
+        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.text)
+          ? c.text
+          : undefined
+    }
+    const pref = c.agent ? c : (old ?? view.preference)
+    const agent =
+      pref?.agent && view.available.includes(pref.agent) ? pref.agent : view.available[0]
+    if (!agent) {
+      return
+    }
+    const model = pref?.agent === agent ? (pref.model ?? '') : known[agent][0].id
+    const director = old ?? makeChat('Director', agent, model)
+    if (!old) {
+      director.interactive = view.settings?.realTerminal !== false
+    }
+    if (old) {
+      host.close(old)
+    } else {
+      view.board.nodes.push(director)
+    }
+    Object.assign(director, {
+      agent,
+      model,
+      effort: effortFor(model, agent, pref?.effort),
+      conversation: resumeId,
+      state: 'Starting',
+      line: 'Opening terminal',
+      restored: false
+    })
+    view.draft = true
+    view.blocked = undefined
+    view.launchError = undefined
+    view.preference = { agent, model, effort: effortFor(model, agent, pref?.effort) }
+    view.selected = director.id
+    preview()
+    try {
+      await host.preflight()
+      await checkStart(c.force || view.settings?.force)
+      if (win.isDestroyed()) {
+        return
+      }
+      if (director.conversation) {
+        director.interactive = true
+        view.draft = false
+      }
+      host.launch(director, '', !!director.conversation)
+    } catch (err) {
+      view.draft = true
+      director.state = 'Failed'
+      if (err instanceof CapacityError) {
+        view.blocked = err.message
+        director.line = view.blocked
+      } else {
+        view.launchError =
+          err instanceof Error && err.message === helperError
+            ? helperError
+            : 'The program could not start.'
+        director.line = view.launchError
+      }
+    }
+  }
   function eligible(n: Chat, delay: number) {
     const now = Date.now()
     if (
@@ -168,6 +249,7 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     await finish(plan, nodes.length)
   }
   return {
+    prepare,
     sweep,
     stop,
     approve,

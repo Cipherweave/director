@@ -4,10 +4,9 @@ import { account } from './accounts'
 import { clipboard, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { writeFileSync } from 'node:fs'
-import { installation, type View, type Command, known } from './shared'
-import { makeChat, root, sessions } from './sessions'
+import { installation, type View, type Command } from './shared'
+import { root, sessions } from './sessions'
 import { catalog, validateModel } from './catalog'
-import { checkStart } from './capacity'
 import { lifecycle } from './lifecycle'
 import { chooseFolder, about } from './setup'
 import { discover, portable } from './runtime'
@@ -21,65 +20,9 @@ export function controller(
   limits: ReturnType<typeof automaticLimits>
 ) {
   const host = sessions(view, update, preview, limits)
-  const jobs = lifecycle(view, host, update)
+  const jobs = lifecycle(view, host, update, preview, win)
 
   const checking = !portable && process.argv.includes('--director-live-check')
-  async function prepare(c: Command) {
-    if (view.terminal || !view.folder || (view.board.nodes.length && !view.draft)) {
-      return
-    }
-    const old = view.board.nodes[0]
-    const pref = c.agent ? c : (old ?? view.preference)
-    const agent =
-      pref?.agent && view.available.includes(pref.agent) ? pref.agent : view.available[0]
-    if (!agent) {
-      return
-    }
-    const model = pref?.agent === agent ? (pref.model ?? '') : known[agent][0].id
-    const director = old ?? makeChat('Director', agent, model)
-    if (!old) {
-      director.interactive = view.settings?.realTerminal !== false
-    }
-    if (old) {
-      host.close(old)
-    } else {
-      view.board.nodes.push(director)
-    }
-    Object.assign(director, {
-      agent,
-      model,
-      effort: effortFor(model, agent, pref?.effort),
-      conversation:
-        c.action === 'warm' &&
-        c.agent === 'claude' &&
-        !old &&
-        c.text &&
-        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.text)
-          ? c.text
-          : undefined,
-      state: 'Idle',
-      line: 'Ready',
-      restored: false
-    })
-    view.draft = true
-    view.blocked = undefined
-    view.preference = { agent, model, effort: effortFor(model, agent, pref?.effort) }
-    jobs.select(director.id)
-    try {
-      await host.preflight()
-      await checkStart(c.force || view.settings?.force)
-      if (win.isDestroyed()) {
-        return
-      }
-      if (director.conversation) {
-        director.interactive = true
-        view.draft = false
-      }
-      host.launch(director, '', !!director.conversation)
-    } catch (err) {
-      view.blocked = err instanceof Error ? err.message : 'Unable to start the provider.'
-    }
-  }
   async function act(c: Command) {
     const n = view.board.nodes.find((x) => x.id === c.id)
     const text = c.text?.trim() ?? ''
@@ -122,7 +65,7 @@ export function controller(
       case 'folder':
         await chooseFolder(view, win, text)
         if (view.folder && !view.terminal) {
-          await prepare(c)
+          await jobs.prepare(c)
         }
         host.limits.refresh()
         break
@@ -161,13 +104,20 @@ export function controller(
           Object.assign(first, options)
         }
         view.preference = options
-        await prepare(c)
+        await jobs.prepare(c)
         break
       }
       case 'warm':
       case 'start':
-        await prepare(c)
-        if (text && c.action === 'start' && !view.blocked && view.draft) {
+        await jobs.prepare(c)
+        if (
+          text &&
+          c.action === 'start' &&
+          !view.blocked &&
+          !view.launchError &&
+          view.draft &&
+          view.board.nodes.length
+        ) {
           host.say(view.board.nodes[0], text)
         }
         break
@@ -193,6 +143,24 @@ export function controller(
         }
         throw new Error('Image unavailable.')
       }
+      case 'retryTerminal': {
+        const stalled = () =>
+          n?.screen &&
+          n.screen === c.text &&
+          !n.question &&
+          !n.ready &&
+          n.state === 'Connection lost'
+        if (!n || !stalled()) {
+          return
+        }
+        await host.preflight()
+        if (!stalled()) {
+          return
+        }
+        host.close(n)
+        host.launch(n, '', !!n.conversation)
+        break
+      }
       case 'retrySubmit': {
         const client = n && host.clients.get(n.id)
         if (
@@ -213,10 +181,10 @@ export function controller(
         }
         if (n && (text || c.files?.length)) {
           if (!n.parent && view.draft && !host.active(n.id)) {
-            await prepare(c)
-            if (view.blocked) {
+            await jobs.prepare(c)
+            if (view.blocked || view.launchError) {
               update()
-              throw new Error(view.blocked)
+              throw new Error(view.launchError ?? view.blocked)
             }
           }
           host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', c.files)
@@ -230,7 +198,7 @@ export function controller(
       case 'reload':
         if (n) {
           if (view.draft && !n.parent) {
-            await prepare(c)
+            await jobs.prepare(c)
           } else {
             host.reload(n)
           }
