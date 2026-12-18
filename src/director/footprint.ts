@@ -1,3 +1,4 @@
+import { slug } from './channel'
 import { lstat, readdir, readFile, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
 import { root, terminalHome, windows } from './runtime'
@@ -37,7 +38,7 @@ async function copies() {
     const marker = join(path, '.director-install')
     if (
       !(await lstat(marker).catch(() => undefined))?.isFile() ||
-      (await readFile(marker, 'utf8')).trim() !== 'director.private.v1'
+      (await readFile(marker, 'utf8')).trim() !== `${slug}.private.v1`
     ) {
       continue
     }

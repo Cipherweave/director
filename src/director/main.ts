@@ -1,3 +1,4 @@
+import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
@@ -25,9 +26,13 @@ if (process.platform === 'win32') {
   app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
 }
 if (process.platform === 'linux') {
-  app.setDesktopName('director.desktop')
+  app.setDesktopName(`${slug}.desktop`)
+  app.commandLine.appendSwitch('class', slug)
 }
-app.setName('Director')
+app.setName(product)
+if (process.platform === 'win32') {
+  app.setAppUserModelId(`io.github.cipherweave.${slug}`)
+}
 app.setPath('userData', join(root, 'director'))
 app.setPath('sessionData', join(root, 'director'))
 if (!app.requestSingleInstanceLock()) {
@@ -83,6 +88,13 @@ async function start() {
     server.close()
     closeCounters()
     app.quit()
+  })
+  let lastCrash = 0
+  win.webContents.on('render-process-gone', () => {
+    if (!win.isDestroyed() && Date.now() - lastCrash > 10000) {
+      lastCrash = Date.now()
+      void win.loadFile(join(__dirname, 'ui/index.html'))
+    }
   })
   void win.loadFile(join(__dirname, 'ui/index.html'))
 }

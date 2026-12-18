@@ -21,11 +21,14 @@ export function reflect(view: View, n: Chat, e: Event) {
     return
   }
   n.ready = e.screenState === 'ready'
-  n.question = e.screenState === 'waiting' || e.screenState === 'missing'
+  n.question = e.screenState === 'waiting'
   if (n.question) {
     n.state = 'Waiting for you'
-    n.line = e.screenState === 'missing' ? 'No recent signal' : 'Waiting for you in Terminal'
-  } else if (n.ready) {
+    n.line = 'Waiting for you in Terminal'
+  } else if (e.screenState === 'missing' || e.screenState === 'blocked') {
+    n.state = 'Idle'
+    n.line = e.screenState === 'missing' ? 'No recent signal' : 'Check Terminal to send the task'
+  } else if (n.ready || e.screenState === 'idle') {
     n.state = n.parent && !n.kept && n.completedTurn ? 'Done' : 'Idle'
     n.line = 'Ready'
   } else {
@@ -43,7 +46,10 @@ export function output(n: Chat, e: Event) {
   const last = n.messages.at(-1)
   if (e.delta || e.say) {
     const pending = last?.partial ? last : undefined
-    if (pending) {
+    const index = e.beforeTool ? n.messages.findLastIndex((m) => m.toolId === e.beforeTool) : -1
+    if (index >= 0 && e.say) {
+      n.messages.splice(index, 0, { at: n.messages[index].at, from: n.name, text: e.say })
+    } else if (pending) {
       pending.text = e.say ?? pending.text + (e.delta ?? '')
       pending.partial = !e.say
     } else {

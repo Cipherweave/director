@@ -1,3 +1,4 @@
+import { dev } from './channel'
 import type { Program } from './shared'
 export type Preset = { folder?: string; agent?: Program; model?: string; effort?: string }
 export type Preferences = {
@@ -18,7 +19,7 @@ export const initial: Preferences = {
   director: {},
   manager: {},
   helper: {},
-  realTerminal: true,
+  realTerminal: dev,
   force: false,
   size: 'Normal',
   motion: 'System',

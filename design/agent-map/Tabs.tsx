@@ -53,6 +53,7 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
   }, [active, tabs.length])
   return (
     <div className="workspace-tabs">
+      {process.env.DIRECTOR_DEV === '1' && <strong className="dev-title">Dev</strong>}
       <div
         className="tab-track"
         role="tablist"

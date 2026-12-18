@@ -49,7 +49,14 @@ export function controller(
       agent,
       model,
       effort: effortFor(model, agent, pref?.effort),
-      conversation: undefined,
+      conversation:
+        c.action === 'warm' &&
+        c.agent === 'claude' &&
+        !old &&
+        c.text &&
+        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.text)
+          ? c.text
+          : undefined,
       state: 'Idle',
       line: 'Ready',
       restored: false
@@ -64,7 +71,11 @@ export function controller(
       if (win.isDestroyed()) {
         return
       }
-      host.launch(director, '')
+      if (director.conversation) {
+        director.interactive = true
+        view.draft = false
+      }
+      host.launch(director, '', !!director.conversation)
     } catch (err) {
       view.blocked = err instanceof Error ? err.message : 'Unable to start the provider.'
     }

@@ -1,3 +1,4 @@
+import { product } from './channel'
 import { root } from './runtime'
 import { currentLimits } from './usage'
 import type { View } from './shared'
@@ -52,7 +53,7 @@ export function notify(list: Entry[], settings: Preferences, notices: Map<string
   }
   for (const body of new Set(events)) {
     if (process.env.ORCA_BACKGROUND_LAUNCH !== '1' && Notification.isSupported()) {
-      new Notification({ title: 'Director', body }).show()
+      new Notification({ title: product, body }).show()
     }
   }
   return events

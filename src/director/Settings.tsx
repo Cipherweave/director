@@ -1,3 +1,4 @@
+import { product } from './channel'
 import { Picker } from './Picker'
 import { useEffect, useState } from 'react'
 import { Connectors } from './Connectors'
@@ -318,7 +319,9 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
           )}
           {page === 'About' && (
             <>
-              <strong>Director {view.version}</strong>
+              <strong>
+                {product} {view.version}
+              </strong>
               <Collapsible>
                 <CollapsibleTrigger className="sign-help">
                   <ChevronRight size={14} />

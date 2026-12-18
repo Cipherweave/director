@@ -1,3 +1,4 @@
+import { quotePath, type Dialect } from './quote'
 import type { Entry } from './workspace'
 import type { BrowserWindow } from 'electron'
 import type { Command, Chat } from './shared'
@@ -30,6 +31,12 @@ export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
   if (!node || node.screen !== c.id) {
     return
   }
+  if (c.action === 'slash') {
+    if (!c.text?.startsWith('/') || /[\r\n]/.test(c.text)) {
+      throw new Error('Enter one command.')
+    }
+    return port(c, send)
+  }
   if (c.action === 'link') {
     return openLink(c.text ?? '')
   }
@@ -40,7 +47,13 @@ export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
     port(c, send)
   }
 }
-export function attachment(folder: string, path: string, bytes?: Uint8Array, name = '') {
+export function attachment(
+  folder: string,
+  path: string,
+  bytes?: Uint8Array,
+  name = '',
+  dialect: Dialect = 'posix'
+) {
   if (!path && bytes && bytes.length <= 25 * 1024 * 1024) {
     const dir = join(root, 'attachments')
     mkdirSync(dir, { mode: 0o700, recursive: true })
@@ -54,15 +67,22 @@ export function attachment(folder: string, path: string, bytes?: Uint8Array, nam
       .replaceAll('\\', '/')
       .replace(/^\/\/wsl(?:\.localhost|\$)\/Ubuntu\//i, '/')
   }
-  if (!path || [...path].some((c) => c.charCodeAt(0) < 32)) {
-    throw new Error('Choose a local file.')
-  }
-  return `${JSON.stringify(path.replaceAll('\\', '/'))} `
+  return quotePath(path, dialect)
 }
 
 export function termAction(c: Command, win: BrowserWindow, active: Entry, target?: Entry) {
   if (c.action === 'attachment') {
-    return attachment(active.view.folder, c.text ?? '', c.bytes, c.name)
+    const folder =
+      target?.view.folder ||
+      active.view.board.nodes.find((n) => n.screen === c.id)?.folder ||
+      active.view.folder
+    return attachment(
+      folder,
+      c.text ?? '',
+      c.bytes,
+      c.name,
+      target?.shell?.dialect ?? (windows && !folder.startsWith('/') ? 'cmd' : 'posix')
+    )
   }
   if (target?.shell) {
     if (c.action === 'link' && target === active) {

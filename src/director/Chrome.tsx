@@ -15,6 +15,7 @@ export function Menu({
   children: ReactNode
 }) {
   const [theme, expand] = useState(false)
+  const [session, setSession] = useState('')
   const path = view.folder
   const [open, toggle] = useState(false)
   const [history, set] = useState<ReturnType<typeof runs>>([])
@@ -72,6 +73,29 @@ export function Menu({
             </button>
           ))}
         <hr />
+        {path && view.available.includes('claude') && (
+          <form
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={(e) => {
+              e.preventDefault()
+              void command({ action: 'resumeClaude', text: session.trim() })
+                .then(() => {
+                  toggle(false)
+                  setSession('')
+                })
+                .catch(report)
+            }}
+          >
+            <small>Continue Claude in this folder</small>
+            <input
+              aria-label="Claude session ID"
+              placeholder="Session ID"
+              value={session}
+              onChange={(e) => setSession(e.target.value)}
+            />
+            <button disabled={!session.trim()}>Open session</button>
+          </form>
+        )}
         <small>Recently closed</small>
         {!history.length && <small>No closed tabs</small>}
         {history.slice(0, 5).map((row) => (

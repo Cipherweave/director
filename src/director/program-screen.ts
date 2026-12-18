@@ -1,4 +1,4 @@
-import { usageScreen, dialog } from './usage-screen'
+import { usageScreen } from './usage-screen'
 import { prompt } from './program-options'
 import type { Chat, Command } from './shared'
 import type { Event } from './provider'
@@ -21,7 +21,7 @@ export function programScreen(
   let state = ''
   let settle: ReturnType<typeof setTimeout> | undefined
   let stale: ReturnType<typeof setTimeout> | undefined
-  function report(next: 'ready' | 'waiting' | 'missing' | 'busy') {
+  function report(next: 'ready' | 'waiting' | 'missing' | 'busy' | 'blocked' | 'idle') {
     if (state !== next && !closed) {
       state = next
       receive({ screenState: next })
@@ -47,7 +47,7 @@ export function programScreen(
   }
   function ask(text: string) {
     if (!ready || !recognized()) {
-      throw new Error('The program is asking something: open Terminal')
+      throw new Error('Check the prompt in Terminal before sending.')
     }
     const line = text.replace(/[\r\n]+/g, ' ').trim()
     if (!line || [...line].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
@@ -66,18 +66,11 @@ export function programScreen(
     clearTimeout(settle)
     ready = false
     const current = revision
-    const screen = parser.text()
-    if (dialog(screen) || (!working && !prompt(screen, node.agent, afterTurn))) {
-      if (screen.trim()) {
-        report('waiting')
-      }
-      return
-    }
     if (!permit || working) {
       return
     }
     settle = setTimeout(() => {
-      if (current !== revision || !recognized()) {
+      if (closed || current !== revision || !permit || working) {
         return
       }
       clearTimeout(stale)
@@ -88,7 +81,7 @@ export function programScreen(
         try {
           ask(first)
         } catch {
-          report('waiting')
+          report('blocked')
         }
       } else {
         report('ready')
@@ -108,6 +101,10 @@ export function programScreen(
         afterTurn = name === 'Stop'
         working = false
         permit = true
+        if (!task) {
+          clearTimeout(stale)
+          report('idle')
+        }
         check()
       } else {
         permit = ready = false
@@ -144,13 +141,22 @@ export function programScreen(
         write({ cols: c.x, rows: c.y })
         check()
       }
+      if (c.action === 'slash' && c.text) {
+        if (
+          !ready ||
+          !recognized() ||
+          [...c.text].some((k) => k.charCodeAt(0) < 32 || k.charCodeAt(0) === 127)
+        ) {
+          throw new Error('Check the prompt in Terminal before sending.')
+        }
+        ready = permit = false
+        write({ data: `${c.text}\r` })
+        return
+      }
       if (c.action === 'input' && c.text) {
         task = ''
         permit = ready = false
         clearTimeout(settle)
-        if (!working) {
-          report('waiting')
-        }
         write({ data: c.text })
       }
     },

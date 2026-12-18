@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
-const out = 'config/agent-map/icons'
+const suffix = process.argv.includes('--dev') ? '-dev' : ''
+const out = `config/agent-map/icons${suffix}`
 mkdirSync(out, { recursive: true })
 const sizes = [16, 24, 32, 48, 64, 96, 128, 256, 512, 1024]
 const images = []
@@ -9,7 +10,7 @@ for (const size of sizes) {
   execFileSync('gdk-pixbuf-thumbnailer', [
     '-s',
     String(size),
-    'design/agent-map/director.svg',
+    `design/agent-map/director${suffix}.svg`,
     file
   ])
   const png = readFileSync(file)

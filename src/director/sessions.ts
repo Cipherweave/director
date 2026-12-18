@@ -5,16 +5,14 @@ import { endPartial, reflect, output, settle, properties } from './stream'
 import { automaticLimits } from './quota'
 import { reload } from './handover'
 import { randomUUID } from 'node:crypto'
-import { accessSync, constants, lstatSync } from 'node:fs'
-import { cli, root, roleText, probe } from './runtime'
-import { runProcess } from '@orca/process-host'
+import { cli, root, roleText } from './runtime'
 import { add, type Chat, type View, type Upload, type Stored } from './shared'
 import { provider, type Event } from './provider'
 import { measure } from './usage'
 import { workers } from './workers'
 import { step } from './activity'
 import { sample } from './alerts'
-import { flags, checklist, help, guidance } from './commands'
+import { preflight as checkRuntime, verify, flags, checklist, help, guidance } from './commands'
 export { root }
 type Client = ReturnType<typeof provider>
 export { makeChat } from './workers'
@@ -44,29 +42,8 @@ export function sessions(
     n.pending = undefined
     n.question = false
   }
-  function verify() {
-    try {
-      if (!lstatSync(cli).isFile()) {
-        throw new Error('Invalid command path')
-      }
-      accessSync(cli, constants.X_OK)
-    } catch {
-      throw new Error('Director command missing. Reinstall Director before starting an agent.')
-    }
-  }
   const probes = new Set<string>()
-  async function preflight() {
-    verify()
-    const key = randomUUID()
-    probes.add(key)
-    const r = await runProcess({
-      ...probe(key, view.folder),
-      timeoutMs: 5000
-    }).finally(() => probes.delete(key))
-    if (r.code !== 0 || r.stdout.trim() !== JSON.stringify(view.board.run)) {
-      throw new Error('Private Director runtime unavailable. Restart this copy of Director.')
-    }
-  }
+  const preflight = () => checkRuntime(view, probes)
   function receive(n: Chat, e: Event) {
     if (e.failure && swaps.has(n.id)) {
       swaps.get(n.id)?.()
@@ -87,6 +64,9 @@ export function sessions(
       nativeEvents(n, view, e.native, update)
     }
     reflect(view, n, e)
+    if (e.screenState === 'ready' && n.agent === 'claude' && !n.completedTurn) {
+      limits.refresh(view, clients)
+    }
     output(n, e)
     if (e.delta) {
       preview()
@@ -121,7 +101,7 @@ export function sessions(
     update()
   }
   function launch(n: Chat, text: string, returning = false, files: Stored[] = []) {
-    verify()
+    verify(cli)
     if (!view.available.includes(n.agent)) {
       throw new Error('Program unavailable. Check your programs in Connect.')
     }
@@ -282,7 +262,17 @@ export function sessions(
     reload: (n: Chat, options?: View['preference']) =>
       reload(
         n,
-        { swaps, preparing, verify, replies, clients, view, update, receive, root },
+        {
+          swaps,
+          preparing,
+          verify: () => verify(cli),
+          replies,
+          clients,
+          view,
+          update,
+          receive,
+          root
+        },
         options
       ),
     execute: (args: string[], token?: string) =>

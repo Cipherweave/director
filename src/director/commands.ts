@@ -1,7 +1,9 @@
+import { runProcess } from '@orca/process-host'
+import { cli, probe } from './runtime'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
-import { chmodSync, existsSync, unlinkSync, lstatSync } from 'node:fs'
-import type { Board, Chat } from './shared'
+import { accessSync, constants, chmodSync, existsSync, unlinkSync, lstatSync } from 'node:fs'
+import type { Board, Chat, View } from './shared'
 
 export function serve(
   path: string,
@@ -91,6 +93,7 @@ export const help = {
     'checklist --id ID --revision 1 --set done --proof "Reviewed"',
     'task-update --note "Checking the patch"',
     'manager-message --name "Review" --spec "Report progress"',
+    'manager-message --name "Review" --spec "Check progress" --every-minutes 15 --count 32',
     'manager-remove --name "Review"'
   ]
 }
@@ -161,4 +164,61 @@ export function guidance(op: string, error: unknown) {
   const message = error instanceof Error ? error.message : 'Command failed.'
   const example = help.examples.find((x) => x.startsWith(`${op} `)) ?? 'help'
   return new Error(`${message} Try director orchestration ${example}`)
+}
+
+export function verify(cli: string) {
+  try {
+    if (!lstatSync(cli).isFile()) {
+      throw new Error('Invalid command path')
+    }
+    accessSync(cli, constants.X_OK)
+  } catch {
+    throw new Error('Director command missing. Reinstall Director before starting an agent.')
+  }
+}
+
+export async function preflight(view: View, probes: Set<string>) {
+  verify(cli)
+  const key = randomUUID()
+  probes.add(key)
+  const r = await runProcess({
+    ...probe(key, view.folder),
+    timeoutMs: 5000
+  }).finally(() => probes.delete(key))
+  if (r.code !== 0 || r.stdout.trim() !== JSON.stringify(view.board.run)) {
+    throw new Error('Private Director runtime unavailable. Restart this copy of Director.')
+  }
+}
+
+export function schedule(target: Chat, text: string, arg: ReturnType<typeof flags>) {
+  const when = arg('at', false)
+  const repeat = arg('every-minutes', false)
+  if (repeat || arg('count', false)) {
+    const interval = Number(repeat) * 60000
+    const left = Number(arg('count', false))
+    if (
+      when ||
+      target.wake ||
+      !Number.isInteger(interval) ||
+      interval < 900000 ||
+      interval > 86400000 ||
+      !Number.isInteger(left) ||
+      left < 1 ||
+      left > 96
+    ) {
+      throw new Error(
+        'Use manager-message with --every-minutes 15 to 1440 and --count 1 to 96 when no timer is pending.'
+      )
+    }
+    target.wake = { at: Date.now() + interval, interval, left, text }
+    return true
+  } else if (when) {
+    const at = Date.parse(when)
+    if (!Number.isFinite(at) || at <= Date.now() || target.wake) {
+      throw new Error('Choose a future ISO time with no pending timer.')
+    }
+    target.wake = { at, text }
+    return true
+  }
+  return false
 }

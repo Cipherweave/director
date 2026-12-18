@@ -169,8 +169,11 @@ export function idlePrompt(screen: string) {
     /^[▝ ]+(?:~|\/|[A-Za-z]:[\\/])[^❯]*$/.test(header[2]) &&
     (!header[3] || /^● \w+ · \/effort$/.test(header[3])) &&
     footer.length === 1 &&
-    /^(?:\? for shortcuts|⏵⏵ (?:auto mode on|accept edits on) \(shift\+tab to cycle\)(?: · ← (?:for agents|\d+ agents?))?)$/.test(
-      footer[0]
-    )
+    claudeFooter(footer[0])
+  )
+}
+export function claudeFooter(text: string) {
+  return /^(?:\? for shortcuts|(?:⏵⏵ |⏸ )?(?:auto mode|plan mode|accept edits) on(?: \(shift\+tab to cycle\))?(?: · ← (?:for agents|\d+ agents?))?)$/.test(
+    text
   )
 }

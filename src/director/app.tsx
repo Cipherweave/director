@@ -110,6 +110,7 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
           !showing &&
           (node ? (
             <Conversation
+              terminal={() => chooseView({ ...views, [node.id]: true })}
               key={view.board.run}
               view={view}
               node={node}

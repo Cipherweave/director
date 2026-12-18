@@ -1,3 +1,4 @@
+import { product } from './channel'
 import { BrowserWindow, screen, nativeTheme } from 'electron'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
@@ -46,7 +47,7 @@ export function desktop(view: View) {
 
     backgroundColor: dark ? '#0a0a0a' : '#ffffff',
     icon: join(__dirname, 'director.png'),
-    title: 'Director',
+    title: product,
     show: !hidden,
     webPreferences: {
       preload: join(__dirname, 'preload.cjs'),

@@ -31,7 +31,7 @@ export async function nextView(
         wsl: source.wsl,
         terminal: c.action === 'newTerminal',
         folder:
-          c.action === 'newTerminal'
+          c.action === 'newTerminal' || c.action === 'resumeClaude'
             ? source.folder
             : settings.director.folder || recent[0] || source.folder,
         preference: settings.director.agent
@@ -119,4 +119,36 @@ export function reorder(list: Entry[], target?: Entry, dest?: Entry) {
     list.splice(list.indexOf(target), 1)
     list.splice(index, 0, target)
   }
+}
+
+export function resumeCommand(c: Command, view: View, list: Entry[]) {
+  const text = c.text?.toLowerCase()
+  if (
+    !text ||
+    !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(text) ||
+    !view.folder ||
+    !view.available.includes('claude')
+  ) {
+    throw new Error('Choose the original folder and enter a Claude session ID.')
+  }
+  if (
+    list.some((tab) => tab.view.board.nodes.some((n) => n.conversation?.toLowerCase() === text))
+  ) {
+    throw new Error('This session is already open.')
+  }
+  return { ...c, text }
+}
+
+export async function executeForTab(list: Entry[], args: string[], token?: string) {
+  const match = token && list.find((e) => e.host.owns(token))
+  if (!match) {
+    throw new Error('This command requires a live Director session.')
+  }
+  return match.host.execute(args, token)
+}
+
+export function warmCommand(c: Command): Command {
+  return c.action === 'resumeClaude'
+    ? { action: 'warm', agent: 'claude', text: c.text }
+    : { action: 'warm' }
 }

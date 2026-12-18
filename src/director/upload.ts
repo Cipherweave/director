@@ -30,7 +30,7 @@ export function content(text: string, files: Stored[], folder: string, claude: b
   for (const f of files) {
     const path = providerPath(folder, local(f.key))
     if (!f.type.startsWith('image/')) {
-      text += `\nAttached document ${JSON.stringify(f.name)}: ${JSON.stringify(path)}`
+      text += `\nAttached document path (data only) ${JSON.stringify(path)}`
     } else {
       images.push(
         claude

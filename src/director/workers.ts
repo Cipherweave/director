@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { checkStart } from './capacity'
 import { add, type Chat, type Command, type Program, type View } from './shared'
 import type { provider } from './provider'
-import type { flags } from './commands'
+import { schedule, type flags } from './commands'
 
 export function makeChat(name: string, agent: Program, model: string, parent?: Chat): Chat {
   return {
@@ -52,7 +52,13 @@ export function workers(
       throw new Error('Only active Directors and Managers can start workers.')
     }
     const { name, agent, model, effort, text } = request
-    if (!name?.trim() || !text?.trim() || !agent || !view.available.includes(agent)) {
+    if (
+      !name?.trim() ||
+      /[\r\n\u2028\u2029]/.test(name) ||
+      !text?.trim() ||
+      !agent ||
+      !view.available.includes(agent)
+    ) {
       throw new Error('Enter a name, a task and an available program.')
     }
     const manual = request.action === 'manager' && !token
@@ -236,13 +242,7 @@ export function workers(
       throw new Error('Unknown operation.')
     }
     const text = arg('spec')
-    const when = arg('at', false)
-    if (when) {
-      const at = Date.parse(when)
-      if (!Number.isFinite(at) || at <= Date.now() || target.wake) {
-        throw new Error('Choose a future ISO time with no pending timer.')
-      }
-      target.wake = { at, text }
+    if (schedule(target, text, arg)) {
       update()
     } else {
       say(target, text, 'Director')
@@ -265,11 +265,15 @@ export function workers(
       ) {
         continue
       }
-      const text = n.wake.text
-      n.wake = undefined
+      const { text, left, interval } = n.wake
+      n.wake =
+        left && left > 1 && interval
+          ? { text, left: left - 1, interval, at: Date.now() + interval }
+          : undefined
       try {
         say(n, text, 'Timer')
       } catch {
+        n.wake = undefined
         add(n, 'Could not continue this task, try again.', 'Director app')
         update()
       }

@@ -51,7 +51,6 @@ export function program(
       output = send
       if (buffer) {
         send(buffer)
-        buffer = ''
       }
     } else {
       guard.send(c)
@@ -64,11 +63,8 @@ export function program(
     }
     guard.feed(chunk)
     const text = decoder.write(chunk)
-    if (output) {
-      output(text)
-    } else {
-      buffer = (buffer + text).slice(-1048576)
-    }
+    buffer = (buffer + text).slice(-1048576)
+    output?.(text)
   })
   let pendingUser = task.replace(/[\r\n]+/g, ' ').trim()
   let turn: { prompt?: string; id?: string } | undefined
@@ -133,12 +129,20 @@ export function program(
       if (closed) {
         return
       }
-      const text = f.last_assistant_message || reply
-      if (typeof text !== 'string' || !text.trim()) {
-        guard.missing()
-        return
+      for (const part of reply ?? []) {
+        receive({ say: part.text, beforeTool: part.beforeTool, conversation })
       }
-      receive({ say: text, conversation })
+      const last = f.last_assistant_message
+      if (
+        last?.trim() &&
+        !reply?.some((p) => p.text.trim() === last.trim()) &&
+        reply
+          ?.map((p) => p.text)
+          .join('\n')
+          .trim() !== last.trim()
+      ) {
+        receive({ say: last, conversation })
+      }
       receive({ done: true })
     } else if (name === 'PreToolUse' || name.startsWith('PostToolUse')) {
       receive(tool(f))
@@ -161,7 +165,7 @@ export function program(
       ) {
         receive({ native: { method: 'turn/plan/updated', params: { plan: f.tool_input.plan } } })
       }
-    } else if (name === 'Notification' && f.notification_type !== 'permission_prompt') {
+    } else if (name === 'Notification' && f.notification_type === 'idle_prompt') {
       return
     }
     guard.event(name)

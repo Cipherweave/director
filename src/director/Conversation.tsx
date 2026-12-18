@@ -1,6 +1,6 @@
 import { useChatScroll } from './useChatScroll'
 import { Attach, Files } from './Files'
-import { Slash, commands, runSlash } from './Slash'
+import { Slash, commands, runSlash, programCommands } from './Slash'
 import { Answer } from './Markdown'
 import { statusText } from './connectors-data'
 import { SessionOptions } from './Start'
@@ -30,12 +30,14 @@ export function Conversation({
   node,
   draft,
   edit,
-  pick
+  pick,
+  terminal
 }: {
   view: View
   node?: Chat
   draft: string
   edit: (s: string) => void
+  terminal: () => void
   pick: (id: string) => void
 }) {
   const [allFiles, change] = useState<Record<string, File[]>>({})
@@ -58,7 +60,7 @@ export function Conversation({
   const list = useChatScroll(node, view.plan?.ready)
   const plan = view.plan
   const locked = node?.helper || node?.removed || node?.closing
-  const guarded = !!node?.interactive && !node.ready
+  const guarded = !!node?.interactive && !node.ready && node.state !== 'Idle'
   const busy = node?.state === 'Working' || node?.question
   const icon = (
     <span className="maker">
@@ -84,6 +86,16 @@ export function Conversation({
   const first = node.messages.findIndex((m) => m.from === node.name && !m.command && !m.tool)
   const slash = draft.trimStart().startsWith('/')
   function choose(key: string) {
+    if (node?.interactive && node.screen && programCommands.includes(key.split(/\s/)[0])) {
+      const screen = node.screen
+      void command({ action: 'slash', id: screen, text: key })
+        .then(() => {
+          edit('')
+          terminal()
+        })
+        .catch((e) => fail(message(e)))
+      return
+    }
     if (key !== '/' && !commands.includes(key)) {
       fail(`${key.split(/\s/)[0]} opens in Terminal. Find connectors in Settings → Connectors.`)
       return
@@ -321,14 +333,22 @@ export function Conversation({
           )}
           <div className="composer" onDragOver={(e) => e.preventDefault()}>
             <Files files={files} remove={(i) => update(files.filter((_, j) => i !== j))} />
-            {slash && !error && <Slash text={draft.trim()} choose={choose} />}
+            {slash && !error && (
+              <Slash interactive={node.interactive} text={draft.trim()} choose={choose} />
+            )}
             <textarea
               readOnly={guarded}
               autoFocus
               value={draft}
               onChange={(e) => edit(e.target.value)}
               placeholder={
-                guarded ? 'The program is asking something: open Terminal' : `Message ${node.name}`
+                guarded
+                  ? node.question
+                    ? 'The program is asking something: open Terminal'
+                    : node.state === 'Working'
+                      ? 'Working'
+                      : 'Checking the terminal prompt'
+                  : `Message ${node.name}`
               }
               aria-label={`Message ${node.name}`}
               onKeyDown={(e) => {

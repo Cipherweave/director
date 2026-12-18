@@ -58,7 +58,7 @@ export type Chat = AgentNode & {
     result?: 'running' | 'done' | 'failed'
   }[]
   effort?: string
-  wake?: { at: number; text: string }
+  wake?: { at: number; text: string; interval?: number; left?: number }
   context?: number
   reloadError?: string
   observed?: string

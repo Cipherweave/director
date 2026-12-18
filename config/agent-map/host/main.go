@@ -84,19 +84,48 @@ func main() {
 	os.Exit(1)
 }
 
+type terminalFrame struct {
+	Data       string
+	Rows, Cols uint16
+}
+
+var frames = make(chan terminalFrame, 1)
+var first terminalFrame
+
+func initialSize(mode string) (uint16, uint16) {
+	if mode == "pty" {
+		return 150, 90
+	}
+	go func() {
+		defer close(frames)
+		dec := json.NewDecoder(os.Stdin)
+		for {
+			var frame terminalFrame
+			if dec.Decode(&frame) != nil {
+				return
+			}
+			frames <- frame
+		}
+	}()
+	// A background session may have no visible terminal to measure.
+	select {
+	case first = <-frames:
+		if first.Rows > 0 && first.Cols > 0 && first.Rows <= 600 && first.Cols <= 600 {
+			return first.Cols, first.Rows
+		}
+	case <-time.After(1500 * time.Millisecond):
+	}
+	return 80, 24
+}
+
 func forward(input *os.File, output *os.File, mode string, resize func(uint16, uint16) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		if mode == "shell" || mode == "interactive" {
-			dec := json.NewDecoder(os.Stdin)
-			for {
-				var frame struct {
-					Data       string
-					Rows, Cols uint16
-				}
-				if dec.Decode(&frame) != nil {
-					break
-				}
+			if first.Data != "" {
+				io.WriteString(input, first.Data)
+			}
+			for frame := range frames {
 				if frame.Rows > 0 && frame.Cols > 0 {
 					resize(frame.Rows, frame.Cols)
 				}

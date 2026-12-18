@@ -2,7 +2,17 @@ import { termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
 import { editSettings } from './settings-actions'
 import { initial as base } from './preferences'
-import { recentFolders, reorder, nextView, changeMode, observeAgents, persist } from './tab-files'
+import {
+  warmCommand,
+  executeForTab,
+  resumeCommand,
+  recentFolders,
+  reorder,
+  nextView,
+  changeMode,
+  observeAgents,
+  persist
+} from './tab-files'
 import type { BrowserWindow } from 'electron'
 import { controller } from './controller'
 import { initialFolder, restore, chooseFolder } from './setup'
@@ -20,7 +30,7 @@ export function workspace(
   let active = initial ?? first.board.run,
     last = first.board.run,
     closed = false
-  let settings = first.settings ?? base
+  let settings = { ...base, ...first.settings }
   const notices = new Map<string, string>()
   let recent = first.recent ?? [],
     preference = first.preference
@@ -36,9 +46,8 @@ export function workspace(
     list.push(e)
     return e
   }
-  for (const v of [first, ...others]) {
-    add(v)
-  }
+  add(first)
+  others.forEach(add)
   list.sort((a, b) => order.indexOf(id(a)) - order.indexOf(id(b)))
   let timer: ReturnType<typeof setTimeout> | undefined
   const snapshot = () => renderView(current(), list, active, recent, limits.status())
@@ -99,7 +108,7 @@ export function workspace(
       if (v.terminal) {
         openShell(e)
       } else if (v.folder) {
-        await e.act({ action: 'warm' })
+        await e.act(warmCommand(c))
       }
     }
     update()
@@ -162,13 +171,6 @@ export function workspace(
       e.jobs.sweep()
     }
   }, 2000)
-  async function execute(args: string[], token?: string) {
-    const match = token && list.find((e) => e.host.owns(token))
-    if (!match) {
-      throw new Error('This command requires a live Director session.')
-    }
-    return match.host.execute(args, token)
-  }
   async function change(c: Command) {
     if (closed) {
       return
@@ -184,6 +186,8 @@ export function workspace(
           await tab.act(c)
         }
         return
+      case 'resumeClaude':
+        return create(resumeCommand(c, e.view, list))
       case 'new':
       case 'newTerminal':
       case 'openRun':
@@ -270,7 +274,7 @@ export function workspace(
     if (c.action === 'web') {
       return openLink(c.text ?? '')
     }
-    if (['link', 'paste', 'attach', 'size', 'input', 'attachment'].includes(c.action)) {
+    if (['link', 'paste', 'attach', 'size', 'input', 'attachment', 'slash'].includes(c.action)) {
       return termAction(c, win, selected(), find(c.id ?? ''))
     }
     if (['sample', 'models', 'limits', 'about', 'account'].includes(c.action)) {
@@ -292,5 +296,5 @@ export function workspace(
       e.stop()
     }
   }
-  return { stop, act, execute }
+  return { stop, act, execute: executeForTab.bind(null, list) }
 }

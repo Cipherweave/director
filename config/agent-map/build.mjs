@@ -4,11 +4,16 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import { resolve } from 'node:path'
 import { writeFileSync, copyFileSync, readFileSync } from 'node:fs'
+const dev = process.argv.includes('--dev')
+const product = dev ? 'Director Dev' : 'Director'
+const slug = dev ? 'director-dev' : 'director'
+const iconsDir = dev ? 'config/agent-map/icons-dev' : 'config/agent-map/icons'
 const outdir = resolve(process.argv[2], 'runtime/resources/app')
 const graph = await bundle({
   metafile: true,
   conditions: ['orca-source'],
   define: {
+    'process.env.DIRECTOR_DEV': JSON.stringify(dev ? '1' : '0'),
     'process.env.DIRECTOR_PACKAGED': JSON.stringify(process.argv[3] === '--portable' ? '1' : '0')
   },
   entryPoints: ['src/director/main.ts', 'src/director/preload.ts', 'src/director/cli.ts'],
@@ -23,25 +28,29 @@ writeFileSync(
   resolve(outdir, 'package.json'),
   JSON.stringify({
     main: 'main.cjs',
-    name: 'director',
+    name: slug,
     version: process.argv[4] ?? '1.0.0',
     description: 'Coordinate Claude Code and Codex in one workspace',
     author: 'Director contributors',
-    productName: 'Director'
+    productName: product
   })
 )
-copyFileSync('config/agent-map/icons/256x256.png', resolve(outdir, 'director.png'))
+copyFileSync(resolve(iconsDir, '256x256.png'), resolve(outdir, 'director.png'))
 copyFileSync('LICENSE', resolve(outdir, 'LICENSE'))
 await build({
   root: resolve('src/director'),
   base: './',
   configFile: false,
   envDir: false,
+  define: { 'process.env.DIRECTOR_DEV': JSON.stringify(dev ? '1' : '0') },
   plugins: [
     react(),
     tailwind(),
     {
       name: 'director-package-audit',
+      transformIndexHtml(html) {
+        return html.replace('<title>Director</title>', `<title>${product}</title>`)
+      },
       resolveId(id) {
         if (id === 'director-drawing.css') {
           return '\0director-drawing.css'

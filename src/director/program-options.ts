@@ -1,5 +1,5 @@
 import type { Chat } from './shared'
-import { dialog, idlePrompt } from './usage-screen'
+import { dialog, idlePrompt, claudeFooter } from './usage-screen'
 export function options(node: Chat, id: string, resume?: string) {
   const names = [
     'SessionStart',
@@ -37,6 +37,21 @@ export function options(node: Chat, id: string, resume?: string) {
 }
 
 export function prompt(screen: string, agent: Chat['agent'], afterTurn: boolean) {
+  if (agent === 'claude' && afterTurn) {
+    const lines = screen
+      .trimEnd()
+      .split('\n')
+      .map((x) => x.trim())
+      .filter(Boolean)
+    const bottom = lines.slice(-4)
+    return (
+      !dialog(bottom.join('\n')) &&
+      /^─{8,}$/.test(bottom[0]) &&
+      /^❯(?:\u00a0[^\r\n]*)?$/.test(bottom[1]) &&
+      /^─{8,}$/.test(bottom[2]) &&
+      claudeFooter(bottom[3])
+    )
+  }
   if (dialog(screen)) {
     return false
   }

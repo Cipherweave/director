@@ -104,7 +104,8 @@ func run(mode string, args []string) bool {
 	var pc w.Handle
 	console := mode == "pty" || (mode == "shell" || mode == "interactive")
 	if console {
-		if kernel.NewProc("CreatePseudoConsole").Find() != nil || w.CreatePseudoConsole(w.Coord{X: 150, Y: 90}, handles[0], handles[1], 0, &pc) != nil {
+		cols, rows := initialSize(mode)
+		if kernel.NewProc("CreatePseudoConsole").Find() != nil || w.CreatePseudoConsole(w.Coord{X: int16(cols), Y: int16(rows)}, handles[0], handles[1], 0, &pc) != nil {
 			return false
 		}
 		defer w.ClosePseudoConsole(pc)

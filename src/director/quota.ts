@@ -159,10 +159,17 @@ export function automaticLimits(
         restoreLimits(a, saved[key + a]?.data)
       }
     }
-    if (view.folder && view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn)) {
+    const session = view.board.nodes.find(
+      (n) => n.agent === 'claude' && n.interactive && n.ready && n.conversation && clients.has(n.id)
+    )
+    const folder = session?.folder || view.folder
+    if (
+      folder &&
+      (session || view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn))
+    ) {
       const cache = (saved[`${key}claude`] ??= {})
-      if (cache.folder !== view.folder) {
-        cache.folder = view.folder
+      if (cache.folder !== folder) {
+        cache.folder = folder
         persist()
       }
     }

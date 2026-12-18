@@ -91,7 +91,8 @@ func run(mode string, args []string) bool {
 	cmd := exec.Command(args[0], args[1:]...)
 	var input, output *os.File
 	if mode == "pty" || (mode == "shell" || mode == "interactive") {
-		terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: 90, Cols: 150})
+		cols, rows := initialSize(mode)
+		terminal, err := pty.StartWithSize(cmd, &pty.Winsize{Rows: rows, Cols: cols})
 		if err != nil {
 			return false
 		}

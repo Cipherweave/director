@@ -1,3 +1,4 @@
+import { createInterface } from 'node:readline'
 import { open, realpath } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { guestHome, terminalHome, windows, portable } from './runtime'
@@ -86,16 +87,21 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
     if (from >= stat.size) {
       return
     }
-    const size = Math.min(stat.size - from, 524288)
-    const buf = Buffer.alloc(size)
-    const { bytesRead } = await handle.read(buf, 0, size, stat.size - size)
-    const lines = buf.toString('utf8', 0, bytesRead).split('\n')
-    if (size < stat.size - from) {
-      lines.shift()
+    const lines = createInterface({
+      input: handle.createReadStream({ start: from, end: stat.size - 1, autoClose: false }),
+      crlfDelay: Infinity
+    })
+    const reply: { text: string; beforeTool?: string }[] = []
+    function before(id?: string) {
+      if (!id) {
+        return
+      }
+      for (let i = reply.length - 1; i >= 0 && !reply[i].beforeTool; i--) {
+        reply[i].beforeTool = id
+      }
     }
-    let reply: string | undefined
     let matched = false
-    for (const line of lines) {
+    for await (const line of lines) {
       if (!line) {
         continue
       }
@@ -108,24 +114,37 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
       if (row.sessionId && row.sessionId !== f.session_id) {
         continue
       }
-      if (claude && row.type === 'user' && typeof row.message?.content === 'string') {
-        matched = row.message.content === submitted
-        reply = undefined
+      const content = row.message?.content
+      const userText = Array.isArray(content)
+        ? content
+            .filter((p) => p.type === 'text')
+            .map((p) => p.text)
+            .join('\n')
+        : content
+      if (claude && row.type === 'user' && typeof userText === 'string' && userText) {
+        matched = userText === submitted
+        reply.length = 0
       }
       if (claude && row.type === 'assistant' && Array.isArray(row.message?.content)) {
-        const parts = row.message.content.filter((p: { type: string }) => p.type === 'text')
-        if (parts.length) {
-          reply = parts.map((p: { text: string }) => p.text).join('\n')
+        for (const part of row.message.content) {
+          if (part.type === 'text' && typeof part.text === 'string' && part.text.trim()) {
+            reply.push({ text: part.text })
+          }
+          if (part.type === 'tool_use') {
+            before(part.id)
+          }
         }
       }
       if (!claude && row.type === 'event_msg') {
         const p = row.payload
         if (p?.type === 'user_message') {
           matched = p.message === submitted
-          reply = undefined
+          reply.length = 0
         }
         if (p?.type === 'agent_message') {
-          reply = p.message
+          if (typeof p.message === 'string' && p.message.trim()) {
+            reply.push({ text: p.message })
+          }
         }
         if (matched && p?.type === 'token_count' && p.rate_limits) {
           const window = (w: typeof p.rate_limits.primary) =>
@@ -143,8 +162,8 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
         }
       }
     }
-    if (matched && reply) {
-      node.transcriptCursor = { session: f.session_id, bytes: stat.size - size + bytesRead }
+    if (matched && reply.length) {
+      node.transcriptCursor = { session: f.session_id, bytes: stat.size }
       return reply
     }
   } finally {

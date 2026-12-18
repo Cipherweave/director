@@ -12,6 +12,36 @@ const targets: Record<string, string> = {
   '/settings': '.settings-gear',
   '/connectors': 'header .connector-count'
 }
+export const programCommands = [
+  '/mcp',
+  '/model',
+  '/effort',
+  '/usage',
+  '/resume',
+  '/compact',
+  '/login',
+  '/config',
+  '/settings',
+  '/clear',
+  '/new',
+  '/help',
+  '/permissions',
+  '/status',
+  '/agents',
+  '/memory',
+  '/context',
+  '/skills',
+  '/hooks',
+  '/plugins',
+  '/doctor',
+  '/plan',
+  '/review',
+  '/diff',
+  '/init',
+  '/cost',
+  '/logout',
+  '/exit'
+]
 export const commands = [...Object.keys(targets), '/clear', '/new', '/terminal', '/help']
 export function runSlash(key: string) {
   if (key === '/terminal' || key === '/clear' || key === '/new') {
@@ -39,15 +69,25 @@ export function runSlash(key: string) {
     )
   }
 }
-export function Slash({ text, choose }: { text: string; choose: (key: string) => void }) {
-  const rows = commands.filter((x) => x.startsWith(text))
+export function Slash({
+  text,
+  choose,
+  interactive
+}: {
+  interactive?: boolean
+  text: string
+  choose: (key: string) => void
+}) {
+  const rows = (interactive ? [...new Set([...commands, ...programCommands])] : commands).filter(
+    (x) => x.startsWith(text)
+  )
   return (
     <div className="director-menu slash scrollbar-sleek">
       {rows.length ? (
         rows.map((x) => (
           <button type="button" key={x} onClick={() => choose(x)}>
             {x}
-            {x === '/compact' && <small>Reload with a short handover</small>}
+            {!interactive && x === '/compact' && <small>Reload with a short handover</small>}
           </button>
         ))
       ) : (

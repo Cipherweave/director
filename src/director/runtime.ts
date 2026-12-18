@@ -1,3 +1,4 @@
+import { product, slug } from './channel'
 import { linuxFolder, ubuntuShare } from './ubuntu'
 import { launchStaged } from './legacy'
 import { randomUUID } from 'node:crypto'
@@ -23,7 +24,7 @@ export const terminalHome = portable ? homedir() : env.ORCA_MAP_TERMINAL_HOME!
 export const root = portable
   ? join(
       windows ? env.LOCALAPPDATA! : join(terminalHome, '.local/share'),
-      windows ? 'Director' : 'director-appimage',
+      windows ? product : `${slug}-appimage`,
       'data',
       ...(windows &&
       (env.ORCA_BACKGROUND_LAUNCH === '1' || process.argv.includes('--director-mouse-check'))

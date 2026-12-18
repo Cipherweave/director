@@ -30,7 +30,7 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
       )}
       <div className="program-options">
         {!node.parent && <SessionOptions node={node} view={view} />}
-        {node.screen && !node.ready && <small>{node.line}</small>}
+
         {view.paused && (
           <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
             Continue all

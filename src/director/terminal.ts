@@ -20,9 +20,8 @@ export function terminal(
     if (closed || win.isDestroyed()) {
       return
     }
-    if (!attached) {
-      buffer = (buffer + text).slice(-1048576)
-    } else {
+    buffer = (buffer + text).slice(-1048576)
+    if (attached) {
       win.webContents.send('terminal', id, text)
     }
   }
@@ -46,12 +45,19 @@ export function terminal(
   child.on('error', stop).on('close', stop)
   child.stdin.on('error', stop)
   return {
+    dialect:
+      windows && !folder.startsWith('/')
+        ? choice === 'PowerShell'
+          ? ('powershell' as const)
+          : ('cmd' as const)
+        : ('posix' as const),
     stop,
     send(c: Command) {
       if (c.action === 'attach') {
         attached = true
-        write(buffer)
-        buffer = ''
+        if (buffer) {
+          win.webContents.send('terminal', id, buffer)
+        }
       } else if (c.action === 'input' && c.text) {
         child.stdin.write(`${JSON.stringify({ data: c.text })}\n`)
       } else if (

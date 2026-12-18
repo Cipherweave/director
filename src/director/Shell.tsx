@@ -20,6 +20,7 @@ export function Shell({
   const el = useRef<HTMLDivElement>(null)
   const instance = useRef<Terminal | null>(null)
   const fitter = useRef<FitAddon | null>(null)
+  const initialFont = useRef(font)
   const id = tab.id
   useEffect(() => {
     const root = el.current
@@ -27,6 +28,7 @@ export function Shell({
       return
     }
     const term = new Terminal({
+      fontSize: initialFont.current,
       scrollback: 10000,
       fontFamily: getComputedStyle(document.body).getPropertyValue('--font-mono').trim(),
 

@@ -12,7 +12,11 @@ import {
 import { join, resolve, relative } from 'node:path'
 import { build, Platform, Arch } from 'electron-builder'
 
-const cross = process.platform === 'linux' && process.argv[3] === '--windows-dist'
+const dev = process.argv.includes('--dev')
+const product = dev ? 'Director Dev' : 'Director'
+const slug = dev ? 'director-dev' : 'director'
+const iconsDir = dev ? 'config/agent-map/icons-dev' : 'config/agent-map/icons'
+const cross = process.platform === 'linux' && process.argv.includes('--windows-dist')
 const windows = process.platform === 'win32' || cross
 if (process.arch !== 'x64' || (!windows && process.platform !== 'linux')) {
   throw new Error('Build Director on x64 Windows or Linux.')
@@ -30,7 +34,13 @@ const projectDir = join(dest, 'runtime/resources/app')
 const output = join(dest, 'packages')
 const run = (file, args, options) =>
   execFileSync(file, args, { stdio: 'inherit', windowsHide: true, ...options })
-run(process.execPath, ['config/agent-map/build.mjs', dest, '--portable', version])
+run(process.execPath, [
+  'config/agent-map/build.mjs',
+  dest,
+  '--portable',
+  version,
+  ...(dev ? ['--dev'] : [])
+])
 copyFileSync('config/agent-map/host/NOTICE.txt', join(projectDir, 'NOTICE.txt'))
 for (const os of windows ? ['windows', 'linux'] : ['linux']) {
   const dir = join(projectDir, 'bin', windows && os === 'linux' ? 'ubuntu' : '')
@@ -70,7 +80,9 @@ if (windows) {
     '-luser32'
   ])
 }
-const electronDist = realpathSync(cross ? process.argv[4] : 'node_modules/electron/dist')
+const electronDist = realpathSync(
+  cross ? process.argv[process.argv.indexOf('--windows-dist') + 1] : 'node_modules/electron/dist'
+)
 await build({
   projectDir,
   publish: 'never',
@@ -79,9 +91,9 @@ await build({
     Arch.x64
   ),
   config: {
-    appId: 'io.github.cipherweave.director',
-    extraMetadata: windows ? {} : { desktopName: 'director.desktop' },
-    productName: 'Director',
+    appId: `io.github.cipherweave.${slug}`,
+    extraMetadata: windows ? {} : { desktopName: `${slug}.desktop` },
+    productName: product,
     electronDist,
     electronVersion: readFileSync(join(electronDist, 'version'), 'utf8').trim(),
     directories: { output },
@@ -91,9 +103,9 @@ await build({
     files: ['**/*'],
     linux: {
       category: 'Development',
-      icon: resolve('config/agent-map/icons'),
-      executableName: 'director',
-      artifactName: 'Director-x64.AppImage'
+      icon: resolve(iconsDir),
+      executableName: slug,
+      artifactName: `${product}-x64.AppImage`
     },
     win: { signAndEditExecutable: false }
   }
@@ -104,10 +116,10 @@ if (windows) {
     require.resolve('app-builder-lib', { paths: [require.resolve('electron-builder')] })
   )
   const { NtExecutable, NtExecutableResource, Resource, Data } = builder('resedit')
-  const path = join(output, 'win-unpacked', 'Director.exe')
+  const path = join(output, 'win-unpacked', `${product}.exe`)
   const exe = NtExecutable.from(readFileSync(path), { ignoreCert: true })
   const res = NtExecutableResource.from(exe)
-  const icons = Data.IconFile.from(readFileSync('config/agent-map/icons/director.ico')).icons.map(
+  const icons = Data.IconFile.from(readFileSync(resolve(iconsDir, 'director.ico'))).icons.map(
     (i) => i.data
   )
   const groups = Resource.IconGroupEntry.fromEntries(res.entries)
@@ -131,7 +143,7 @@ if (windows && !unpacked) {
       }
       return { name, folder: entry.isDirectory() }
     })
-    .filter((entry) => entry.name !== 'Director.exe')
+    .filter((entry) => entry.name !== `${product}.exe`)
     .sort((a, b) => Number(a.folder) - Number(b.folder) || b.name.length - a.name.length)
     .map(({ name, folder }) => `${folder ? 'RMDir' : 'Delete'} "$INSTDIR\\app\\${name}"`)
   writeFileSync(join(output, 'remove-files.nsh'), `${remove.join('\n')}\n`)
@@ -141,6 +153,7 @@ if (windows && !unpacked) {
   const flag = cross ? '-' : '/'
   run(compiler, [
     `${flag}V2`,
+    ...(dev ? [`${flag}DDEV`] : []),
     `${flag}DOUT=${output}`,
     `${flag}DVERSION=${version}`,
     resolve('config/agent-map/director.nsi')
@@ -148,11 +161,11 @@ if (windows && !unpacked) {
 }
 const file = unpacked
   ? windows
-    ? 'win-unpacked/Director.exe'
-    : 'linux-unpacked/director'
+    ? `win-unpacked/${product}.exe`
+    : `linux-unpacked/${slug}`
   : windows
-    ? 'Director-Setup-x64.exe'
-    : 'Director-x64.AppImage'
+    ? `${product}-Setup-x64.exe`
+    : `${product}-x64.AppImage`
 if (!existsSync(join(output, file))) {
   throw new Error(`Missing ${file}`)
 }

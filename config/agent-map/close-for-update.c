@@ -24,7 +24,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR line, int show
     HANDLE processes[512];
     int size = 0;
     do {
-        if (lstrcmpiW(entry.szExeFile, L"Director.exe")) continue;
+        if (lstrcmpiW(entry.szExeFile, L"Director.exe") && lstrcmpiW(entry.szExeFile, L"Director Dev.exe")) continue;
         HANDLE process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
         if (!process) continue;
         WCHAR path[32768];
