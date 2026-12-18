@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"syscall"
@@ -113,6 +114,11 @@ func run(mode string, args []string) bool {
 	handles := []w.Handle{w.Handle(r.Fd()), w.Handle(out.Fd()), w.Handle(nul.Fd())}
 	var pc w.Handle
 	console := mode == "pty" || (mode == "shell" || mode == "interactive")
+	drained := make(chan struct{})
+	go func() {
+		defer close(drained)
+		io.Copy(os.Stdout, output)
+	}()
 	if console {
 		cols, rows := initialSize(mode)
 		if e := kernel.NewProc("CreatePseudoConsole").Find(); e != nil {
@@ -121,9 +127,13 @@ func run(mode string, args []string) bool {
 		if e := w.CreatePseudoConsole(w.Coord{X: int16(cols), Y: int16(rows)}, handles[0], handles[1], 0, &pc); e != nil {
 			return diagnostic("create console", e)
 		}
-		// Drain startup output before CreateProcess or a failed attach can block console teardown.
-		go io.Copy(os.Stdout, output)
-		defer w.ClosePseudoConsole(pc)
+		defer func() {
+			w.ClosePseudoConsole(pc)
+			select {
+			case <-drained:
+			case <-time.After(time.Second):
+			}
+		}()
 		// This attribute takes the value of HPCON, unlike the job and handle lists.
 		ok, _, cause := updateAttribute.Call(uintptr(unsafe.Pointer(attr.List())), 0, 0x20016, uintptr(pc), unsafe.Sizeof(pc), 0, 0)
 		if ok == 0 {
@@ -131,7 +141,6 @@ func run(mode string, args []string) bool {
 		}
 	} else {
 		flags |= w.CREATE_NO_WINDOW
-		go io.Copy(os.Stdout, output)
 		for _, h := range handles {
 			if e := w.SetHandleInformation(h, w.HANDLE_FLAG_INHERIT, w.HANDLE_FLAG_INHERIT); e != nil {
 				return diagnostic("inherit handles", e)
@@ -150,6 +159,16 @@ func run(mode string, args []string) bool {
 	path, e := w.UTF16PtrFromString(args[0])
 	if e != nil {
 		return diagnostic("program path", e)
+	}
+	if mode == "interactive" && os.Getenv("DIRECTOR_NATIVE_CHECK") == "1" {
+		os.Unsetenv("DIRECTOR_NATIVE_CHECK")
+		masked := append([]string(nil), args...)
+		for i := 1; i < len(masked); i++ {
+			if args[i-1] == "--session-id" || args[i-1] == "--resume" || args[i-1] == "resume" {
+				masked[i] = "[redacted]"
+			}
+		}
+		fmt.Fprintln(os.Stderr, "command: "+w.ComposeCommandLine(masked))
 	}
 	line, e := w.UTF16PtrFromString(w.ComposeCommandLine(args))
 	if e != nil {
@@ -189,7 +208,7 @@ func run(mode string, args []string) bool {
 		}
 		if result == w.WAIT_OBJECT_0 {
 			var code uint32
-			if w.GetExitCodeProcess(pi.Process, &code) == nil && code != 0 {
+			if w.GetExitCodeProcess(pi.Process, &code) == nil && (mode == "interactive" || code != 0) {
 				diagnostic("program exit", syscall.Errno(code))
 			}
 			w.TerminateJobObject(job, 1)

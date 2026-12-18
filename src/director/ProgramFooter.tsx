@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button'
+import { TerminalIssue } from './Shell'
 import { Motion } from './Motion'
 import { SessionOptions } from './Start'
 import { command, report, send } from './client'
@@ -6,6 +7,7 @@ import type { Chat, View } from './shared'
 export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; chat: () => void }) {
   return (
     <div className="program-footer">
+      {node.mapUnavailable && <span role="status">Update Claude Code to see the map</span>}
       {!node.screen && (
         <div className="shell-rest">
           {view.launchError ? (
@@ -32,9 +34,16 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
               </button>
             </div>
           ) : (
-            <Button size="sm" onClick={() => send('continue', node.id)}>
-              {node.conversation ? 'Continue' : 'Retry'}
-            </Button>
+            <>
+              {node.terminalIssue ? (
+                <TerminalIssue issue={node.terminalIssue} />
+              ) : (
+                <span>{node.line}</span>
+              )}
+              <Button size="sm" onClick={() => send('continue', node.id)}>
+                {node.conversation ? 'Continue' : 'Retry'}
+              </Button>
+            </>
           )}
         </div>
       )}

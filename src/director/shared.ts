@@ -39,6 +39,16 @@ export type Chat = AgentNode & {
   folder?: string
   interactive?: boolean
   screen?: string
+  mapUnavailable?: boolean
+  terminalIssue?: { reason: string; output: string; exitCode?: number }
+  nativeCheck?: {
+    program: string
+    version: string
+    command?: string
+    firstHex?: string
+    firstText?: string
+    bytes: number
+  }
   ready?: boolean
   outgoing?: { text: string; from: string; failed?: boolean }
   eventIds?: string[]
@@ -162,6 +172,9 @@ export function saveBoard(board: Board) {
       outgoing: undefined,
       writing: undefined,
       screen: undefined,
+      mapUnavailable: undefined,
+      terminalIssue: undefined,
+      nativeCheck: undefined,
       ready: undefined,
       connectors: undefined,
       messages: n.messages.map(({ text, from, at, tool, result, speed, files }) => ({

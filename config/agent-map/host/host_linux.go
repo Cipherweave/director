@@ -43,7 +43,8 @@ func children(pid int) []int {
 
 func reap(pid int) (live, exited bool) {
 	for {
-		n, err := unix.Wait4(-1, nil, unix.WNOHANG, nil)
+		var status unix.WaitStatus
+		n, err := unix.Wait4(-1, &status, unix.WNOHANG, nil)
 		if err == unix.EINTR {
 			continue
 		}
@@ -51,6 +52,9 @@ func reap(pid int) (live, exited bool) {
 			return n == 0, exited
 		}
 		if n == pid {
+			if status.Exited() {
+				diagnostic("program exit", syscall.Errno(status.ExitStatus()))
+			}
 			exited = true
 		}
 	}

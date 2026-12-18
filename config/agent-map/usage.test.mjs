@@ -50,6 +50,7 @@ const {
   quotaReader,
   limitsReader,
   initialize,
+  launchProgram,
   discover
 } = require(join(dir, 'director/fixture.cjs'))
 const now = Date.parse('2025-12-17T20:00Z')
@@ -92,6 +93,11 @@ if (portable) {
     `const fs=require('node:fs')
  if(Object.keys(process.env).some(k=>/^ORCA_/i.test(k))||!process.env.DIRECTOR_CLI)process.exit(19)
  if(!process.stdin.isTTY)process.exit(20)
+ if(process.argv[2]==='--session-id'){
+   for (const arg of process.argv.slice(2)) console.log(arg)
+   process.exitCode=7
+   return
+ }
  process.stdin.setRawMode(true)
  process.stdout.write(fs.readFileSync('initial'))
  setTimeout(()=>process.stdout.write(fs.readFileSync('later')),170)
@@ -108,14 +114,47 @@ if (portable) {
       '@echo off\nGOTO start\n:find_dp0\nSET dp0=%~dp0\nEXIT /b\n:start\nSETLOCAL\nCALL :find_dp0\nIF EXIST "%dp0%\\node.exe" (\nSET "_prog=%dp0%\\node.exe"\n) ELSE (\nSET "_prog=node"\nSET PATHEXT=%PATHEXT:;.JS;=;%\n)\nendLocal & goto #_undefined_# 2>NUL || title %COMSPEC% & "%_prog%" "%dp0%\\fixture.cjs" %*\n'
     )
   } else {
-    writeFileSync(join(program, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${fake}"\n`, {
-      mode: 0o700
-    })
+    writeFileSync(
+      join(program, 'claude'),
+      `#!/bin/sh\nexec "${process.execPath}" "${fake}" "$@"\n`,
+      {
+        mode: 0o700
+      }
+    )
   }
   initialize()
   const view = {}
   await discover(view)
   assert.ok(view.available.includes('claude'))
+  const settings = join(dir, 'Hook files', 'a & b ^ %COMSPEC%.json')
+  const child = launchProgram(
+    dir,
+    'claude',
+    ['--session-id', 'session with spaces', '--settings', settings, 'literal "quoted" value'],
+    'interactive'
+  )
+  child.stdin.write(`${JSON.stringify({ cols: 600, rows: 24 })}\n`)
+  child.stderr.resume()
+  const echo = usageScreen()
+  echo.resize(600, 24)
+  const timeout = setTimeout(() => child.kill(), 10000)
+  try {
+    for await (const chunk of child.stdout) {
+      await new Promise((done) => echo.feed(chunk, done))
+    }
+    assert.deepEqual(echo.text().split('\n').filter(Boolean), [
+      '--session-id',
+      'session with spaces',
+      '--settings',
+      settings,
+      'literal "quoted" value'
+    ])
+    console.log('Exact arguments through the portable interactive host')
+  } finally {
+    clearTimeout(timeout)
+    child.stdin.end()
+    echo.dispose()
+  }
 } else {
   writeFileSync(
     join(program, 'claude'),

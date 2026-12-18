@@ -45,7 +45,10 @@ export function reflect(view: View, n: Chat, e: Event) {
   n.question = e.screenState === 'waiting'
   if (e.screenState === 'timeout') {
     n.state = 'Connection lost'
-    n.line = 'No terminal output'
+    n.line = n.terminalIssue?.reason ?? 'No terminal output after 10 seconds'
+  } else if (n.mapUnavailable && e.screenState !== 'waiting') {
+    n.state = 'Idle'
+    n.line = 'Update Claude Code to see the map'
   } else if (e.screenState === 'opening' || (e.screenState === 'idle' && n.state === 'Starting')) {
     n.state = 'Starting'
     n.line = 'Waiting for the prompt'

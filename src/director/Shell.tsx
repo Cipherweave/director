@@ -1,3 +1,4 @@
+import type { Chat } from './shared'
 import { Motion } from './Motion'
 import { terminalReply } from './terminal-dialog'
 import { useEffect, useRef, useState } from 'react'
@@ -8,6 +9,19 @@ import '@xterm/xterm/css/xterm.css'
 import { bridge, send, command, report } from './client'
 import { FolderChoice, type Tab } from '../../design/agent-map/Tabs'
 import { Button } from '@/components/ui/button'
+export function TerminalIssue({ issue }: { issue: NonNullable<Chat['terminalIssue']> }) {
+  return (
+    <>
+      <span role="status">{issue.reason}</span>
+      {issue.output ? (
+        <pre className="terminal-output">{issue.output}</pre>
+      ) : (
+        <small>No text was printed.</small>
+      )}
+    </>
+  )
+}
+
 export function Shell({
   tab,
   active,
@@ -15,7 +29,7 @@ export function Shell({
   recent,
   program
 }: {
-  program?: { name: string; retry: () => void; slow: boolean }
+  program?: { name: string; retry: () => void; issue?: Chat['terminalIssue'] }
   tab: Tab
   active: boolean
   font: number
@@ -202,11 +216,13 @@ export function Shell({
           <div ref={el} className="shell-surface" inert={opening} />
           {opening && (
             <div className="shell-rest shell-opening">
-              {(program ? program.slow : slow) ? (
+              {(program ? program.issue : slow) ? (
                 <>
-                  <span role="status">
-                    {program?.name ?? 'The terminal'} hasn’t shown a prompt after 10 seconds.
-                  </span>
+                  {program?.issue ? (
+                    <TerminalIssue issue={program.issue} />
+                  ) : (
+                    <span role="status">The terminal hasn’t shown a prompt after 10 seconds.</span>
+                  )}
                   <Button size="sm" onClick={program?.retry ?? (() => send('retryShell', id))}>
                     Retry
                   </Button>

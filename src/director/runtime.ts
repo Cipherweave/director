@@ -6,7 +6,7 @@ import * as fs from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { runProcess, spawnProcess } from '@orca/process-host'
-import { resolveWindowsCmdShim } from '../packages/process-host/src/windows-cmd-shim-resolution'
+import { findProgram } from './program-target'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import type { Program, View } from './shared'
 export const portable = process.env.DIRECTOR_PACKAGED === '1'
@@ -127,33 +127,7 @@ function privateEnv(token?: string) {
 }
 type Target = { program: string; prefixArgs: readonly string[]; env?: NodeJS.ProcessEnv }
 const targets = new Map<Program, Target>()
-function find(agent: Program) {
-  for (const dir of paths) {
-    for (const ext of windows ? ['.exe', '.cmd'] : ['']) {
-      const file = join(dir, agent + ext)
-      try {
-        if (!fs.statSync(file).isFile() || foreign.test(fs.realpathSync(file))) {
-          continue
-        }
-        fs.accessSync(file, fs.constants.X_OK)
-        if (ext === '.cmd') {
-          const shim = resolveWindowsCmdShim(file, privateEnv())
-          if (
-            !shim ||
-            [shim.program, ...shim.prefixArgs].some((p) => foreign.test(fs.realpathSync(p)))
-          ) {
-            continue
-          }
-          return shim
-        }
-        return { program: file, prefixArgs: [] }
-      } catch {
-        continue
-      }
-    }
-  }
-  return undefined
-}
+export const targetFor = (agent: Program) => targets.get(agent)
 const guest = (folder: string) => windows && folder.startsWith('/')
 let mapped: { folder?: string; data?: string; home?: string } = {}
 export function internalFolder(folder: string) {
@@ -215,7 +189,7 @@ export async function discover(view: View, wsl = false) {
   } else {
     targets.clear()
     for (const name of names) {
-      const target = find(name)
+      const target = findProgram(name, paths, foreign, privateEnv)
       if (!target) {
         continue
       }
@@ -261,7 +235,8 @@ export function launchProgram(
   agent: Program,
   args: readonly string[],
   mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
-  token?: string
+  token?: string,
+  check = false
 ) {
   if (internalFolder(folder)) {
     throw new Error('Choose a project folder outside Director.')
@@ -280,7 +255,12 @@ export function launchProgram(
     program: cli,
     args: ['--host', mode, target.program, ...target.prefixArgs, ...args],
     cwd: folder,
-    env: { ...(target.env ?? privateEnv()), DIRECTOR_CALLER: token, TERM: 'xterm-256color' },
+    env: {
+      ...(target.env ?? privateEnv()),
+      DIRECTOR_CALLER: token,
+      TERM: 'xterm-256color',
+      DIRECTOR_NATIVE_CHECK: check ? '1' : undefined
+    },
     stdio: 'pipe'
   })
 }

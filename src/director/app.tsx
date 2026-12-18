@@ -113,7 +113,7 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
               node?.screen === key
                 ? {
                     name: node.agent === 'claude' ? 'Claude' : 'Codex',
-                    slow: node.state === 'Connection lost',
+                    issue: node.terminalIssue,
                     retry: () => send('retryTerminal', node.id, key)
                   }
                 : undefined

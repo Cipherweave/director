@@ -229,6 +229,17 @@ body:has(.welcome-scroll) #root:before {
   height: 100%;
   gap: 12px;
 }
+.terminal-output {
+  max-height: min(36vh, 20lh);
+  min-width: 0;
+  max-width: 100%;
+  overflow: auto;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
 .shell-surface .xterm textarea {
   min-height: 0;
   padding: 0;

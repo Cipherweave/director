@@ -1,4 +1,4 @@
-import { helperError } from './commands'
+import { terminalReport } from './terminal-report'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
@@ -25,7 +25,15 @@ export function program(
   const token = randomUUID(),
     screen = randomUUID()
   const id = resume || randomUUID()
-  const child = launchProgram(folder, node.agent, options(node, id, resume), 'interactive', token)
+  const report = terminalReport(node, folder, token, id)
+  const child = launchProgram(
+    folder,
+    node.agent,
+    options(node, id, folder, resume),
+    'interactive',
+    token,
+    !!node.nativeCheck
+  )
   const unlink = child.pid ? registerAgentProcess(child.pid) : () => {}
   if (child.pid) {
     noteAgentProcessChat(child.pid, node.id)
@@ -39,7 +47,14 @@ export function program(
   const record = recorder(screen)
   const guard = programScreen(
     task,
-    receive,
+    (event) => {
+      if (event.screenState === 'timeout') {
+        report.timeout(buffer)
+      } else if (event.screenState === 'opening') {
+        node.terminalIssue = undefined
+      }
+      receive(event)
+    },
     (frame) => {
       if (!closed) {
         child.stdin.write(`${JSON.stringify(frame)}\n`)
@@ -69,6 +84,7 @@ export function program(
     if (!buffer) {
       record('terminal output received')
     }
+    report.feed(chunk)
     guard.feed(chunk)
     const text = decoder.write(chunk)
     buffer = (buffer + text).slice(-1048576)
@@ -213,15 +229,14 @@ export function program(
     }
     guard.event(name)
   }
-  let helperFailed = false
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (closed || !child.pid) {
+    if (closed || !child.pid || report.command(line)) {
       return
     }
     const diagnostic = helperDiagnostic(line)
     if (diagnostic) {
       record(diagnostic)
-      helperFailed = !diagnostic.startsWith('helper: program exit')
+      report.diagnostic(diagnostic)
       return
     }
     const tasks = reportJob(child.pid, line)
@@ -254,17 +269,11 @@ export function program(
     if (!closed) {
       stop()
       record(`terminal closed, exit ${child.exitCode}`)
-      receive({
-        failure: helperFailed
-          ? helperError
-          : !guard.visible()
-            ? 'The program closed before showing its prompt.'
-            : 'The program closed.'
-      })
+      receive({ failure: report.ended(buffer, child.exitCode) })
     }
   }
-  child.on('close', ended).on('error', ended)
-  child.stdin.on('error', ended)
+  child.on('close', ended)
+  child.stdin.on('error', () => record('terminal input closed'))
   return {
     screen,
     token,

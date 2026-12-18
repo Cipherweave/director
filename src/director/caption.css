@@ -9,22 +9,32 @@ main > aside {
   border-top: 0;
   border-left: 1px solid var(--border);
 }
-.chat > header,
-.am-team > .am-toolbar,
-.am-list .am-title,
+:is(.chat > header, .am-team > .am-toolbar, .am-list .am-title, .settings-page header),
+:is(.chat > header, .am-team > .am-toolbar, .am-list .am-title, .settings-page header) *,
 body:has(.welcome) #root:before {
   app-region: drag;
   user-select: none;
 }
-button,
-input,
-textarea,
-select,
 [data-slot],
 .drag,
-.caption,
-.window-grip {
-  app-region: no-drag;
+.window-grip,
+dialog,
+:is(
+  button,
+  input,
+  textarea,
+  select,
+  a,
+  .work-tab,
+  .screen-toggle,
+  .caption,
+  [role='button'],
+  [role='tab']
+) {
+  &,
+  & * {
+    app-region: no-drag !important;
+  }
 }
 body:has(.welcome) #root:before {
   content: '';
@@ -283,11 +293,6 @@ main[data-cut] {
   height: 10px;
 }
 
-html[data-windows] #root,
-html[data-windows] #root *,
-html[data-windows] #root::before {
-  app-region: no-drag !important;
-}
 html[data-windows] #root {
   position: fixed;
   inset: var(--frame, 0);

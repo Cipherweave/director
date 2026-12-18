@@ -1,0 +1,64 @@
+import { runProcess } from '@orca/process-host'
+import { randomUUID } from 'node:crypto'
+import { renameSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { root, shellEnvironment, targetFor, windows } from './runtime'
+import type { Program } from './shared'
+
+export const nativeCheck =
+  windows &&
+  process.env.ORCA_BACKGROUND_LAUNCH === '1' &&
+  /director-check=[0-9a-f]{32}$/.test(root) &&
+  process.argv.includes('--director-native-check')
+
+type Info = { flags?: Set<string>; version?: string }
+const inspected = new Map<string, Promise<Info>>()
+const info = new Map<Program, Info>()
+export async function inspectNative(folder: string, agent: Program) {
+  if (!windows || folder.startsWith('/') || (agent !== 'claude' && !nativeCheck)) {
+    return
+  }
+  const target = targetFor(agent)
+  if (!target) {
+    return
+  }
+  const key = JSON.stringify([target.program, ...target.prefixArgs])
+  let pending = inspected.get(key)
+  if (!pending) {
+    const read = async (flag: string) => {
+      const result = await runProcess({
+        program: target.program,
+        args: [...target.prefixArgs, flag],
+        cwd: folder,
+        env: target.env ?? shellEnvironment().base,
+        timeoutMs: 5000
+      }).catch(() => undefined)
+      return result?.code === 0 ? result.stdout : ''
+    }
+    pending = (async () => {
+      const help = agent === 'claude' ? await read('--help') : ''
+      const flags =
+        /usage:/i.test(help) && help.includes('--help')
+          ? new Set(help.match(/--[a-z][a-z-]*/g))
+          : undefined
+      const version = nativeCheck
+        ? (await read('--version')).match(/\d+\.\d+\.\d+/)?.[0]
+        : undefined
+      return { flags, version }
+    })()
+    inspected.set(key, pending)
+  }
+  info.set(agent, await pending)
+}
+
+export function nativeInfo(agent: Program) {
+  return info.get(agent)
+}
+
+export function hookFile(settings: string, context: boolean) {
+  const file = join(root, context ? 'claude-context-hooks.json' : 'claude-hooks.json')
+  const tmp = join(root, `${randomUUID()}.tmp`)
+  writeFileSync(tmp, settings, { flag: 'wx', mode: 0o600 })
+  renameSync(tmp, file)
+  return file
+}

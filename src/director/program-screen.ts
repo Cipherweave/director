@@ -174,7 +174,6 @@ export function programScreen(
     ask: (text: string) => ask(text),
     check,
     retry: outbound.retry,
-    visible: () => screenSeen,
     missing,
     event(name: string) {
       if (closed) {

@@ -44,6 +44,7 @@ export function desktop(view: View) {
     minHeight: 540,
     frame: false,
     resizable: true,
+    ...(process.platform === 'win32' && { thickFrame: true }),
 
     backgroundColor: dark ? '#0a0a0a' : '#ffffff',
     icon: join(__dirname, 'director.png'),
@@ -125,7 +126,7 @@ function resize(win: BrowserWindow, c: Command) {
   const x = c.x!,
     y = c.y!
   if (c.text === 'begin') {
-    if (c.edge === 'move' || (c.edge && /^(n|s|e|w|nw|ne|sw|se)$/.test(c.edge))) {
+    if (c.edge && /^(n|s|e|w|nw|ne|sw|se)$/.test(c.edge)) {
       resizing.set(win, { edge: c.edge, x, y, box: win.getBounds() })
     }
     return
@@ -137,10 +138,6 @@ function resize(win: BrowserWindow, c: Command) {
   const dx = x - start.x,
     dy = y - start.y
   const { edge, box } = start
-  if (edge === 'move') {
-    win.setPosition(box.x + dx, box.y + dy)
-    return
-  }
   const [minW, minH] = win.getMinimumSize()
   const width = Math.max(minW, box.width + (edge.includes('w') ? -dx : edge.includes('e') ? dx : 0))
   const height = Math.max(

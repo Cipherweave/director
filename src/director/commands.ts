@@ -1,5 +1,6 @@
 import { runProcess } from '@orca/process-host'
 import { recorder, helperDiagnostic } from './signals'
+import { inspectNative } from './native-launch'
 import { cli, probe } from './runtime'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
@@ -183,6 +184,10 @@ export function verify(cli: string) {
 
 export async function preflight(view: View, probes: Set<string>) {
   verify(cli)
+  const director = view.board.nodes[0]
+  if (director?.interactive) {
+    await inspectNative(view.folder, director.agent)
+  }
   const key = randomUUID()
   const record = recorder('startup')
   probes.add(key)
