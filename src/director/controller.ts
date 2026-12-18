@@ -219,7 +219,7 @@ export function controller(
               throw new Error(view.blocked)
             }
           }
-          host.say(n, text, 'You', c.files)
+          host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', c.files)
         }
         break
       case 'answer':

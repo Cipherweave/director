@@ -1,7 +1,8 @@
-import { submission } from './program-submit'
+import { claudeSubmission } from './program-submit'
+import { codexSubmission } from './codex-submit'
 import { usageScreen } from './usage-screen'
 import { terminalDialog, terminalReply } from './terminal-dialog'
-import type { Command } from './shared'
+import type { Command, Program } from './shared'
 import type { Event } from './provider'
 
 export function programScreen(
@@ -9,7 +10,8 @@ export function programScreen(
   receive: (e: Event) => void,
   write: (data: object) => void,
   unread: () => boolean,
-  record: (reason: string) => void
+  record: (reason: string) => void,
+  agent: Program = 'claude'
 ) {
   const parser = usageScreen()
   parser.resize(80, 24)
@@ -41,7 +43,8 @@ export function programScreen(
       receive({ screenState: next })
     }
   }
-  const outbound = submission(
+  const submit = agent === 'claude' ? claudeSubmission : codexSubmission
+  const outbound = submit(
     parser,
     write,
     () => !closed && !!idle && !working && !manual && !question && !pending(),
@@ -75,9 +78,11 @@ export function programScreen(
       return
     }
     if (outbound.active()) {
-      if (!outbound.echoed() && veto()) {
+      if (outbound.dialog()) {
         outbound.fail('dialog while submitting')
-        report('waiting', 'dialog while submitting')
+        if (agent === 'codex') {
+          report('waiting', 'dialog while submitting')
+        }
       } else {
         outbound.inspect()
       }
@@ -136,9 +141,9 @@ export function programScreen(
       record(`write refused: ${reason || lastReason}`)
       throw new Error('Check the prompt in Terminal before sending.')
     }
-    const line = text.replace(/\r\n?/g, '\n').trim()
+    const line = (agent === 'claude' ? text : text.trim()).replace(/\r\n?/g, '\n')
     if (
-      !line ||
+      !line.trim() ||
       [...line].some((c) => (c !== '\n' && c.charCodeAt(0) < 32) || c.charCodeAt(0) === 127)
     ) {
       throw new Error('Open Terminal to enter this message.')
@@ -224,7 +229,11 @@ export function programScreen(
         c.y &&
         [c.x, c.y].every((v) => Number.isInteger(v) && v > 0 && v <= 600)
       ) {
-        if (outbound.active() && (parser.size()[0] !== c.x || parser.size()[1] !== c.y)) {
+        if (
+          agent === 'codex' &&
+          outbound.active() &&
+          (parser.size()[0] !== c.x || parser.size()[1] !== c.y)
+        ) {
           outbound.fail('terminal resized')
         }
         parser.resize(c.x, c.y)

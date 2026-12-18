@@ -192,7 +192,7 @@ export function sessions(
     n.retired = false
     n.archived = false
     if (n.interactive) {
-      n.outgoing = { text: text.replace(/\r\n?/g, '\n').trim(), from }
+      n.outgoing = { text: text.replace(/\r\n?/g, '\n'), from }
       n.state = 'Waiting'
       n.line = 'Sending…'
       update()

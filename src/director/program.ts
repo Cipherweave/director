@@ -44,7 +44,8 @@ export function program(
       }
     },
     () => closed || child.stdout.readableLength > 0,
-    record
+    record,
+    node.agent
   )
   let buffer = ''
   let output: ((data: string) => void) | undefined
