@@ -68,7 +68,6 @@ export function program(
     buffer = (buffer + text).slice(-1048576)
     output?.(text)
   })
-  let pendingUser = task.replace(/[\r\n]+/g, ' ').trim()
   let turn: { prompt?: string; id?: string } | undefined
   let started = false
   const off = register(token, async (f) => {
@@ -132,10 +131,10 @@ export function program(
       return
     } else if (name === 'UserPromptSubmit') {
       turn = { prompt: f.prompt, id: f.turn_id }
-      if (f.prompt && pendingUser !== f.prompt) {
-        receive({ user: f.prompt })
+      const submitted = f.prompt ?? node.outgoing?.text
+      if (submitted) {
+        receive({ user: submitted })
       }
-      pendingUser = ''
     } else if (name === 'Stop') {
       if (!turn || (turn.id && f.turn_id && turn.id !== f.turn_id)) {
         record('ignored: no matching turn')
@@ -246,10 +245,8 @@ export function program(
     screen,
     token,
     stop,
-    ask(text: string) {
-      guard.ask(text)
-      pendingUser = text.replace(/[\r\n]+/g, ' ').trim()
-    },
+    ask: guard.ask,
+    retry: guard.retry,
     readLimits: async () => false,
     finish: async () => {
       stop()

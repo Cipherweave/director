@@ -40,6 +40,7 @@ export type Chat = AgentNode & {
   interactive?: boolean
   screen?: string
   ready?: boolean
+  outgoing?: { text: string; from: string; failed?: boolean }
   eventIds?: string[]
   transcriptCursor?: { session: string; bytes: number }
   conversation?: string
@@ -156,6 +157,7 @@ export function saveBoard(board: Board) {
     nodes: board.nodes.map((n) => ({
       ...n,
       pending: undefined,
+      outgoing: undefined,
       writing: undefined,
       screen: undefined,
       ready: undefined,

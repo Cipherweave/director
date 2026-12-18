@@ -100,6 +100,9 @@ export function parseUsage(screen: string, now = Date.now()) {
 export function usageScreen() {
   const term = new Terminal({ cols: 150, rows: 90, scrollback: 0, allowProposedApi: true })
   return {
+    paste: () => term.modes.bracketedPasteMode,
+    cursor: () => [term.buffer.active.cursorX, term.buffer.active.cursorY],
+    size: () => [term.cols, term.rows] as const,
     resize(cols: number, rows: number) {
       term.resize(cols, rows)
     },
@@ -108,7 +111,7 @@ export function usageScreen() {
     },
     text() {
       return Array.from({ length: term.rows }, (_, i) =>
-        term.buffer.active.getLine(i)?.translateToString(true)
+        term.buffer.active.getLine(term.buffer.active.baseY + i)?.translateToString(true)
       ).join('\n')
     },
     dispose() {

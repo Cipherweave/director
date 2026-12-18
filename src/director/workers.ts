@@ -101,7 +101,12 @@ export function workers(
       worker.interactive = view.settings?.realTerminal !== false
       worker.slot = data?.at
       worker.kept = keep
-      add(worker, text, manual ? 'You' : actor.name)
+      const from = manual ? 'You' : actor.name
+      if (worker.interactive) {
+        worker.outgoing = { text, from }
+      } else {
+        add(worker, text, from)
+      }
       if (!data?.memory) {
         add(worker, 'Started without a memory reading.', 'Director app')
       }

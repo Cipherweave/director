@@ -1,3 +1,4 @@
+import { Outgoing } from './Outgoing'
 import { useChatScroll } from './useChatScroll'
 import { Attach, Files } from './Files'
 import { Slash, commands, runSlash, programCommands } from './Slash'
@@ -230,6 +231,7 @@ export function Conversation({
               </div>
             )
           })}
+          {node.outgoing && <Outgoing key={node.id} node={node} terminal={terminal} />}
           {working && !node.writing && running === -1 && (
             <div className="thinking">
               {icon}
@@ -284,7 +286,7 @@ export function Conversation({
       {!locked && (
         <footer>
           <div className="summary" aria-live="polite">
-            {!working && (
+            {!working && (!node.outgoing || node.question || node.state === 'Paused') && (
               <>
                 <span className={`status ${node.state.split(' ')[0]}`}>
                   <Status />
@@ -347,7 +349,11 @@ export function Conversation({
                     ? 'The program is asking something: open Terminal'
                     : node.state === 'Working'
                       ? 'Working'
-                      : 'Checking the terminal prompt'
+                      : node.outgoing?.failed
+                        ? 'Open Terminal to check the message'
+                        : node.outgoing
+                          ? 'Sending…'
+                          : 'Checking the terminal prompt'
                   : `Message ${node.name}`
               }
               aria-label={`Message ${node.name}`}

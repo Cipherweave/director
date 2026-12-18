@@ -46,6 +46,15 @@ export function useChatScroll(node?: Chat, planReady?: boolean) {
         behavior: document.documentElement.dataset.reduced === 'true' ? 'instant' : 'smooth'
       })
     }
-  }, [node?.id, node?.session, node?.messages.length, tail, node?.pending, planReady])
+  }, [
+    node?.id,
+    node?.session,
+    node?.messages.length,
+    tail,
+    node?.outgoing?.text,
+    node?.outgoing?.failed,
+    node?.pending,
+    planReady
+  ])
   return list
 }

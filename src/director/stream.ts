@@ -12,7 +12,11 @@ export function settle(n: Chat, failed: boolean, id?: string) {
 }
 export function reflect(view: View, n: Chat, e: Event) {
   if (e.user) {
-    add(n, e.user, 'You')
+    const draft = n.outgoing
+    add(n, e.user, draft?.text === e.user ? draft.from : 'You')
+    n.outgoing = undefined
+    n.notes = undefined
+    n.computer = undefined
     if (!n.parent) {
       view.draft = false
     }
@@ -22,7 +26,14 @@ export function reflect(view: View, n: Chat, e: Event) {
   }
   n.ready = e.screenState === 'ready'
   n.question = e.screenState === 'waiting'
-  if (n.question) {
+  if (e.screenState === 'sending' || e.screenState === 'unsent') {
+    const failed = e.screenState === 'unsent'
+    if (n.outgoing) {
+      n.outgoing.failed = failed
+    }
+    n.state = 'Waiting'
+    n.line = failed ? 'Typed but not sent: open Terminal' : 'Sending…'
+  } else if (n.question) {
     n.state = 'Waiting for you'
     n.line = 'Waiting for you in Terminal'
   } else if (e.screenState === 'missing' || e.screenState === 'blocked') {

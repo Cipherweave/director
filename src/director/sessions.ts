@@ -31,6 +31,9 @@ export function sessions(
   function close(n: Chat) {
     releaseChildren(view, n, update)
     n.screen = undefined
+    if (n.outgoing) {
+      n.outgoing.failed = true
+    }
     n.ready = false
     n.connectors = undefined
     settle(n, true)
@@ -185,10 +188,17 @@ export function sessions(
       launch(n, text, !view.draft || !!n.parent, files)
     }
     n.end = undefined
-    n.state = 'Working'
     n.restored = false
     n.retired = false
     n.archived = false
+    if (n.interactive) {
+      n.outgoing = { text: text.replace(/\r\n?/g, '\n').trim(), from }
+      n.state = 'Waiting'
+      n.line = 'Sending…'
+      update()
+      return
+    }
+    n.state = 'Working'
     n.notes = undefined
     n.computer = undefined
     n.line = 'Thinking'

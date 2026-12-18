@@ -130,6 +130,10 @@ export function reload(
             update()
             return
           }
+          if (e.screenState === 'unsent') {
+            cancel('The new session did not submit the handover. Retry Reload.')
+            return
+          }
           if (
             e.screenState === 'blocked' ||
             e.screenState === 'missing' ||

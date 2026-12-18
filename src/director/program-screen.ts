@@ -1,3 +1,4 @@
+import { submission } from './program-submit'
 import { usageScreen } from './usage-screen'
 import { terminalDialog, terminalReply } from './terminal-dialog'
 import type { Command } from './shared'
@@ -11,6 +12,7 @@ export function programScreen(
   record: (reason: string) => void
 ) {
   const parser = usageScreen()
+  parser.resize(80, 24)
   let idle = '',
     working = false,
     question = false,
@@ -39,7 +41,15 @@ export function programScreen(
       receive({ screenState: next })
     }
   }
+  const outbound = submission(
+    parser,
+    write,
+    () => !closed && !!idle && !working && !manual && !question && !pending(),
+    report,
+    record
+  )
   function missing() {
+    outbound.fail('signal lost')
     clearTimeout(stale)
     clearTimeout(settle)
     task = ''
@@ -62,6 +72,15 @@ export function programScreen(
   }
   function check() {
     if (closed || pending()) {
+      return
+    }
+    if (outbound.active()) {
+      if (!outbound.echoed() && veto()) {
+        outbound.fail('dialog while submitting')
+        report('waiting', 'dialog while submitting')
+      } else {
+        outbound.inspect()
+      }
       return
     }
     const dialog = veto()
@@ -104,32 +123,58 @@ export function programScreen(
   }
   function checkedLine(text: string) {
     const reason = pending() ? 'terminal output pending' : veto()
-    if (state !== 'ready' || !idle || working || manual || question || closed || reason) {
+    if (
+      outbound.active() ||
+      state !== 'ready' ||
+      !idle ||
+      working ||
+      manual ||
+      question ||
+      closed ||
+      reason
+    ) {
       record(`write refused: ${reason || lastReason}`)
       throw new Error('Check the prompt in Terminal before sending.')
     }
-    const line = text.replace(/[\r\n]+/g, ' ').trim()
-    if (!line || [...line].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
+    const line = text.replace(/\r\n?/g, '\n').trim()
+    if (
+      !line ||
+      [...line].some((c) => (c !== '\n' && c.charCodeAt(0) < 32) || c.charCodeAt(0) === 127)
+    ) {
       throw new Error('Open Terminal to enter this message.')
     }
     return line
   }
   function ask(text: string) {
     const line = checkedLine(text)
-    idle = ''
-    working = true
-    report('busy', 'guarded submit')
-    watchdog()
-    write({ data: `${line}\r` })
+    clearTimeout(stale)
+    outbound.start(line)
   }
   record('ready=false: no SessionStart seen')
   watchdog()
   return {
     ask,
+    retry: outbound.retry,
     missing,
     event(name: string) {
       if (closed) {
         return
+      }
+      if (
+        question &&
+        !['PostToolUse', 'PostToolUseFailure', 'Stop', 'UserPromptSubmit'].includes(name)
+      ) {
+        record('ignored: question pending')
+        return
+      }
+      if (name === 'idle_prompt' && (manual || outbound.active() || working)) {
+        record('ignored: terminal in use')
+        return
+      }
+      if (name === 'UserPromptSubmit') {
+        outbound.clear()
+      } else if (outbound.active()) {
+        outbound.fail('hook during submit')
       }
       clearTimeout(settle)
       settling = false
@@ -179,6 +224,9 @@ export function programScreen(
         c.y &&
         [c.x, c.y].every((v) => Number.isInteger(v) && v > 0 && v <= 600)
       ) {
+        if (outbound.active() && (parser.size()[0] !== c.x || parser.size()[1] !== c.y)) {
+          outbound.fail('terminal resized')
+        }
         parser.resize(c.x, c.y)
         write({ cols: c.x, rows: c.y })
         check()
@@ -191,6 +239,7 @@ export function programScreen(
       }
       if (c.action === 'input' && c.text) {
         if (!terminalReply(c.text)) {
+          outbound.fail('manual terminal input')
           task = ''
           manual = c.text !== String.fromCharCode(27)
           record(manual ? 'input from Terminal' : 'escape from Terminal')
@@ -205,6 +254,7 @@ export function programScreen(
     },
     close() {
       closed = true
+      outbound.clear()
       clearTimeout(settle)
       clearTimeout(stale)
       parser.dispose()

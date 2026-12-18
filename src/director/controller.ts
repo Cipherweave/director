@@ -193,6 +193,20 @@ export function controller(
         }
         throw new Error('Image unavailable.')
       }
+      case 'retrySubmit': {
+        const client = n && host.clients.get(n.id)
+        if (
+          !n?.outgoing?.failed ||
+          !client ||
+          !('retry' in client) ||
+          n.question ||
+          n.screen !== c.text
+        ) {
+          throw new Error('Check the message in Terminal.')
+        }
+        client.retry()
+        break
+      }
       case 'send':
         if (text.startsWith('/')) {
           throw new Error('Use the command menu in Chat.')
