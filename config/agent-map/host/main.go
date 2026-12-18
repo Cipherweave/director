@@ -28,6 +28,14 @@ func main() {
 				return
 			}
 			event := map[string]any{}
+			if raw["hook_event_name"] == nil {
+				if context, ok := raw["context_window"].(map[string]any); ok {
+					event["hook_event_name"] = "StatusLine"
+					if used, ok := context["used_percentage"].(float64); ok && used >= 0 && used <= 100 {
+						event["context"] = used
+					}
+				}
+			}
 			for _, k := range []string{"session_id", "hook_event_name", "transcript_path", "tool_name", "tool_use_id", "turn_id", "notification_type", "event_id", "prompt", "last_assistant_message", "agent_id", "agent_type", "source", "model"} {
 				if value, ok := raw[k].(string); ok && len(value) <= 16000 {
 					event[k] = value

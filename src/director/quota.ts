@@ -24,7 +24,7 @@ function previousFolder(ubuntu: boolean) {
         const at = n.end ?? n.start
         if (n.agent === 'claude' && n.completedTurn && at > newest) {
           newest = at
-          folder = run.folder
+          folder = n.folder || run.folder
         }
       }
     } catch {
@@ -83,7 +83,7 @@ export function automaticLimits(
     }
     const entry = (saved[mode + agent] ??= {})
     const status = ((view.quotas ??= {})[agent] ??= {})
-    const last = saved[agent]?.at
+    const last = entry.at
     const now = Date.now()
     if (last != null && now >= last && now - last < cooldown) {
       later(last + cooldown)
@@ -94,10 +94,10 @@ export function automaticLimits(
     const folder =
       agent === 'claude' ? entry.folder : view.folder || (view.wsl ? guestHome() : terminalHome)
     if (!folder) {
-      status.error = 'Open a folder in Claude once so it is trusted.'
+      status.error = 'Waiting for a Claude session.'
       return Promise.resolve(false)
     }
-    saved[agent] = { at: now }
+    entry.at = now
     later(now + cooldown)
     status.next = now + cooldown
     status.busy = true
@@ -122,7 +122,7 @@ export function automaticLimits(
             : /^(Claude |Open Claude )/.test(message)
               ? message
               : 'Open Claude in your folder to check your sign in.'
-        if (agent === 'claude' && /trust/.test(entry.error)) {
+        if (agent === 'claude' && /trust/.test(entry.error) && entry.folder === folder) {
           entry.folder = undefined
         }
         return false
@@ -141,7 +141,7 @@ export function automaticLimits(
     active.set(agent, job)
     return job
   }
-  function refresh(next = view, pool = clients) {
+  function refresh(next = view, pool = clients, trusted?: string) {
     view = next
     clients = pool
     const key = view.wsl ? 'ubuntu.' : 'local.'
@@ -153,27 +153,39 @@ export function automaticLimits(
         !view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn)
       ) {
         const archive = (saved[`${key}claude`] ??= {})
-        archive.folder ??= previousFolder(!!view.wsl)
+        if (!view.settings?.realTerminal) {
+          archive.folder ??= previousFolder(!!view.wsl)
+        }
       }
       for (const a of ['codex', 'claude'] as const) {
         restoreLimits(a, saved[key + a]?.data)
       }
     }
     const session = view.board.nodes.find(
-      (n) => n.agent === 'claude' && n.interactive && n.ready && n.conversation && clients.has(n.id)
+      (n) => n.agent === 'claude' && n.interactive && n.conversation && clients.has(n.id)
     )
-    const folder = session?.folder || view.folder
+    const folder = trusted || session?.folder || view.folder
     if (
       folder &&
-      (session || view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn))
+      (trusted || session || view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn))
     ) {
       const cache = (saved[`${key}claude`] ??= {})
       if (cache.folder !== folder) {
         cache.folder = folder
+        cache.error = undefined
         persist()
       }
     }
     for (const a of view.available) {
+      if (
+        a === 'claude' &&
+        view.settings?.realTerminal &&
+        !trusted &&
+        !session &&
+        !view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn)
+      ) {
+        continue
+      }
       void request(a)
     }
     publish()

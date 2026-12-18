@@ -5,6 +5,8 @@ export type Preferences = {
   director: Preset
   manager: Preset
   helper: Preset
+  recordSignals?: boolean
+  claudeContext?: boolean
   realTerminal?: boolean
   force: boolean
   size: string
@@ -19,6 +21,8 @@ export const initial: Preferences = {
   director: {},
   manager: {},
   helper: {},
+  recordSignals: false,
+  claudeContext: false,
   realTerminal: dev,
   force: false,
   size: 'Normal',
@@ -36,6 +40,8 @@ export function validSettings(p: Preferences) {
     ['Default', 'PowerShell', 'Command Prompt', 'bash', 'zsh', 'sh'].includes(p.shell) &&
     [12, 14, 16, 18, 20].includes(p.font) &&
     [5, 10, 15, 30, 60].includes(p.minutes) &&
+    (p.recordSignals === undefined || typeof p.recordSignals === 'boolean') &&
+    (p.claudeContext === undefined || typeof p.claudeContext === 'boolean') &&
     (p.realTerminal === undefined || typeof p.realTerminal === 'boolean') &&
     [p.force, p.waiting, p.done].every((v) => typeof v === 'boolean') &&
     [p.director, p.manager, p.helper].every(

@@ -1,3 +1,4 @@
+import { configureSignals } from './signals'
 import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { join } from 'node:path'
@@ -54,6 +55,7 @@ async function start() {
         roles: defaults,
         theme: 'system'
       }
+  configureSignals(view.settings)
   view.unknownTheme = nativeTheme.themeSource === 'dark'
   if (
     !portable &&

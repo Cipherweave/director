@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 for key in ${!ORCA_@} ${!DIRECTOR_@}; do
-  if [[ $key != ORCA_BACKGROUND_LAUNCH ]];then unset "$key";fi
+  if [[ $key != ORCA_BACKGROUND_LAUNCH && $key != DIRECTOR_SIGNALS ]];then unset "$key";fi
 done
 IFS=: read -ra dirs <<<"$PATH"
 clean=

@@ -146,13 +146,14 @@ export function quotaReader(view: View, clients: Map<string, ReturnType<typeof p
       throw new Error('Program unavailable.')
     }
     if (agent === 'claude') {
-      if (
-        !trusted &&
-        (!view.folder || !view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn))
-      ) {
-        throw new Error('Open a folder in Claude once so it is trusted.')
+      const session = view.board.nodes.find(
+        (n) => n.agent === 'claude' && (n.completedTurn || (n.conversation && clients.has(n.id)))
+      )
+      const folder = trusted || (session && (session.folder || view.folder))
+      if (!folder) {
+        throw new Error('Waiting for a Claude session.')
       }
-      return claudeUsage(trusted || view.folder)
+      return claudeUsage(folder)
     }
     const chat = view.board.nodes.find((n) => n.agent === agent && clients.has(n.id) && !n.closing)
     return chat && !chat.interactive

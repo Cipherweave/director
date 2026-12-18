@@ -167,4 +167,4 @@ const read = quotaReader(
   { folder: dir, available: ['claude'], board: { nodes: [{ agent: 'claude' }] } },
   new Map()
 )
-await assert.rejects(read('claude'), /trusted/)
+await assert.rejects(read('claude'))

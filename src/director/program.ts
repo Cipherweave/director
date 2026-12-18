@@ -4,6 +4,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { launchProgram } from './runtime'
 import { options } from './program-options'
 import { register, remember, tool, transcript } from './program-events'
+import { hookName, recorder } from './signals'
 import { programScreen } from './program-screen'
 import { programPort } from './program-io'
 import { jobRows, reportJob } from '../main/memory/map-computer'
@@ -33,8 +34,8 @@ export function program(
     child.once('exit', (code) => resolve(code === 0))
     child.once('error', () => resolve(false))
   })
+  const record = recorder(screen)
   const guard = programScreen(
-    node,
     task,
     receive,
     (frame) => {
@@ -42,7 +43,8 @@ export function program(
         child.stdin.write(`${JSON.stringify(frame)}\n`)
       }
     },
-    () => closed || child.stdout.readableLength > 0
+    () => closed || child.stdout.readableLength > 0,
+    record
   )
   let buffer = ''
   let output: ((data: string) => void) | undefined
@@ -71,6 +73,7 @@ export function program(
   let started = false
   const off = register(token, async (f) => {
     const name = f.hook_event_name
+    record(`hook ${hookName(name)}`)
     if (closed || !name) {
       return
     }
@@ -78,6 +81,7 @@ export function program(
       return
     }
     if (conversation && f.session_id !== conversation) {
+      record('ignored: session mismatch')
       if (name === 'SessionStart') {
         receive({ failure: 'Session ID changed. Continue from the saved session.' })
       }
@@ -86,7 +90,20 @@ export function program(
     if (!conversation && name !== 'SessionStart') {
       return
     }
+    if (name === 'StatusLine') {
+      if (
+        node.agent === 'claude' &&
+        f.context != null &&
+        Number.isFinite(f.context) &&
+        f.context >= 0 &&
+        f.context <= 100
+      ) {
+        receive({ context: Math.round(f.context) })
+      }
+      return
+    }
     if (!remember(node, f)) {
+      record('ignored: duplicate event')
       return
     }
     conversation = f.session_id
@@ -121,6 +138,7 @@ export function program(
       pendingUser = ''
     } else if (name === 'Stop') {
       if (!turn || (turn.id && f.turn_id && turn.id !== f.turn_id)) {
+        record('ignored: no matching turn')
         return
       }
       const submitted = turn.prompt
@@ -165,8 +183,24 @@ export function program(
       ) {
         receive({ native: { method: 'turn/plan/updated', params: { plan: f.tool_input.plan } } })
       }
-    } else if (name === 'Notification' && f.notification_type === 'idle_prompt') {
-      return
+    } else if (name === 'Notification') {
+      if (f.notification_type === 'idle_prompt') {
+        if (started && !turn) {
+          guard.event('idle_prompt')
+        }
+        return
+      }
+      if (
+        f.notification_type &&
+        ![
+          'permission_prompt',
+          'elicitation_dialog',
+          'elicitation_url_dialog',
+          'agent_needs_input'
+        ].includes(f.notification_type)
+      ) {
+        return
+      }
     }
     guard.event(name)
   })

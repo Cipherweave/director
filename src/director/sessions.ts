@@ -64,8 +64,8 @@ export function sessions(
       nativeEvents(n, view, e.native, update)
     }
     reflect(view, n, e)
-    if (e.screenState === 'ready' && n.agent === 'claude' && !n.completedTurn) {
-      limits.refresh(view, clients)
+    if (n.interactive && n.agent === 'claude' && e.conversation && !e.say) {
+      limits.refresh(view, clients, n.folder || view.folder)
     }
     output(n, e)
     if (e.delta) {

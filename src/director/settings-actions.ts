@@ -1,3 +1,4 @@
+import { configureSignals } from './signals'
 import { ubuntuShare } from './ubuntu'
 import { shell, type BrowserWindow } from 'electron'
 import { discover, root } from './runtime'
@@ -27,6 +28,7 @@ export async function editSettings(
           next[k].folder = temp.folder
         }
       }
+      configureSignals(next)
       settings = next
       for (const x of list) {
         x.view.settings = settings

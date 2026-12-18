@@ -22,6 +22,7 @@ export type Hook = {
   source?: string
   model?: string
   tool_input?: Record<string, unknown>
+  context?: number
   notification_type?: string
 }
 const channels = new Map<string, (f: Hook) => Promise<string | void>>()
@@ -144,6 +145,13 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
         if (p?.type === 'agent_message') {
           if (typeof p.message === 'string' && p.message.trim()) {
             reply.push({ text: p.message })
+          }
+        }
+        if (matched && p?.type === 'token_count') {
+          const total = p.info?.model_context_window
+          const used = p.info?.last_token_usage?.total_tokens
+          if (Number.isFinite(total) && total > 0 && Number.isFinite(used) && used >= 0) {
+            node.context = Math.min(100, Math.round((100 * used) / total))
           }
         }
         if (matched && p?.type === 'token_count' && p.rate_limits) {

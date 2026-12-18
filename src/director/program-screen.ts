@@ -1,28 +1,40 @@
 import { usageScreen } from './usage-screen'
-import { prompt } from './program-options'
-import type { Chat, Command } from './shared'
+import { terminalDialog, terminalReply } from './terminal-dialog'
+import type { Command } from './shared'
 import type { Event } from './provider'
 
 export function programScreen(
-  node: Chat,
   initial: string,
   receive: (e: Event) => void,
   write: (data: object) => void,
-  unread: () => boolean
+  unread: () => boolean,
+  record: (reason: string) => void
 ) {
   const parser = usageScreen()
-  let permit = false,
-    ready = false,
-    closed = false,
+  let idle = '',
     working = false,
-    afterTurn = false
-  let revision = 0
-  let task = initial
-  let state = ''
+    question = false,
+    manual = false,
+    closed = false,
+    screenSeen = false
+  let revision = 0,
+    parsed = 0,
+    task = initial
+  let state: Event['screenState']
+  let settling = false
   let settle: ReturnType<typeof setTimeout> | undefined
   let stale: ReturnType<typeof setTimeout> | undefined
-  function report(next: 'ready' | 'waiting' | 'missing' | 'busy' | 'blocked' | 'idle') {
-    if (state !== next && !closed) {
+  let lastReason = ''
+  function report(next: NonNullable<Event['screenState']>, reason: string) {
+    if (closed) {
+      return
+    }
+    const decision = `ready=${next === 'ready'}: ${reason}`
+    if (lastReason !== decision) {
+      record(decision)
+      lastReason = decision
+    }
+    if (state !== next) {
       state = next
       receive({ screenState: next })
     }
@@ -30,64 +42,87 @@ export function programScreen(
   function missing() {
     clearTimeout(stale)
     clearTimeout(settle)
-    permit = ready = working = false
     task = ''
-    if (state !== 'waiting') {
-      report('missing')
+    idle = ''
+    working = false
+    settling = false
+    if (!question && state !== 'waiting') {
+      report('missing', 'no recent signal')
     }
   }
   function watchdog() {
     clearTimeout(stale)
     stale = setTimeout(missing, 30000)
   }
-  function recognized() {
-    return (
-      !closed && permit && !working && !unread() && prompt(parser.text(), node.agent, afterTurn)
-    )
+  function pending() {
+    return parsed !== revision || unread()
   }
-  function ask(text: string) {
-    if (!ready || !recognized()) {
+  function veto() {
+    return terminalDialog(parser.text())
+  }
+  function check() {
+    if (closed || pending()) {
+      return
+    }
+    const dialog = veto()
+    if (question || dialog) {
+      task = ''
+      clearTimeout(stale)
+      report('waiting', question ? 'permission or question hook' : `screen check failed: ${dialog}`)
+      return
+    }
+    if (working) {
+      report('busy', 'turn in progress')
+      return
+    }
+    if (!idle) {
+      if (state === 'waiting') {
+        report('missing', 'no SessionStart seen')
+        watchdog()
+      }
+      return
+    }
+    if (manual) {
+      report('idle', 'manual terminal input')
+      return
+    }
+    if (!screenSeen || settling) {
+      report('idle', !screenSeen ? 'awaiting first screen' : 'settling after idle hook')
+      return
+    }
+    clearTimeout(stale)
+    report('ready', `${idle}, no dialog`)
+    if (task) {
+      const first = task
+      task = ''
+      try {
+        ask(first)
+      } catch {
+        report('blocked', 'check Terminal before sending')
+      }
+    }
+  }
+  function checkedLine(text: string) {
+    const reason = pending() ? 'terminal output pending' : veto()
+    if (state !== 'ready' || !idle || working || manual || question || closed || reason) {
+      record(`write refused: ${reason || lastReason}`)
       throw new Error('Check the prompt in Terminal before sending.')
     }
     const line = text.replace(/[\r\n]+/g, ' ').trim()
     if (!line || [...line].some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)) {
       throw new Error('Open Terminal to enter this message.')
     }
-    permit = ready = false
+    return line
+  }
+  function ask(text: string) {
+    const line = checkedLine(text)
+    idle = ''
     working = true
-    report('busy')
+    report('busy', 'guarded submit')
     watchdog()
     write({ data: `${line}\r` })
   }
-  function check() {
-    if (closed) {
-      return
-    }
-    clearTimeout(settle)
-    ready = false
-    const current = revision
-    if (!permit || working) {
-      return
-    }
-    settle = setTimeout(() => {
-      if (closed || current !== revision || !permit || working) {
-        return
-      }
-      clearTimeout(stale)
-      ready = true
-      if (task) {
-        const first = task
-        task = ''
-        try {
-          ask(first)
-        } catch {
-          report('blocked')
-        }
-      } else {
-        report('ready')
-      }
-    }, 2000)
-  }
+  record('ready=false: no SessionStart seen')
   watchdog()
   return {
     ask,
@@ -96,32 +131,40 @@ export function programScreen(
       if (closed) {
         return
       }
+      clearTimeout(settle)
+      settling = false
+      question = false
+      manual = false
+      idle = ''
       watchdog()
-      if (name === 'SessionStart' || name === 'Stop') {
-        afterTurn = name === 'Stop'
+      if (name === 'SessionStart' || name === 'Stop' || name === 'idle_prompt') {
+        idle = name
         working = false
-        permit = true
+        settling = true
         if (!task) {
-          clearTimeout(stale)
-          report('idle')
+          report('idle', `${name} received`)
         }
+        // Start the guard interval once per hook. Repaints and resize events never restart it.
+        settle = setTimeout(() => {
+          settling = false
+          check()
+        }, 2000)
         check()
+      } else if (name === 'PermissionRequest' || name === 'Notification') {
+        question = true
+        working = false
+        report('waiting', 'permission or question hook')
       } else {
-        permit = ready = false
-        if (name === 'PermissionRequest' || name === 'Notification') {
-          working = false
-          report('waiting')
-        } else {
-          working = true
-          report('busy')
-        }
+        working = true
+        report('busy', 'turn in progress')
       }
     },
     feed(data: Buffer) {
       const current = ++revision
-      ready = false
       parser.feed(data, () => {
-        if (!closed && revision === current) {
+        if (!closed && current === revision) {
+          parsed = current
+          screenSeen = true
           check()
         }
       })
@@ -136,27 +179,27 @@ export function programScreen(
         c.y &&
         [c.x, c.y].every((v) => Number.isInteger(v) && v > 0 && v <= 600)
       ) {
-        ready = false
         parser.resize(c.x, c.y)
         write({ cols: c.x, rows: c.y })
         check()
       }
       if (c.action === 'slash' && c.text) {
-        if (
-          !ready ||
-          !recognized() ||
-          [...c.text].some((k) => k.charCodeAt(0) < 32 || k.charCodeAt(0) === 127)
-        ) {
-          throw new Error('Check the prompt in Terminal before sending.')
-        }
-        ready = permit = false
-        write({ data: `${c.text}\r` })
-        return
+        const line = checkedLine(c.text)
+        manual = true
+        report('idle', 'manual terminal input')
+        write({ data: `${line}\r` })
       }
       if (c.action === 'input' && c.text) {
-        task = ''
-        permit = ready = false
-        clearTimeout(settle)
+        if (!terminalReply(c.text)) {
+          task = ''
+          manual = c.text !== String.fromCharCode(27)
+          record(manual ? 'input from Terminal' : 'escape from Terminal')
+          if (manual && state === 'ready') {
+            report('idle', 'manual terminal input')
+          }
+        } else {
+          record('terminal protocol reply')
+        }
         write({ data: c.text })
       }
     },

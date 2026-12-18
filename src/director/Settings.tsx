@@ -302,6 +302,30 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 New Directors, managers and helpers open the program’s own screen. Existing sessions
                 keep their current mode.
               </p>
+              <label className="line">
+                Record signals
+                <Switch
+                  aria-label="Record signals"
+                  checked={!!s.recordSignals}
+                  onCheckedChange={(recordSignals) => save({ recordSignals })}
+                />
+              </label>
+              <p>
+                Save event names and readiness decisions in signals.log in the data folder. Messages
+                and paths are excluded.
+              </p>
+              <label className="line">
+                Claude context ring
+                <Switch
+                  aria-label="Claude context ring"
+                  checked={!!s.claudeContext}
+                  onCheckedChange={(claudeContext) => save({ claudeContext })}
+                />
+              </label>
+              <p>
+                Use the program’s status line to report context usage for new terminal sessions.
+                This replaces any custom status line in those sessions.
+              </p>
             </section>
           )}
           {page === 'Connectors' && (
