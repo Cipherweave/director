@@ -11,11 +11,15 @@ export function Bar({
   view,
   node,
   settings,
+  showing,
+  change,
   back
 }: {
   view: View
   node?: Chat
   settings: () => void
+  showing: boolean
+  change: (v: boolean) => void
   back: () => void
 }) {
   const [confirm, set] = useState<Tab>()
@@ -75,6 +79,19 @@ export function Bar({
         )}
       />
       <span className="spacer" />
+      {!terminal && node?.interactive && (
+        <div className="screen-toggle">
+          {['Terminal', 'Chat'].map((label, i) => (
+            <button
+              key={label}
+              aria-pressed={showing === (i === 0)}
+              onClick={() => change(i === 0)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
       {terminal && view.paused && (
         <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
           Continue all
@@ -93,6 +110,7 @@ export function Bar({
           aria-label="Reload"
           title={`Reload ${node.name}`}
           disabled={
+            (node.interactive && !node.ready) ||
             node.state === 'Working' ||
             node.state === 'Paused' ||
             !!node.question ||

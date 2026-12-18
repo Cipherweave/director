@@ -1,3 +1,4 @@
+import { preview as imagePreview } from './upload'
 import { account } from './accounts'
 import { clipboard, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
@@ -35,6 +36,9 @@ export function controller(
     }
     const model = pref?.agent === agent ? (pref.model ?? '') : known[agent][0].id
     const director = old ?? makeChat('Director', agent, model)
+    if (!old) {
+      director.interactive = view.settings?.realTerminal !== false
+    }
     if (old) {
       host.close(old)
     } else {
@@ -159,12 +163,25 @@ export function controller(
       case 'stop':
         if (n) {
           host.close(n)
-          n.state = 'Stopped'
+          n.state = n.interactive ? 'Paused' : 'Stopped'
           n.line = 'Stopped'
         }
         break
+      case 'preview': {
+        const file = view.board.nodes
+          .flatMap((x) => x.messages)
+          .flatMap((m) => m.files ?? [])
+          .find((f) => f.key === text && f.type.startsWith('image/'))
+        if (file) {
+          return imagePreview(file)
+        }
+        throw new Error('Image unavailable.')
+      }
       case 'send':
-        if (n && text) {
+        if (text.startsWith('/')) {
+          throw new Error('Use the command menu in Chat.')
+        }
+        if (n && (text || c.files?.length)) {
           if (!n.parent && view.draft && !host.active(n.id)) {
             await prepare(c)
             if (view.blocked) {
@@ -172,7 +189,7 @@ export function controller(
               throw new Error(view.blocked)
             }
           }
-          host.say(n, text)
+          host.say(n, text, 'You', c.files)
         }
         break
       case 'answer':
@@ -209,6 +226,12 @@ export function controller(
           await host.preflight()
           for (const x of pending) {
             if (x.state === 'Paused' && view.board.nodes.includes(x)) {
+              if (x.interactive) {
+                host.launch(x, '', true)
+                x.restored = false
+                update()
+                continue
+              }
               host.say(
                 x,
                 'Continue the work interrupted when Director closed. Check current progress before repeating any step.'

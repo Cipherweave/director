@@ -1,0 +1,468 @@
+.chat .messages {
+  min-height: 0;
+  overflow: auto;
+  flex: 1 1 0;
+  display: block;
+  scroll-padding-bottom: 16px;
+}
+.chat .messages article {
+  display: flow-root;
+  min-height: 100%;
+  padding-bottom: 16px;
+  overflow-wrap: anywhere;
+}
+.messages article > :last-child,
+.messages .answer > :last-child {
+  margin-bottom: 0;
+}
+.chat .summary {
+  min-height: 20px;
+  margin: 0 4px 8px;
+  gap: 8px;
+}
+.chat .summary > span:last-child {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  min-width: 0;
+  flex: 1;
+}
+.chat .composer {
+  position: relative;
+  padding: 12px;
+}
+.chat .composer textarea {
+  field-sizing: content;
+  min-height: 48px;
+  height: auto;
+  max-height: 22vh;
+  overflow: auto;
+}
+.chat .answer {
+  margin: 8px 0 20px;
+  line-height: 1.6;
+}
+.answer :is(p, ol, ul, pre, blockquote, .table-scroll, .snippet, h1, h2, h3, h4) {
+  margin: 8px 0;
+  white-space: normal;
+}
+.answer :is(h1, h2, h3, h4) {
+  font: inherit;
+  font-weight: 600;
+}
+.answer :is(ol, ul) {
+  padding-left: 24px;
+  list-style: revert;
+}
+.answer code,
+.answer pre {
+  font: var(--text-sm)/1.6 var(--font-mono);
+}
+.answer :not(pre) > code {
+  background: var(--muted);
+  border-radius: var(--radius-sm);
+  padding: 0 4px;
+}
+.answer .snippet,
+.answer .table-scroll {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: auto;
+}
+.answer .snippet {
+  background: var(--muted);
+  padding: 8px 12px;
+}
+.answer .snippet button {
+  display: flex;
+  margin-left: auto;
+}
+.answer .snippet pre {
+  white-space: pre;
+  margin: 4px 0;
+  overflow: auto;
+}
+.answer table {
+  width: 100%;
+  text-align: left;
+  font-size: var(--text-sm);
+}
+.answer :is(td, th) {
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.answer th {
+  background: var(--muted);
+}
+.answer a {
+  color: var(--foreground);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+button.choice,
+.session-pickers .folder-choice {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 32px;
+  padding: 4px 8px;
+  cursor: pointer;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-md);
+}
+.choice svg {
+  flex: none;
+}
+.choice span,
+.director-menu button > span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+button.choice:hover,
+button.choice[data-state='open'] {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.director-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  width: min(344px, calc(100vw - 24px));
+  max-width: var(--chat-width, 100vw);
+  max-height: min(70vh, var(--radix-popover-content-available-height, 70vh));
+  padding: 8px;
+  overflow: auto;
+  font: 400 var(--text-sm)/20px var(--font-sans);
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border);
+  z-index: 160;
+}
+.director-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  text-align: left;
+  gap: 8px;
+  flex: none;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+  font: inherit;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.director-menu :is(small, strong) {
+  display: block;
+  padding: 4px 8px;
+  font-size: var(--text-2xs, 11px);
+  font-weight: 500;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.director-menu button small {
+  padding: 0;
+  flex: none;
+  font-weight: 400;
+}
+.director-menu button:is(:hover, :focus-visible),
+.director-menu .programs button[aria-pressed='true'] {
+  background: var(--accent);
+  color: var(--foreground);
+  outline: none;
+}
+.director-menu hr {
+  margin: 4px 8px;
+  border-color: var(--border);
+}
+.director-menu .options {
+  overflow: auto;
+  min-height: 0;
+}
+.director-menu.models,
+.director-menu.choices {
+  max-height: min(320px, var(--radix-popover-content-available-height));
+}
+.director-menu input {
+  margin-bottom: 4px;
+  height: 32px;
+  padding: 4px 8px;
+  font: inherit;
+  flex: none;
+}
+.director-menu .programs {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.director-menu .programs button {
+  flex: 1;
+  justify-content: center;
+}
+.director-menu.tab-choices:not(.folders) {
+  width: 184px;
+}
+.director-menu.folders form {
+  padding: 4px 8px;
+  gap: 8px;
+}
+.director-menu.folders input {
+  margin: 0;
+  min-width: 0;
+  flex: 1;
+}
+.director-menu.folders form button {
+  width: auto;
+}
+.director-menu.folders small {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+}
+.director-menu.folders button span {
+  flex: none;
+  max-width: 50%;
+}
+.director-menu.slash {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  max-height: 40vh;
+  width: fit-content;
+  max-width: 100%;
+}
+.director-menu.slash p {
+  margin: 4px 8px;
+}
+.director-menu.connector-popover .connector-list > div {
+  padding: 0 8px;
+  height: 32px;
+}
+.work-tab[data-active='true'] {
+  background: color-mix(in srgb, var(--foreground) 14%, var(--background));
+  font-weight: 500;
+}
+.work-tab [role='tab'] {
+  max-width: 240px;
+  height: 32px;
+  gap: 8px;
+  padding-right: 28px;
+}
+.chat .plain-shell {
+  padding: 12px;
+  background: var(--background);
+  color: var(--foreground);
+}
+.shell-surface .xterm-viewport {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+.shell-surface .xterm,
+.shell-surface .xterm-viewport {
+  background: var(--background) !important;
+}
+.terminal-mode .am-scroll {
+  display: none !important;
+}
+.terminal-mode .terminal-note {
+  display: grid;
+  place-items: center;
+  position: static;
+  flex: 1;
+  text-align: center;
+  font-size: var(--text-xs);
+}
+.terminal-mode .am-toolbar {
+  opacity: 1;
+}
+:root[data-reduced='false'] .thinking .progressWords svg {
+  animation: directorSpin 1s linear infinite;
+  transform-origin: center;
+  transform-box: fill-box;
+}
+:root[data-reduced='false'] .thinking .progressWords > span {
+  animation: directorSweep 1.75s linear infinite;
+  background-image: linear-gradient(
+    105deg,
+    var(--muted-foreground) 35%,
+    var(--foreground) 50%,
+    var(--muted-foreground) 65%
+  );
+  background-size: 220% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.files,
+.files > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.files {
+  flex-wrap: wrap;
+  margin-bottom: 8px;
+  max-height: 16vh;
+  overflow: auto;
+}
+.files > div {
+  background: var(--muted);
+  border-radius: var(--radius-md);
+  padding: 4px 8px;
+  font-size: var(--text-xs);
+}
+.files > div span {
+  max-width: 180px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.files button img {
+  height: 44px;
+  width: 56px;
+  object-fit: cover;
+  border-radius: var(--radius-sm);
+}
+.files dialog {
+  margin: auto;
+  background: var(--background);
+  padding: 8px;
+  border-radius: var(--radius-lg);
+  cursor: zoom-out;
+}
+.files dialog img {
+  max-height: 88vh;
+  max-width: 88vw;
+  object-fit: contain;
+}
+.files small {
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+}
+.composer button[aria-label='Attach files'] {
+  padding: 8px;
+  cursor: pointer;
+  color: var(--muted-foreground);
+}
+.files button {
+  cursor: pointer;
+}
+.work-tab button[role='tab'] {
+  padding-block: 4px;
+}
+.director-menu.folders button {
+  gap: 8px;
+}
+.am-new-manager footer button:disabled {
+  opacity: 1;
+  background: var(--muted);
+  color: var(--muted-foreground);
+}
+.am-new-manager :is(input, textarea)::placeholder,
+.chat .composer textarea::placeholder {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+.am-new-manager form {
+  gap: 12px;
+}
+.am-team .am-ask {
+  padding-block: 4px;
+}
+.am-team .am-fold[data-open='true'] > div {
+  overflow: visible;
+}
+:root:not(.dark) :is(.director-menu, .composer, .chat, aside, .settings-page, .am-detail) {
+  --muted-foreground: color-mix(in srgb, var(--foreground) 72%, var(--background));
+}
+:root:not(.dark) .am-ask .am-go {
+  color: color-mix(in srgb, var(--destructive) 80%, var(--foreground)) !important;
+}
+.chat > footer {
+  padding-top: 16px;
+}
+.chat .messages article {
+  padding-bottom: 0;
+}
+.chat .messages article > :last-child,
+.chat .messages article > :last-child > .answer:last-child {
+  margin-bottom: 0;
+}
+.chat .messages {
+  scroll-padding-bottom: 0;
+}
+.chat .reload:disabled {
+  opacity: 1;
+  color: var(--muted-foreground);
+  border-color: var(--border);
+}
+.settings-body [role='radiogroup'] {
+  width: max-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.settings-body [role='radio'] {
+  flex: none;
+  white-space: nowrap;
+  height: 32px;
+  padding-inline: 12px;
+}
+.chat .messages article {
+  padding-bottom: 4px;
+}
+.director-menu.folders button:has(small) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.director-menu.folders button small {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: left;
+}
+.director-menu.folders button > span {
+  width: 44%;
+}
+.director-menu .options button:has(small) > span {
+  width: 88px;
+}
+.director-menu .options button small {
+  margin-right: auto;
+}
+.workspace-tabs:has(.work-tab:nth-child(2)) {
+  flex: 1;
+  gap: 4px;
+}
+.tab-track:has(.work-tab:nth-child(2)) {
+  flex: 1;
+  gap: 4px;
+  scroll-snap-type: x mandatory;
+}
+.tab-track:has(.work-tab:nth-child(2)) .work-tab {
+  flex: 0 0 var(--tab-width, 192px);
+  scroll-snap-align: start;
+}
+.tab-track:has(.work-tab:nth-child(2)) [role='tab'] {
+  width: 100%;
+  max-width: 100%;
+}
+.chat header .workspace-tabs:has(.work-tab:nth-child(2)) + .spacer {
+  flex: none;
+  width: 0;
+}
+.chat .tab-track:has(.work-tab:nth-child(2)) {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+.chat .tab-track:has(.work-tab:nth-child(2)):hover {
+  scrollbar-color: var(--border) transparent;
+}

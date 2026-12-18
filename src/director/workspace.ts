@@ -1,3 +1,4 @@
+import { termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
 import { editSettings } from './settings-actions'
 import { initial as base } from './preferences'
@@ -7,7 +8,7 @@ import { controller } from './controller'
 import { initialFolder, restore, chooseFolder } from './setup'
 import { runs, archive } from './runs'
 import { automaticLimits } from './quota'
-import { openLink, terminal } from './terminal'
+import { terminal, openLink } from './terminal'
 import type { Command, View } from './shared'
 export type Entry = ReturnType<typeof controller> & { shell?: ReturnType<typeof terminal> }
 export function workspace(
@@ -213,6 +214,7 @@ export function workspace(
       case 'accounts':
       case 'roles':
       case 'theme':
+      case 'openFolder':
       case 'openData':
       case 'chooseDefault':
         settings = await editSettings(c, e, list, settings, win)
@@ -265,14 +267,11 @@ export function workspace(
     if (c.action === 'runs') {
       return runs(current().view).filter((row) => !find(row.id))
     }
-    if (c.action === 'link' && c.id === active && selected().shell) {
+    if (c.action === 'web') {
       return openLink(c.text ?? '')
     }
-    if (c.action === 'paste' && c.id === active && selected().shell) {
-      return win.webContents.paste()
-    }
-    if (['attach', 'size', 'input'].includes(c.action)) {
-      return find(c.id ?? '')?.shell?.send(c)
+    if (['link', 'paste', 'attach', 'size', 'input', 'attachment'].includes(c.action)) {
+      return termAction(c, win, selected(), find(c.id ?? ''))
     }
     if (['sample', 'models', 'limits', 'about', 'account'].includes(c.action)) {
       return current().act(c)

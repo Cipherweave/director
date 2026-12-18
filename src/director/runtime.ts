@@ -16,7 +16,6 @@ import { runProcess, spawnProcess } from '@orca/process-host'
 import { resolveWindowsCmdShim } from '../packages/process-host/src/windows-cmd-shim-resolution'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import type { Program, View } from './shared'
-
 export const portable = process.env.DIRECTOR_PACKAGED === '1'
 export const windows = process.platform === 'win32'
 const env = process.env
@@ -264,7 +263,7 @@ export function launchProgram(
   folder: string,
   agent: Program,
   args: readonly string[],
-  mode: 'session' | 'list' | 'pty' | 'auth',
+  mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
   token?: string
 ) {
   if (!portable) {
@@ -295,7 +294,6 @@ export function stopProgram(child: ReturnType<typeof launchProgram>) {
     child.kill()
   }
 }
-
 export function shellEnvironment() {
   return { base: privateEnv(), path: paths.join(delimiter), bin, foreign, guest, ubuntu }
 }

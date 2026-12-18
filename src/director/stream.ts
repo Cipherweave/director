@@ -1,5 +1,5 @@
 import { step } from './activity'
-import type { Chat } from './shared'
+import { add, type View, type Chat } from './shared'
 import type { Event } from './provider'
 
 export function settle(n: Chat, failed: boolean, id?: string) {
@@ -9,6 +9,32 @@ export function settle(n: Chat, failed: boolean, id?: string) {
     }
   }
   n.writing = false
+}
+export function reflect(view: View, n: Chat, e: Event) {
+  if (e.user) {
+    add(n, e.user, 'You')
+    if (!n.parent) {
+      view.draft = false
+    }
+  }
+  if (!e.screenState) {
+    return
+  }
+  n.ready = e.screenState === 'ready'
+  n.question = e.screenState === 'waiting' || e.screenState === 'missing'
+  if (n.question) {
+    n.state = 'Waiting for you'
+    n.line = e.screenState === 'missing' ? 'No recent signal' : 'Waiting for you in Terminal'
+  } else if (n.ready) {
+    n.state = n.parent && !n.kept && n.completedTurn ? 'Done' : 'Idle'
+    n.line = 'Ready'
+  } else {
+    n.state = 'Working'
+    n.line = 'Working'
+    if (!n.parent) {
+      view.draft = false
+    }
+  }
 }
 export function output(n: Chat, e: Event) {
   if (e.connectors) {

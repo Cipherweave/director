@@ -1,7 +1,7 @@
 import type { Preferences } from './preferences'
 import type { Tab } from '../../design/agent-map/Tabs'
-import { defaultRoles as defaults } from '../shared/agent-map/roles'
-export { defaults }
+const note = 'Map and checklist commands: director orchestration help'
+export const defaults = {director: note, manager: note}
 export function installation(view: View) {
   return view.windows && !view.wsl
     ? {
@@ -17,9 +17,31 @@ const installCommands = {
 import type { AgentBoard, AgentNode } from '../shared/agent-map/types'
 import type { Resources } from '../shared/agent-map/resources'
 export type Program = 'claude' | 'codex'
+export type Stored = { name: string; type: string; key: string }
+export type Upload = { name: string; type: string; bytes: Uint8Array }
+export function checkUploads(files: Upload[]) {
+  if (
+    files.length > 8 ||
+    files.reduce((sum, f) => sum + f.bytes.byteLength, 0) > 20000000 ||
+    files.some(
+      (f) =>
+        !(f.bytes instanceof Uint8Array) ||
+        f.name.length > 255 ||
+        (f.type.startsWith('image/') &&
+          (!/^image\/(png|jpeg|webp|gif)$/.test(f.type) || f.bytes.length > 5000000))
+    )
+  ) {
+    throw new Error('Choose up to 8 files, 20 MB total and 5 MB per image.')
+  }
+}
 export type Chat = AgentNode & {
   agent: Program
   folder?: string
+  interactive?: boolean
+  screen?: string
+  ready?: boolean
+  eventIds?: string[]
+  transcriptCursor?: { session: string; bytes: number }
   conversation?: string
   connectors?: { name: string; status: string }[]
   restored?: boolean
@@ -27,6 +49,7 @@ export type Chat = AgentNode & {
     at?: number
     from: string
     text: string
+    files?: Stored[]
     speed?: string
     tool?: boolean
     command?: string
@@ -61,6 +84,7 @@ export type Plan = {
 export type View = {
   settings?: Preferences
   dataPath?: string
+  screens?: string[]
   tabs?: Tab[]
   paused?: boolean
   active?: string
@@ -87,6 +111,8 @@ export type View = {
 }
 export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {
+  files?: Upload[]
+  bytes?: Uint8Array
   action: string
   run?: string
   settings?: Preferences
@@ -128,10 +154,13 @@ export function saveBoard(board: Board) {
       ...n,
       pending: undefined,
       writing: undefined,
+      screen: undefined,
+      ready: undefined,
       connectors: undefined,
-      messages: n.messages.map(({ text, from, at, tool, result, speed }) => ({
+      messages: n.messages.map(({ text, from, at, tool, result, speed, files }) => ({
         text,
         speed,
+        files,
         from,
         at,
         tool,

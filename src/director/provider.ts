@@ -1,4 +1,5 @@
 import { servers } from './connectors-data'
+import { program } from './program'
 import { claudeFrame } from './claude'
 import type { Frame } from './frame'
 import { randomUUID } from 'node:crypto'
@@ -8,35 +9,23 @@ import { jobRows, reportJob } from '../main/memory/map-computer'
 import { registerAgentProcess, noteAgentProcessChat } from '../main/memory/agent-process-registry'
 import { codexActivity } from './activity'
 import { observe } from './usage'
-import type { Chat } from './shared'
+import { content } from './upload'
+import type { Stored, Chat } from './shared'
 
-export type Event = {
-  connectors?: Chat['connectors']
-  conversation?: string
-  rejected?: boolean
-  delta?: string
-  toolId?: string
-  finished?: string
-  failed?: boolean
-  say?: string
-  note?: string
-  command?: string
-  effort?: string
-  tasks?: number
-  done?: boolean
-  failure?: string
-  question?: string
-  answer?: (ok: boolean) => void
-  context?: number
-  model?: string
-}
+import type { Event } from './frame'
+export type { Event } from './frame'
 export function provider(
   folder: string,
   node: Chat,
   prompt: string,
   receive: (e: Event) => void,
-  resume?: string
+  resume?: string,
+  role?: string,
+  initial: Stored[] = []
 ) {
+  if (node.interactive) {
+    return program(folder, node, prompt, receive, resume, role)
+  }
   let seeking = !!resume
   const token = randomUUID()
   const claude = node.agent === 'claude'
@@ -95,25 +84,27 @@ export function provider(
     }
   }
   let queued = ''
+  let pending = initial
   let thread = '',
     id = 2
   const notify = (method: string, params: unknown) => send({ method, params, id: ++id })
-  function ask(text: string) {
+  function ask(text: string, files: Stored[] = []) {
     if (claude) {
       send({
         type: 'user',
-        message: { role: 'user', content: text },
+        message: { role: 'user', content: content(text, files, folder, true) },
         parent_tool_use_id: null,
         session_id: ''
       })
     } else if (thread) {
       notify('turn/start', {
         threadId: thread,
-        input: [{ type: 'text', text }],
+        input: content(text, files, folder, false),
         ...(node.effort ? { effort: node.effort } : {})
       })
     } else {
       queued = text
+      pending = files
     }
   }
   let limitsReply: ((ok: boolean) => void) | undefined
@@ -205,8 +196,9 @@ export function provider(
       if (f.result.model) {
         receive({ model: f.result.model })
       }
-      if (prompt || queued) {
-        ask(prompt || queued)
+      if (prompt || queued || pending.length) {
+        ask(prompt || queued, pending)
+        pending = []
       }
     }
     if (f.method === 'account/rateLimits/updated' && f.params) {
@@ -272,8 +264,8 @@ export function provider(
     }
   })
   if (claude) {
-    if (prompt) {
-      ask(prompt)
+    if (prompt || initial.length) {
+      ask(prompt, initial)
     }
   } else {
     send({
@@ -284,6 +276,7 @@ export function provider(
   }
   return {
     token,
+    screen: undefined,
     ask,
     stop,
     readLimits,

@@ -1,3 +1,4 @@
+import { Picker } from './Picker'
 import { useEffect, useState } from 'react'
 import { Connectors } from './Connectors'
 import { ArrowLeft } from 'lucide-react'
@@ -24,7 +25,8 @@ const sections = [
   'Notifications',
   'Limits and computer',
   'About',
-  'Connectors'
+  'Connectors',
+  'Agents'
 ]
 function Accounts({ view }: { view: View }) {
   const [status, set] = useState<Record<string, string>>({})
@@ -109,6 +111,9 @@ function Roles({ view }: { view: View }) {
         </label>
       ))}
       {!valid && <p>Use up to 120 words per role to save changes.</p>}
+      <Button variant="outline" onClick={() => change({director:'',manager:''})}>
+        Add nothing
+      </Button>
       <Button variant="outline" onClick={() => change(defaults)}>
         Restore defaults
       </Button>
@@ -216,22 +221,24 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
             <>
               <label className="line">
                 Shell for new tabs
-                <select value={s.shell} onChange={(e) => save({ shell: e.target.value })}>
-                  {(view.windows && !view.wsl
+                <Picker
+                  label="Shell"
+                  value={String(s.shell)}
+                  choose={(v) => save({ shell: v })}
+                  rows={(view.windows && !view.wsl
                     ? ['Default', 'PowerShell', 'Command Prompt']
                     : ['Default', 'bash', 'zsh', 'sh']
-                  ).map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
+                  ).map((v) => ({ id: String(v), label: String(v) }))}
+                />
               </label>
               <label className="line">
                 Font size
-                <select value={s.font} onChange={(e) => save({ font: Number(e.target.value) })}>
-                  {[12, 14, 16, 18, 20].map((x) => (
-                    <option key={x}>{x}</option>
-                  ))}
-                </select>
+                <Picker
+                  label="Font size"
+                  value={String(s.font)}
+                  choose={(v) => save({ font: Number(v) })}
+                  rows={[12, 14, 16, 18, 20].map((v) => ({ id: String(v), label: String(v) }))}
+                />
               </label>
             </>
           )}
@@ -245,16 +252,15 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
             <>
               <label className="line">
                 Read limits
-                <select
-                  value={s.minutes}
-                  onChange={(e) => save({ minutes: Number(e.target.value) })}
-                >
-                  {[5, 10, 15, 30, 60].map((x) => (
-                    <option key={x} value={x}>
-                      Every {x} minutes
-                    </option>
-                  ))}
-                </select>
+                <Picker
+                  label="Read limits"
+                  value={String(s.minutes)}
+                  choose={(v) => save({ minutes: Number(v) })}
+                  rows={[5, 10, 15, 30, 60].map((v) => ({
+                    id: String(v),
+                    label: `Every ${v} minutes`
+                  }))}
+                />
               </label>
               <p>
                 All tabs share the same room. Director reserves 8% of memory or 1 GB, whichever is
@@ -262,6 +268,22 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 CPU, disk space and plan limits can lower the count.
               </p>
             </>
+          )}
+          {page === 'Agents' && (
+            <section>
+              <label className="line">
+                Real terminal
+                <Switch
+                  aria-label="Real terminal"
+                  checked={s.realTerminal !== false}
+                  onCheckedChange={(realTerminal) => save({ realTerminal })}
+                />
+              </label>
+              <p>
+                New Directors, managers and helpers open the program’s own screen. Existing sessions
+                keep their current mode.
+              </p>
+            </section>
           )}
           {page === 'Connectors' && (
             <>

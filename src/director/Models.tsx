@@ -1,3 +1,4 @@
+import { Picker, modelRows } from './Picker'
 import { missingReading } from './shared'
 import { useEffect, useState } from 'react'
 import { Input } from '@/components/ui/input'
@@ -28,17 +29,15 @@ export function useModels(agent: Program, enabled = true) {
   const choices = [...(list?.length ? list : (known[agent] ?? []))]
   const last = localStorage.getItem(`model.${agent}`)
   const index = choices.findIndex((c) => c.id === last)
-  if (index > 0) {
-    choices.unshift(...choices.splice(index, 1))
-  }
   const preferred =
-    index !== -1 ? choices[0].id : choices.find((c) => c.id === known[agent]?.[0]?.id)?.id
+    index !== -1 ? choices[index].id : choices.find((c) => c.id === known[agent]?.[0]?.id)?.id
   const id = selected?.agent === agent ? selected.id : (preferred ?? '')
   const model = id === 'other' ? custom.trim() : id
   const error =
     id === 'other' && !model ? 'Enter a model ID.' : modelError(agent, model, list ?? [])
   return {
     id,
+    agent,
     model,
     choices,
     custom,
@@ -52,16 +51,13 @@ export function useModels(agent: Program, enabled = true) {
 export function Models({ picker }: { picker: ReturnType<typeof useModels> }) {
   return (
     <div className="model-picker">
-      <select aria-label="Model" value={picker.id} onChange={(e) => picker.choose(e.target.value)}>
-        {picker.id === '' && <option value="">Program default</option>}
-        {picker.choices.map((c) => (
-          <option key={c.id} value={c.id}>
-            {c.label}
-          </option>
-        ))}
-        {picker.id !== '' && <option value="">Program default</option>}
-        <option value="other">Other…</option>
-      </select>
+      <Picker
+        label="Model"
+        filter
+        value={picker.id}
+        rows={[...modelRows(picker.agent, picker.choices), { id: 'other', label: 'Other…' }]}
+        choose={picker.choose}
+      />
       {picker.id === 'other' && (
         <Input
           aria-label="Model ID"

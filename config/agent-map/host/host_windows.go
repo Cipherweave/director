@@ -102,7 +102,7 @@ func run(mode string, args []string) bool {
 	flags := uint32(w.EXTENDED_STARTUPINFO_PRESENT)
 	handles := []w.Handle{w.Handle(r.Fd()), w.Handle(out.Fd()), w.Handle(nul.Fd())}
 	var pc w.Handle
-	console := mode == "pty" || mode == "shell"
+	console := mode == "pty" || (mode == "shell" || mode == "interactive")
 	if console {
 		if kernel.NewProc("CreatePseudoConsole").Find() != nil || w.CreatePseudoConsole(w.Coord{X: 150, Y: 90}, handles[0], handles[1], 0, &pc) != nil {
 			return false
@@ -168,7 +168,7 @@ func run(mode string, args []string) bool {
 			w.TerminateJobObject(job, 1)
 			return false
 		}
-		if mode == "session" && members.refresh(job) {
+		if (mode == "session" || mode == "interactive") && members.refresh(job) {
 			rows := []point{}
 			next := map[uint32]sample{}
 			for _, id := range members.IDs[:members.Count] {

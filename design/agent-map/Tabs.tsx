@@ -5,9 +5,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 export type Tab = {
   id: string
   folder: string
+  title?: string
   terminal?: boolean
   agent?: string
   state: string
+  attention?: boolean
   live?: boolean
   count?: number
 }
@@ -26,6 +28,25 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
   const [open, toggle] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
+    const track = list.current
+    if (!track) {
+      return
+    }
+    const fit = new ResizeObserver(() => {
+      const visible = Math.max(
+        1,
+        Math.floor((track.clientWidth + 4) / (track.clientWidth > 540 ? 200 : 148))
+      )
+      const width = (track.clientWidth + 4) / visible - 4
+      track.style.setProperty('--tab-width', `${width}px`)
+      track
+        .querySelector('[aria-selected=true]')
+        ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+    })
+    fit.observe(track)
+    return () => fit.disconnect()
+  }, [])
+  useEffect(() => {
     list.current
       ?.querySelector('[aria-selected=true]')
       ?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
@@ -42,9 +63,14 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
           }
         }}
       >
-        {tabs.map((t) => {
-          const name = t.terminal ? 'Terminal' : 'Director'
-          const title = `${name} · ${t.folder} · ${t.state}`
+        {tabs.map((t, i) => {
+          const number = tabs.slice(0, i + 1).filter((x) => !!x.terminal === !!t.terminal).length
+          const name = t.terminal
+            ? `Terminal${number > 1 ? ` ${number}` : ''}`
+            : t.title
+              ? `Director · ${t.title}`
+              : `Director${number > 1 ? ` ${number}` : ''}`
+          const title = `${name} · ${t.folder} · ${t.attention ? 'Waiting for you in Terminal' : t.state}`
           return (
             <div
               className="work-tab"
@@ -80,10 +106,7 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
                 ) : (
                   <ClaudeIcon size={16} />
                 )}
-                <span>
-                  {name}
-                  {t.folder ? ` · ${leaf(t.folder)}` : ''}
-                </span>
+                <span>{name}</span>
                 {!t.terminal && <i data-state={t.state} />}
               </button>
               <button
@@ -103,7 +126,7 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
             <Plus />
           </button>
         </PopoverTrigger>
-        <PopoverContent className="tab-choices" align="start">
+        <PopoverContent collisionPadding={12} className="director-menu tab-choices" align="start">
           {[false, true].map((term) => (
             <button
               key={String(term)}
@@ -152,7 +175,12 @@ export function FolderChoice({
           <ChevronDown />
         </button>
       </PopoverTrigger>
-      <PopoverContent className="tab-choices folders" align="start">
+      <PopoverContent
+        collisionPadding={12}
+        side="top"
+        className="director-menu tab-choices folders"
+        align="start"
+      >
         <strong>Folder</strong>
         {recent?.map((path) => (
           <button key={path} title={path} onClick={() => select(path)}>
@@ -160,10 +188,7 @@ export function FolderChoice({
             <small>{path}</small>
           </button>
         ))}
-        <button onClick={() => select('')}>
-          <Folder />
-          Choose a folder…
-        </button>
+        <button onClick={() => select('')}>Choose a folder…</button>
         <form
           onSubmit={(e) => {
             e.preventDefault()

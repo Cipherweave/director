@@ -28,6 +28,7 @@ export function Shell({
     }
     const term = new Terminal({
       scrollback: 10000,
+      fontFamily: getComputedStyle(document.body).getPropertyValue('--font-mono').trim(),
 
       cursorBlink: true,
       allowProposedApi: false
@@ -44,6 +45,27 @@ export function Shell({
       })
     )
     term.open(root)
+    const insert = async (files: File[]) => {
+      for (const file of files) {
+        const text = bridge.path(file)
+        if (!text && (!file.type.startsWith('image/') || file.size > 25 * 1024 * 1024)) {
+          continue
+        }
+        const bytes = text ? undefined : new Uint8Array(await file.arrayBuffer())
+        term.paste(await command<string>({ action: 'attachment', id, text, bytes }))
+      }
+    }
+    function files(e: ClipboardEvent | DragEvent) {
+      const data = 'clipboardData' in e ? e.clipboardData : e.dataTransfer
+      if (data?.files.length) {
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        void insert(Array.from(data.files)).catch(report)
+      }
+    }
+    root.addEventListener('paste', files, true)
+    root.addEventListener('dragover', (e) => e.preventDefault())
+    root.addEventListener('drop', files, true)
     const off = bridge.output((key, text) => {
       if (key === id) {
         term.write(text)
@@ -80,12 +102,26 @@ export function Shell({
     const observer = new ResizeObserver(resize)
     observer.observe(root)
     function theme() {
-      const style = getComputedStyle(document.body)
-      term.options.theme = {
-        background: style.backgroundColor,
-        foreground: style.color,
-        cursor: style.color
+      const swatch = document.createElement('span')
+      root?.append(swatch)
+      function color(token: string) {
+        swatch.style.color = `var(--${token})`
+        return getComputedStyle(swatch).color
       }
+      term.options.theme = {
+        background: color('background'),
+        foreground: color('foreground'),
+        cursor: color('primary'),
+        cursorAccent: color('background'),
+        selectionBackground: color('accent'),
+        black: color('muted-foreground'),
+        white: color('foreground'),
+        red: color('destructive'),
+        green: color('status-success'),
+        blue: color('primary'),
+        yellow: color('status-warning')
+      }
+      swatch.remove()
     }
     const colors = new MutationObserver(theme)
     colors.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
@@ -93,6 +129,8 @@ export function Shell({
     resize()
     send('attach', id)
     return () => {
+      root.removeEventListener('paste', files, true)
+      root.removeEventListener('drop', files, true)
       colors.disconnect()
       observer.disconnect()
       off()

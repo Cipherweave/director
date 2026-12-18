@@ -12,8 +12,15 @@ export function describe(e: Entry) {
   const working = nodes.some((n) => n.state === 'Working' || e.host.changing(n.id))
   return {
     id: e.view.board.run,
+    title: nodes[0]?.messages
+      .find((m) => m.from === 'You')
+      ?.text.trim()
+      .split(/\s+/)
+      .slice(0, 6)
+      .join(' '),
     folder,
     terminal,
+    attention: nodes.some((n) => n.interactive && n.state === 'Waiting for you'),
     live: !!e.shell,
     count,
     agent: nodes[0]?.agent,
@@ -62,6 +69,7 @@ export function renderView(
     ...v,
     paused: list.some((e) => e.view.board.nodes.some((n) => !n.archived && n.state === 'Paused')),
     dataPath: root,
+    screens: list.flatMap((e) => e.view.board.nodes.flatMap((n) => (n.screen ? [n.screen] : []))),
     tabs: list.map(describe),
     active,
     recent,

@@ -21,9 +21,7 @@ export function Connectors({ node }: { node?: Chat }) {
 
 export function ConnectorButton({ node }: { node: Chat }) {
   const count = node.connectors?.length ?? 0
-  if (!count) {
-    return null
-  }
+
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -36,7 +34,7 @@ export function ConnectorButton({ node }: { node: Chat }) {
           {count}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="connector-popover">
+      <PopoverContent align="end" collisionPadding={12} className="director-menu connector-popover">
         <strong>Connectors</strong>
         <Connectors node={node} />
       </PopoverContent>

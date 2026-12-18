@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import { Sun, Moon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ProgramFooter } from './ProgramFooter'
 import { Shell } from './Shell'
 import { Bar } from './Bar'
 import { SettingsPage } from './Settings'
@@ -27,6 +28,7 @@ import '../../design/agent-map/stats.css'
 import './style.css'
 import './caption.css'
 import './workspace.css'
+import './surface.css'
 
 function Workspace({ view, about }: { view: View; about: () => void }) {
   usePanes()
@@ -63,11 +65,20 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
     void command({ action: 'select', id, run: view.board.run }).catch(() => {})
     toggle(true)
   }
+  const [views, chooseView] = useState<Record<string, boolean>>({})
+  const showing = !!node?.interactive && !term && views[node.id] !== false
   const visible = mapBoard(board, now)
   return (
     <main className={small ? '' : 'mapOnly'}>
       <section className="chat">
-        <Bar view={view} node={node} settings={about} back={() => toggle(false)} />
+        <Bar
+          showing={showing}
+          change={(v) => chooseView({ ...views, [node.id]: v })}
+          view={view}
+          node={node}
+          settings={about}
+          back={() => toggle(false)}
+        />
         {tabs
           .filter((t) => t.terminal)
           .map((t) => (
@@ -79,11 +90,27 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
               font={view.settings?.font ?? 14}
             />
           ))}
+        {view.screens?.map((key) => (
+          <Shell
+            key={key}
+            tab={{ id: key, live: true, state: '', folder: '' }}
+            active={showing && node.screen === key}
+            font={view.settings?.font ?? 14}
+            recent={[]}
+          />
+        ))}
+        {showing && (
+          <ProgramFooter
+            node={node}
+            view={view}
+            chat={() => chooseView({ ...views, [node.id]: false })}
+          />
+        )}
         {!term &&
+          !showing &&
           (node ? (
             <Conversation
               key={view.board.run}
-              now={now}
               view={view}
               node={node}
               pick={pick}
@@ -95,14 +122,16 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
               <Welcome key={view.board.run} view={view} />
             </div>
           ))}
-        <button
-          className="settings-gear"
-          title="Settings (Ctrl+,)"
-          aria-label="Settings"
-          onClick={about}
-        >
-          <Settings />
-        </button>
+        {!term && (
+          <button
+            className="settings-gear"
+            title="Settings (Ctrl+,)"
+            aria-label="Settings"
+            onClick={about}
+          >
+            <Settings />
+          </button>
+        )}
       </section>
       <aside>
         <Team
@@ -168,12 +197,37 @@ function App() {
       if (e.ctrlKey && e.key === ',') {
         e.preventDefault()
         showSettings((x) => !x)
-      } else if (e.key === 'Escape') {
+      } else if (
+        e.key === 'Escape' &&
+        !e.defaultPrevented &&
+        !document.querySelector('[data-radix-popper-content-wrapper]')
+      ) {
         showSettings(false)
       }
     }
+    const navigate = (e: KeyboardEvent) => {
+      if (!['ArrowDown', 'ArrowUp'].includes(e.key)) {
+        return
+      }
+      const menu = (e.target as HTMLElement)?.closest?.('.director-menu')
+      if (!menu) {
+        return
+      }
+      const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:not(:disabled)'))
+      if (items.length) {
+        e.preventDefault()
+        const i = items.indexOf(e.target as HTMLButtonElement)
+        items[
+          e.key === 'ArrowDown' ? (i + 1) % items.length : i <= 0 ? items.length - 1 : i - 1
+        ].focus()
+      }
+    }
+    window.addEventListener('keydown', navigate)
     window.addEventListener('keydown', shortcut, true)
-    return () => window.removeEventListener('keydown', shortcut, true)
+    return () => {
+      window.removeEventListener('keydown', navigate)
+      window.removeEventListener('keydown', shortcut, true)
+    }
   }, [])
   useEffect(() => {
     const root = document.documentElement

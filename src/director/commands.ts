@@ -75,6 +75,20 @@ export function flags(args: string[]) {
     return value ?? ''
   }
 }
+export const help = {
+  command: 'director orchestration',
+  examples: [
+    'resources --json',
+    'worker-start --task-title "Review" --spec "Check the change"',
+    'checklist --json',
+    'checklist --area "Review" --add "Read patch" --why "Check changes" --done-when "Reviewed"',
+    'checklist --id ID --revision 0 --set doing --progress "Reading"',
+    'checklist --id ID --revision 1 --set done --proof "Reviewed"',
+    'task-update --note "Checking the patch"',
+    'manager-message --name "Review" --spec "Report progress"',
+    'manager-remove --name "Review"'
+  ]
+}
 export function checklist(board: Board, n: Chat, arg: ReturnType<typeof flags>) {
   const id = arg('id', false)
   if (id) {

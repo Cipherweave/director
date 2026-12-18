@@ -88,6 +88,7 @@ export function workers(
         (actor.depth ? view.settings?.helper : view.settings?.manager)?.folder ||
         actor.folder ||
         view.folder
+      worker.interactive = view.settings?.realTerminal !== false
       worker.kept = manual
       add(worker, text, manual ? 'You' : actor.name)
       if (!data?.memory) {
@@ -243,6 +244,7 @@ export function workers(
   function tick() {
     for (const n of view.board.nodes) {
       if (
+        (n.interactive && !n.ready) ||
         n.restored ||
         n.state === 'Paused' ||
         !n.kept ||

@@ -155,6 +155,8 @@ export function quotaReader(view: View, clients: Map<string, ReturnType<typeof p
       return claudeUsage(trusted || view.folder)
     }
     const chat = view.board.nodes.find((n) => n.agent === agent && clients.has(n.id) && !n.closing)
-    return chat ? clients.get(chat.id)!.readLimits() : codexUsage(trusted || view.folder)
+    return chat && !chat.interactive
+      ? clients.get(chat.id)!.readLimits()
+      : codexUsage(trusted || view.folder)
   }
 }

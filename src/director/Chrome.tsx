@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
-import { Button } from '@/components/ui/button'
+import { Check, ChevronRight } from 'lucide-react'
 import { command, send, report } from './client'
 import type { View } from './shared'
 import type { runs } from './runs'
@@ -14,6 +14,8 @@ export function Menu({
   about: () => void
   children: ReactNode
 }) {
+  const [theme, expand] = useState(false)
+  const path = view.folder
   const [open, toggle] = useState(false)
   const [history, set] = useState<ReturnType<typeof runs>>([])
   return (
@@ -21,6 +23,7 @@ export function Menu({
       open={open}
       onOpenChange={(v) => {
         toggle(v)
+        expand(false)
         if (v) {
           void command<ReturnType<typeof runs>>({ action: 'runs' }).then(set).catch(report)
         }
@@ -31,31 +34,53 @@ export function Menu({
           {children}
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="runs" onClick={() => toggle(false)}>
-        <small>{view.folder}</small>
+      <PopoverContent
+        align="start"
+        collisionPadding={12}
+        className="director-menu runs scrollbar-sleek"
+        onClick={() => toggle(false)}
+      >
+        <small>Folder</small>
+        {path && (
+          <button title={path} onClick={() => send('openFolder')}>
+            <span>{path.length > 38 ? `${path.slice(0, 14)}…${path.slice(-21)}` : path}</span>
+          </button>
+        )}
         {!view.board.nodes.length && (
           <>
-            <Button size="sm" variant="ghost" onClick={() => send('folder')}>
-              Choose folder
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => send('connect')}>
-              Connect
-            </Button>
+            <button onClick={() => send('folder')}>Choose folder</button>
+            <button onClick={() => send('connect')}>Connect</button>
           </>
         )}
-        <Button size="sm" variant="ghost" onClick={() => send('theme', undefined, 'system')}>
-          Use system theme
-        </Button>
-        <Button variant="ghost" size="sm" onClick={about}>
-          Settings
-        </Button>
-        {history.length > 0 && <strong>Reopen a closed tab</strong>}
-        {history.map((row) => (
-          <button key={row.id} onClick={() => send('openRun', undefined, row.id)}>
-            {row.name}
+        <hr />
+        <button onClick={about}>Settings</button>
+        <button
+          aria-expanded={theme}
+          onClick={(e) => {
+            e.stopPropagation()
+            expand(!theme)
+          }}
+        >
+          Theme
+          <ChevronRight size={16} />
+        </button>
+        {theme &&
+          ['System', 'Light', 'Dark'].map((x) => (
+            <button key={x} onClick={() => send('theme', undefined, x.toLowerCase())}>
+              {x}
+              {(view.theme || 'system') === x.toLowerCase() && <Check size={16} />}
+            </button>
+          ))}
+        <hr />
+        <small>Recently closed</small>
+        {!history.length && <small>No closed tabs</small>}
+        {history.slice(0, 5).map((row) => (
+          <button key={row.id} title={row.name} onClick={() => send('openRun', undefined, row.id)}>
+            <span>{row.name}</span>
             <small>
-              {new Date(row.date).toLocaleDateString()} · {row.count} agents
-              {row.legacy ? ' · Choose original folder' : ''}
+              {row.count} agent{row.count !== 1 ? 's' : ''} ·{' '}
+              {new Date(row.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+              {row.legacy ? ' · Choose folder' : ''}
             </small>
           </button>
         ))}

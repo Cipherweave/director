@@ -21,6 +21,24 @@ func main() {
 	c, err := connect(os.Getenv("DIRECTOR_SOCKET"))
 	if err == nil {
 		defer c.Close()
+		hook := len(args) == 1 && args[0] == "--director-hook"
+		if hook {
+			var raw map[string]any
+			if json.NewDecoder(io.LimitReader(os.Stdin, 8<<20)).Decode(&raw) != nil {
+				return
+			}
+			event := map[string]any{}
+			for _, k := range []string{"session_id", "hook_event_name", "transcript_path", "tool_name", "tool_use_id", "turn_id", "notification_type", "event_id", "prompt", "last_assistant_message"} {
+				if value, ok := raw[k].(string); ok && len(value) <= 16000 {
+					event[k] = value
+				}
+			}
+			data, err := json.Marshal(event)
+			if err != nil || len(data) > 48000 {
+				return
+			}
+			args = append(args, string(data))
+		}
 		input := map[string]any{"caller": os.Getenv("DIRECTOR_CALLER"), "args": args}
 		var reply struct {
 			Ok     bool
@@ -28,6 +46,9 @@ func main() {
 			Error  string
 		}
 		if json.NewEncoder(c).Encode(input) == nil && json.NewDecoder(c).Decode(&reply) == nil {
+			if hook {
+				return
+			}
 			if reply.Ok {
 				fmt.Println(string(reply.Result))
 				return
@@ -43,7 +64,7 @@ func main() {
 func forward(input *os.File, output *os.File, mode string, resize func(uint16, uint16) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
-		if mode == "shell" {
+		if mode == "shell" || mode == "interactive" {
 			dec := json.NewDecoder(os.Stdin)
 			for {
 				var frame struct {

@@ -1,3 +1,4 @@
+import type { Chat } from './shared'
 import type { observe } from './usage'
 export type Frame = {
   type?: string
@@ -46,3 +47,26 @@ export type Frame = {
     }[]
   }
 } & Parameters<typeof observe>[1]
+
+export type Event = {
+  connectors?: Chat['connectors']
+  conversation?: string
+  user?: string
+  screenState?: 'busy' | 'ready' | 'waiting' | 'missing'
+  rejected?: boolean
+  delta?: string
+  toolId?: string
+  finished?: string
+  failed?: boolean
+  say?: string
+  note?: string
+  command?: string
+  effort?: string
+  tasks?: number
+  done?: boolean
+  failure?: string
+  question?: string
+  answer?: (ok: boolean) => void
+  context?: number
+  model?: string
+}

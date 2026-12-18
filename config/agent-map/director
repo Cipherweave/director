@@ -5,6 +5,10 @@ if [[ ! -S "$base/data/director.sock" ]];then
   echo 'Director is not running. Start this copy of Director first.' >&2
   exit 1
 fi
+if [[ ${1:-} == --director-hook ]]; then
+  export DIRECTOR_SOCKET="$base/data/director.sock"
+  exec "$base/bin/shell-host" --director-hook
+fi
 unset NODE_OPTIONS NODE_PATH
 export ELECTRON_RUN_AS_NODE=1
 exec "$base/runtime/director-desktop" "$base/runtime/resources/app/cli.cjs" "$@"

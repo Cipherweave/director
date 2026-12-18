@@ -1,3 +1,4 @@
+import { Picker, modelRows } from './Picker'
 import { useState } from 'react'
 import { FolderChoice, Pickers, leaf } from '../../design/agent-map/Tabs'
 import { modelLabel, type Program, type View, type Chat } from './shared'
@@ -20,41 +21,36 @@ export function ModelList({
   const a = useModels('claude', view.available.includes('claude'))
   const b = useModels('codex', view.available.includes('codex'))
   const [custom, edit] = useState(false)
-  const options = view.available.flatMap((p) => {
-    const list = (p === 'claude' ? a : b).choices.slice()
-    if (agent === p && model && !list.some((x) => x.id === model)) {
-      list.unshift({ id: model, label: modelLabel(model) })
-    }
-    return [{ agent: p, id: '', label: 'Default' }, ...list.map((x) => ({ ...x, agent: p }))]
-  })
+  const options = (['claude', 'codex'] as const)
+    .filter((p) => view.available.includes(p))
+    .flatMap((p) => {
+      const list = (p === 'claude' ? a : b).choices.slice()
+      if (agent === p && model && !list.some((x) => x.id === model)) {
+        list.unshift({ id: model, label: modelLabel(model) })
+      }
+      return modelRows(p, list, `${p}:`)
+    })
   return (
     <>
-      <select
-        aria-label="Model"
+      <Picker
+        label="Model"
+        filter
         value={agent ? `${agent}:${model ?? ''}` : ''}
-        onChange={(e) => {
-          if (e.target.value === 'other') {
+        rows={[
+          ...(inherited ? [{ id: '', label: inherited }] : []),
+          ...options,
+          ...(agent ? [{ id: 'other', label: 'Other…' }] : [])
+        ]}
+        choose={(value) => {
+          if (value === 'other') {
             edit(true)
             return
           }
-          const [name, id] = e.target.value.split(':')
+          edit(false)
+          const [name, id] = value.split(':')
           choose((name as Program) || undefined, id)
         }}
-      >
-        {inherited && <option value="">{inherited}</option>}
-        {view.available.map((p) => (
-          <optgroup key={p} label={p === 'claude' ? 'Claude' : 'OpenAI'}>
-            {options
-              .filter((x) => x.agent === p)
-              .map((x) => (
-                <option key={x.id} value={`${p}:${x.id}`}>
-                  {x.label === 'Default' ? `${p} default` : x.label}
-                </option>
-              ))}
-          </optgroup>
-        ))}
-        {agent && <option value="other">Other…</option>}
-      </select>
+      />
       {custom && (
         <input
           aria-label="Model ID"

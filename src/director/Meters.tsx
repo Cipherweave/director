@@ -1,3 +1,4 @@
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useRef, useState, useLayoutEffect, type CSSProperties } from 'react'
 import type { View } from './shared'
 import type { Limit } from '../shared/agent-map/resources'
@@ -126,15 +127,20 @@ export function Limits({ view, limits, now }: { view: View; limits: Limit[]; now
         const time = rows[0]?.at
         const minutes = time ? Math.max(0, Math.floor((now - time) / 60000)) : 0
         return (
-          <div
-            key={name}
-            aria-busy={!!status?.busy}
-            title={time ? `As of ${minutes ? `${minutes} min ago` : 'just now'}` : undefined}
-          >
-            <div className="sys-p">
-              <Logo name={agent} />
-              <b>{name}</b>
-            </div>
+          <div key={name} aria-busy={!!status?.busy}>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <div tabIndex={0} className="sys-p">
+                  <Logo name={agent} />
+                  <b>{name}</b>
+                </div>
+              </TooltipTrigger>
+              <TooltipContent side="top" collisionPadding={12}>
+                {time
+                  ? `As of ${minutes ? `${minutes} min ago` : 'just now'}`
+                  : (status?.error ?? 'Reading limits')}
+              </TooltipContent>
+            </Tooltip>
             {status?.error && <small className="report">{status.error}</small>}
             {!rows.length && !status?.error && (
               <div aria-label="Reading limits" role="status">

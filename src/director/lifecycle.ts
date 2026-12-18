@@ -9,6 +9,7 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     if (
       n === view.board.nodes[0] ||
       n.wake ||
+      (n.interactive && !n.ready) ||
       n.pending ||
       n.writing ||
       n.restored ||

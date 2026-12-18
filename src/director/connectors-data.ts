@@ -22,5 +22,11 @@ export function servers(data: unknown) {
   return Array.from(rows, ([name, status]) => ({ name, status }))
 }
 export function statusText(node: Chat) {
-  return /^\s*\d+ MCP servers?\b/i.test(node.line ?? '') ? 'Ready' : node.line
+  return /^\s*\d+ MCP servers?\b/i.test(node.line ?? '')
+    ? 'Ready'
+    : node.line
+        ?.replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+        .replace(/(`+|\*\*|__|~~)/g, '')
+        .replace(/^\s*(?:#+|[-*])\s+/gm, '')
+        .replace(/\s+/g, ' ')
 }

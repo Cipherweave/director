@@ -1,0 +1,167 @@
+import { open, realpath } from 'node:fs/promises'
+import { basename, join, sep } from 'node:path'
+import { guestHome, terminalHome, windows, portable } from './runtime'
+import { ubuntuShare } from './ubuntu'
+import type { Chat } from './shared'
+import { observe } from './usage'
+import type { Event } from './provider'
+
+export type Hook = {
+  hook_event_name: string
+  session_id: string
+  event_id?: string
+  turn_id?: string
+  tool_use_id?: string
+  tool_name?: string
+  transcript_path?: string
+  last_assistant_message?: string
+  prompt?: string
+  notification_type?: string
+}
+const channels = new Map<string, (f: Hook) => Promise<void>>()
+export function register(token: string, read: (f: Hook) => Promise<void>) {
+  let pending = Promise.resolve()
+  channels.set(token, (frame) => {
+    pending = pending.then(() => read(frame)).catch(() => undefined)
+    return pending
+  })
+  return () => channels.delete(token)
+}
+export async function signal(token: string | undefined, raw: string) {
+  const channel = token && channels.get(token)
+  if (!channel) {
+    throw new Error('Session ended.')
+  }
+  const frame = JSON.parse(raw)
+  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(frame.session_id)) {
+    return
+  }
+  await channel(frame)
+}
+
+function basePath(claude: boolean, guest: boolean) {
+  const variable = claude ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
+  const home = guest ? ubuntuShare(guestHome() ?? '/home') : terminalHome
+  const override = !guest && process.env[portable ? variable : `ORCA_MAP_TERMINAL_${variable}`]
+  return join(
+    override || join(home, claude ? '.claude' : '.codex'),
+    claude ? 'projects' : 'sessions'
+  )
+}
+
+// Only follow the provider's session-specific transcript, never scan a profile.
+export async function transcript(node: Chat, folder: string, f: Hook, submitted?: string) {
+  if (!f.transcript_path || !submitted) {
+    return
+  }
+  const claude = node.agent === 'claude'
+  const guest = windows && folder.startsWith('/')
+  const file = guest ? ubuntuShare(f.transcript_path) : f.transcript_path
+  const expected = `${f.session_id}.jsonl`
+  const name = basename(file)
+  if (claude ? name !== expected : !name.startsWith('rollout-') || !name.endsWith(`-${expected}`)) {
+    return
+  }
+  const base = await realpath(basePath(claude, guest))
+  const path = await realpath(file)
+  if (!path.startsWith(base + sep) || basename(path) !== name) {
+    return
+  }
+  const handle = await open(path, 'r')
+  try {
+    const stat = await handle.stat()
+    if (!stat.isFile()) {
+      return
+    }
+    const cursor = node.transcriptCursor
+    const from = cursor?.session === f.session_id ? cursor.bytes : 0
+    if (from >= stat.size) {
+      return
+    }
+    const size = Math.min(stat.size - from, 524288)
+    const buf = Buffer.alloc(size)
+    const {bytesRead} = await handle.read(buf, 0, size, stat.size - size)
+    const lines = buf.toString('utf8',0,bytesRead).split('\n')
+    if (size < stat.size - from) {
+      lines.shift()
+    }
+    let reply: string | undefined
+    let matched = false
+    for (const line of lines) {
+      if (!line) {
+        continue
+      }
+      let row
+      try {
+        row = JSON.parse(line)
+      } catch {
+        continue
+      }
+      if (row.sessionId && row.sessionId !== f.session_id) {
+        continue
+      }
+      if (claude && row.type === 'user' && typeof row.message?.content === 'string') {
+        matched = row.message.content === submitted
+        reply = undefined
+      }
+      if (claude && row.type === 'assistant' && Array.isArray(row.message?.content)) {
+        const parts = row.message.content.filter((p: { type: string }) => p.type === 'text')
+        if (parts.length) {
+          reply = parts.map((p: { text: string }) => p.text).join('\n')
+        }
+      }
+      if (!claude && row.type === 'event_msg') {
+        const p = row.payload
+        if (p?.type === 'user_message') {
+          matched = p.message === submitted
+          reply = undefined
+        }
+        if (p?.type === 'agent_message') {
+          reply = p.message
+        }
+        if (matched && p?.type === 'token_count' && p.rate_limits) {
+          const window = (w: typeof p.rate_limits.primary) =>
+            w && {
+              windowDurationMins: w.window_minutes,
+              usedPercent: w.used_percent,
+              resetsAt: w.resets_at
+            }
+          observe('codex', {
+            rateLimits: {
+              primary: window(p.rate_limits.primary),
+              secondary: window(p.rate_limits.secondary)
+            }
+          })
+        }
+      }
+    }
+    if (matched && reply) {
+      node.transcriptCursor = {session:f.session_id, bytes:stat.size - size + bytesRead}
+      return reply
+    }
+  } finally {
+    await handle.close()
+  }
+}
+export function remember(node: Chat, f: Hook) {
+  const key =
+    f.event_id ||
+    f.tool_use_id ||
+    (['Stop', 'UserPromptSubmit'].includes(f.hook_event_name) ? f.turn_id : undefined)
+  if (!key) {
+    return true
+  }
+  const id = [f.session_id, f.hook_event_name, key].join('/')
+  if (node.eventIds?.includes(id)) {
+    return false
+  }
+  node.eventIds = [...(node.eventIds ?? []).slice(-999), id]
+  return true
+}
+export function tool(f: Hook): Event {
+  const name = f.tool_name || 'Tool'
+  if (f.hook_event_name === 'PreToolUse') {
+    return { note: `Using ${name}`, toolId: f.tool_use_id, command: name }
+  }
+  return { finished: f.tool_use_id || name, failed: f.hook_event_name === 'PostToolUseFailure' }
+}

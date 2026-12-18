@@ -1,3 +1,4 @@
+import { Picker } from './Picker'
 import { missingReading } from './shared'
 import { useState } from 'react'
 import { Plus, FolderOpen, Ellipsis } from 'lucide-react'
@@ -118,17 +119,23 @@ export function Folder() {
 }
 export function Effort({ value, set }: { value: string; set: (x: string) => void }) {
   return (
-    <select
-      className="effort"
-      aria-label="Effort"
+    <Picker
+      label="Effort"
       value={value}
-      onChange={(e) => set(e.target.value)}
-    >
-      <option value="">Default effort</option>
-      {['low', 'medium', 'high', 'xhigh', 'max'].map((x) => (
-        <option key={x}>{x}</option>
-      ))}
-    </select>
+      choose={set}
+      rows={['low', 'medium', 'high', 'xhigh', 'max', ''].map((id, i) => ({
+        id,
+        label: id || 'Default effort',
+        hint: [
+          'Quick answers',
+          'Everyday work',
+          'Detailed analysis',
+          'Harder problems',
+          'Most thorough',
+          'Use program setting'
+        ][i]
+      }))}
+    />
   )
 }
 export function Manager({

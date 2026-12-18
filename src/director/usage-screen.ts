@@ -100,6 +100,9 @@ export function parseUsage(screen: string, now = Date.now()) {
 export function usageScreen() {
   const term = new Terminal({ cols: 150, rows: 90, scrollback: 0, allowProposedApi: true })
   return {
+    resize(cols: number, rows: number) {
+      term.resize(cols, rows)
+    },
     feed(data: Uint8Array, done: () => void) {
       term.write(data, done)
     },

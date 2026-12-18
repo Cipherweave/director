@@ -1,0 +1,133 @@
+import { useState } from 'react'
+import { Check, ChevronDown } from 'lucide-react'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Input } from '@/components/ui/input'
+import type { Choice } from './shared'
+
+type Row = Choice & { group?: string; older?: boolean; hint?: string }
+export function Picker({
+  label,
+  value,
+  rows,
+  choose,
+  filter = false
+}: {
+  label: string
+  value: string
+  rows: Row[]
+  choose: (id: string) => void
+  filter?: boolean
+}) {
+  const [open, toggle] = useState(false)
+  const [query, set] = useState('')
+  const [all, expand] = useState(false)
+  const current = rows.find((x) => x.id === value)
+  const groups = [...new Set(rows.map((x) => x.group).filter(Boolean))]
+  const [chosen, select] = useState<string>()
+  const active = chosen ?? current?.group ?? groups[0]
+  const matches = rows
+    .filter((x) => !x.group || x.group === active)
+    .filter((x) => [x.label, x.group, x.id].join(' ').toLowerCase().includes(query.toLowerCase()))
+  const visible = matches.filter((x) => !x.older || all || query || x === current)
+  return (
+    <Popover
+      open={open}
+      onOpenChange={(v) => {
+        toggle(v)
+        select(undefined)
+        set('')
+        expand(false)
+      }}
+    >
+      <PopoverTrigger asChild>
+        <button type="button" className="choice" aria-label={label} title={current?.label}>
+          <span>{current?.label || label}</span>
+          <ChevronDown size={12} />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        side="top"
+        align="start"
+        collisionPadding={12}
+        aria-label={label}
+        className={filter ? 'director-menu models' : 'director-menu choices'}
+      >
+        {groups.length > 1 && (
+          <div className="programs">
+            {groups.map((x) => (
+              <button
+                key={x}
+                type="button"
+                aria-pressed={x === active}
+                onClick={() => {
+                  select(x)
+                  expand(false)
+                  set('')
+                }}
+              >
+                {x}
+              </button>
+            ))}
+          </div>
+        )}
+        {filter && (
+          <Input
+            placeholder="Filter models"
+            aria-label="Filter models"
+            value={query}
+            onChange={(e) => set(e.target.value)}
+          />
+        )}
+        <div className="options scrollbar-sleek">
+          {visible.map((x) => (
+            <div key={x.id}>
+              <button
+                type="button"
+                aria-pressed={x.id === value}
+                title={x.label}
+                onClick={() => {
+                  toggle(false)
+                  set('')
+                  expand(false)
+                  choose(x.id)
+                }}
+              >
+                <span>{x.label}</span>
+                {x.hint && <small>{x.hint}</small>}
+                {x.id === value && <Check size={16} />}
+              </button>
+            </div>
+          ))}
+          {!visible.length && <small>No matching models</small>}
+          {matches.length > visible.length && (
+            <button type="button" onClick={() => expand(true)}>
+              More models
+            </button>
+          )}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+export function modelRows(agent: string, list: Choice[], prefix = '') {
+  const names = ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5']
+  const group = agent === 'claude' ? 'Claude' : 'OpenAI'
+  const seen = new Set<string>()
+  const result: Row[] = []
+  for (const x of list) {
+    if (agent === 'claude' && /^(?:fable|opus|sonnet|haiku)$/i.test(x.label)) {
+      continue
+    }
+    if (seen.has(x.label)) {
+      continue
+    }
+    seen.add(x.label)
+    const older = agent === 'claude' ? !names.includes(x.label) : result.length >= 5
+    result.push({ ...x, id: prefix + x.id, group, older })
+  }
+  if (agent === 'claude') {
+    result.sort((a, b) => ((names.indexOf(a.label) + 5) % 5) - ((names.indexOf(b.label) + 5) % 5))
+  }
+  return [...result, { id: prefix, label: `${group} default`, group, older: true }]
+}

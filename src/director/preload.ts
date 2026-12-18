@@ -1,6 +1,7 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { Command, View } from './shared'
 contextBridge.exposeInMainWorld('director', {
+  path: (file: File) => webUtils.getPathForFile(file),
   command: (c: Command) => ipcRenderer.invoke('director', c),
   output: (cb: (id: string, text: string) => void) => {
     const listener = (_: unknown, id: string, text: string) => cb(id, text)

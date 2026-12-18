@@ -1,3 +1,4 @@
+import { ubuntuShare } from './ubuntu'
 import { shell, type BrowserWindow } from 'electron'
 import { discover, root } from './runtime'
 import { roleFits } from '../shared/agent-map/roles'
@@ -42,6 +43,16 @@ export async function editSettings(
       await chooseFolder(temp, win, '')
       if (temp.folder) {
         settings[k] = { ...settings[k], folder: temp.folder }
+      }
+      break
+    }
+    case 'openFolder': {
+      const v = e.view
+      if (v.folder) {
+        const error = await shell.openPath(v.wsl ? ubuntuShare(v.folder) : v.folder)
+        if (error) {
+          throw new Error('Could not open this folder.')
+        }
       }
       break
     }

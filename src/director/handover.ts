@@ -30,7 +30,7 @@ export function reload(
   },
   options?: View['preference']
 ) {
-  if (n.state === 'Working' || n.question || swaps.has(n.id)) {
+  if ((n.interactive && !n.ready) || n.state === 'Working' || n.question || swaps.has(n.id)) {
     throw new Error('Finish this turn before reloading.')
   }
   verify()
@@ -83,7 +83,7 @@ export function reload(
       fresh = provider(
         n.folder || view.folder,
         options ? { ...n, ...options } : n,
-        [roleText(role, view.folder), prompt].join('\n'),
+        n.interactive ? prompt : [roleText(role, view.folder), prompt].join('\n'),
         (e) => {
           connectors = e.connectors ?? connectors
           conversation = e.conversation ?? conversation
@@ -104,10 +104,19 @@ export function reload(
             update()
             return
           }
-          if (e.say?.trim() === confirmation) {
-            resume = view.board.areas.some((a) =>
-              a.checks.some((t) => t.state !== 'done' && [a.manager, t.assignee].includes(n.id))
-            )
+          if ((n.interactive && conversation && conversation === n.conversation) || e.screenState === 'missing' || e.screenState === 'waiting') {
+            cancel()
+            return
+          }
+          if (
+            e.say?.trim() === confirmation &&
+            (!n.interactive || (conversation && conversation !== n.conversation))
+          ) {
+            resume =
+              !n.interactive &&
+              view.board.areas.some((a) =>
+                a.checks.some((t) => t.state !== 'done' && [a.manager, t.assignee].includes(n.id))
+              )
             confirmed = true
             clearTimeout(timer)
             swaps.delete(n.id)
@@ -117,6 +126,8 @@ export function reload(
               Object.assign(n, options)
               view.preference = options
             }
+            n.screen = fresh.screen
+            n.ready = false
             n.session = next
             n.connectors = connectors
             n.conversation = conversation
@@ -131,14 +142,16 @@ export function reload(
           } else if (e.done || e.question || e.failure) {
             cancel()
           }
-        }
+        },
+        undefined,
+        roleText(role, view.folder)
       )
     } catch {
       cancel()
     }
   }
   const current = clients.get(n.id)
-  if (current) {
+  if (current && !n.interactive) {
     preparing.set(n.id, (e) => {
       if (e.say) {
         notes.push(e.say)

@@ -2,6 +2,7 @@ import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { realpathSync, existsSync, readFileSync } from 'node:fs'
+import { signal } from './program-events'
 import { serve } from './commands'
 import { defaults, type View, type Command } from './shared'
 import { root } from './sessions'
@@ -62,7 +63,9 @@ async function start() {
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_web, _permission, cb) => cb(false))
   const desk = workspace(view, state, win)
-  const server = serve(socket, desk.execute)
+  const server = serve(socket, (args, token) =>
+    args[0] === '--director-hook' ? signal(token, args[1]) : desk.execute(args, token)
+  )
   void measure().catch(() => undefined)
   ipcMain.handle('director', async (event, c: Command) => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {

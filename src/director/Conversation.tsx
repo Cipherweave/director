@@ -1,7 +1,11 @@
+import { useChatScroll } from './useChatScroll'
+import { Attach, Files } from './Files'
+import { Slash, commands, runSlash } from './Slash'
+import { Answer } from './Markdown'
 import { statusText } from './connectors-data'
 import { SessionOptions } from './Start'
-import { Motion, Reply } from './Motion'
-import { useState, useEffect, useRef } from 'react'
+import { Motion } from './Motion'
+import { useState, useEffect } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
@@ -23,19 +27,21 @@ export function Logo({ name }: { name: Program }) {
 }
 export function Conversation({
   view,
-  now,
   node,
   draft,
   edit,
   pick
 }: {
-  now: number
   view: View
   node?: Chat
   draft: string
   edit: (s: string) => void
   pick: (id: string) => void
 }) {
+  const [allFiles, change] = useState<Record<string, File[]>>({})
+  const key = node?.id ?? ''
+  const files = allFiles[key] ?? []
+  const update = (next: File[]) => change((old) => ({ ...old, [key]: next }))
   const [error, fail] = useState('')
   const [continuing, resume] = useState('')
   useEffect(() => fail(''), [node?.id, draft])
@@ -49,21 +55,10 @@ export function Conversation({
       resume('')
     }
   }
-  const list = useRef<HTMLDivElement>(null)
-
-  const tail = node?.messages.at(-1)?.text
-
-  useEffect(() => {
-    const el = list.current
-    if (el) {
-      el.scrollTo({
-        top: el.scrollHeight,
-        behavior: document.documentElement.dataset.reduced === 'true' ? 'instant' : 'smooth'
-      })
-    }
-  }, [node?.id, node?.session, node?.messages.length, tail, node?.pending, view.plan?.ready])
+  const list = useChatScroll(node, view.plan?.ready)
   const plan = view.plan
   const locked = node?.helper || node?.removed || node?.closing
+  const guarded = !!node?.interactive && !node.ready
   const busy = node?.state === 'Working' || node?.question
   const icon = (
     <span className="maker">
@@ -87,17 +82,47 @@ export function Conversation({
       ? CirclePause
       : CircleCheck
   const first = node.messages.findIndex((m) => m.from === node.name && !m.command && !m.tool)
+  const slash = draft.trimStart().startsWith('/')
+  function choose(key: string) {
+    if (!commands.includes(key)) {
+      fail(
+        `${key.split(/\s/)[0]} opens in Terminal. Find connectors in Settings → Connectors.`
+      )
+      return
+    }
+    edit('')
+    runSlash(key)
+  }
   const post = async () => {
-    if (!draft.trim() || busy) {
+    if ((!draft.trim() && !files.length) || busy) {
+      return
+    }
+    if (slash) {
+      choose(draft.trim())
       return
     }
     try {
-      await command({ action: 'send', run: view.board.run, id: node.id, text: draft })
+      const uploads = await Promise.all(
+        files.map(async (f) => ({
+          name: f.name,
+          type: f.type,
+          bytes: new Uint8Array(await f.arrayBuffer())
+        }))
+      )
+      await command({
+        action: 'send',
+        files: uploads,
+        run: view.board.run,
+        id: node.id,
+        text: draft
+      })
+      update([])
       edit('')
     } catch (error) {
       fail(message(error))
     }
   }
+  const running = node.messages.findLastIndex((m) => m.result === 'running')
   return (
     <>
       <div className="scroll messages" ref={list} key={node.id}>
@@ -121,7 +146,7 @@ export function Conversation({
             }
             if (m.tool) {
               const row =
-                m.result === 'running' ? (
+                i === running ? (
                   <Motion>{m.text}</Motion>
                 ) : (
                   <span className="toolRow">
@@ -154,11 +179,11 @@ export function Conversation({
             if (m.from === 'You') {
               return (
                 <div className="user" key={i}>
+                  <Files files={m.files} />
                   {m.text}
                 </div>
               )
             }
-            const lead = m.text.match(/^\*\*([^*]+)\*\*/)
             return (
               <div key={i} className="pair">
                 <div className="author">
@@ -173,13 +198,7 @@ export function Conversation({
                       : ''}
                   </small>
                 </div>
-                <p>
-                  {lead && <strong>{lead[1]}</strong>}
-                  <Reply
-                    text={m.text.slice(lead?.[0].length ?? 0)}
-                    recent={!node.restored && now - (m.at ?? 0) < 1500}
-                  />
-                </p>
+                <Answer text={m.text} partial={m.partial} />
                 {i === first && children.length > 0 && (
                   <div className="events">
                     {children.map((n) => (
@@ -197,7 +216,7 @@ export function Conversation({
               </div>
             )
           })}
-          {working && !node.writing && (
+          {working && !node.writing && running === -1 && (
             <div className="thinking">
               {icon}
               <Motion>{current}</Motion>
@@ -251,9 +270,7 @@ export function Conversation({
       {!locked && (
         <footer>
           <div className="summary" aria-live="polite">
-            {working ? (
-              <Motion>{current}</Motion>
-            ) : (
+            {!working && (
               <>
                 <span className={`status ${node.state.split(' ')[0]}`}>
                   <Status />
@@ -293,14 +310,23 @@ export function Conversation({
               </button>
             </div>
           )}
-          <div className="composer">
+          <div className="composer" onDragOver={(e) => e.preventDefault()}>
+            <Files files={files} remove={(i) => update(files.filter((_, j) => i !== j))} />
+            {slash && !error && <Slash text={draft.trim()} choose={choose} />}
             <textarea
+              readOnly={guarded}
               autoFocus
               value={draft}
               onChange={(e) => edit(e.target.value)}
-              placeholder={`Message ${node.name}`}
+              placeholder={
+                guarded ? 'The program is asking something: open Terminal' : `Message ${node.name}`
+              }
               aria-label={`Message ${node.name}`}
               onKeyDown={(e) => {
+                if (e.key === 'Escape' && slash) {
+                  edit('')
+                  return
+                }
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault()
                   void post()
@@ -308,6 +334,7 @@ export function Conversation({
               }}
             />
             <div className="bottom">
+              {!node.interactive && <Attach files={files} update={update} fail={fail} />}
               {parent ? (
                 <>
                   {icon}
@@ -332,7 +359,7 @@ export function Conversation({
                 aria-label={busy ? 'Stop' : 'Send'}
                 variant="composer-primary"
                 size="icon-round"
-                disabled={!busy && !draft.trim()}
+                disabled={guarded || (!busy && !draft.trim() && !files.length)}
                 onClick={() => (busy ? send('stop', node.id) : void post())}
               >
                 {busy ? <Square /> : <ArrowUp />}

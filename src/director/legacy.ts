@@ -6,7 +6,7 @@ export function launchStaged(
   folder: string,
   agent: Program,
   args: readonly string[],
-  mode: 'session' | 'list' | 'pty' | 'auth',
+  mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
   token?: string
 ) {
   const env = process.env
@@ -14,25 +14,27 @@ export function launchStaged(
   const bin = join(root, '../bin')
   const file = join(root, 'programs', agent)
   const spec =
-    mode === 'session'
-      ? { program: '/usr/bin/python3', args: ['-I', join(bin, 'supervise.py'), file, ...args] }
-      : mode === 'pty'
-        ? {
-            program: '/usr/bin/script',
-            args: [
-              '-qefc',
-              'stty rows 90 cols 150; exec "$ORCA_MAP_ROOT/programs/claude"',
-              '/dev/null'
-            ]
-          }
-        : { program: file, args }
+    mode === 'interactive'
+      ? { program: join(bin, 'shell-host'), args: ['--host', 'interactive', file, ...args] }
+      : mode === 'session'
+        ? { program: '/usr/bin/python3', args: ['-I', join(bin, 'supervise.py'), file, ...args] }
+        : mode === 'pty'
+          ? {
+              program: '/usr/bin/script',
+              args: [
+                '-qefc',
+                'stty rows 90 cols 150; exec "$ORCA_MAP_ROOT/programs/claude"',
+                '/dev/null'
+              ]
+            }
+          : { program: file, args }
   return spawnProcess({
     ...spec,
     cwd: folder,
     env: {
       ...env,
       DIRECTOR_CALLER: token,
-      ...(mode === 'pty' ? { SHELL: '/bin/sh', TERM: 'xterm-256color' } : {})
+      ...(mode === 'pty' || mode === 'interactive' ? { SHELL: '/bin/sh', TERM: 'xterm-256color' } : {})
     },
     stdio: mode === 'session' ? ['pipe', 'pipe', 'pipe', 'pipe'] : 'pipe'
   })
