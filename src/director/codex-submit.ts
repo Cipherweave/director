@@ -68,7 +68,8 @@ export function codexSubmission(
   write: (frame: object) => void,
   allowed: () => boolean,
   report: (state: 'sending' | 'unsent', reason: string) => void,
-  record: (reason: string) => void
+  record: (reason: string) => void,
+  entered: () => void
 ) {
   let draft:
     | {
@@ -196,6 +197,7 @@ export function codexSubmission(
         draft.entered = true
         record('verified return')
         write({ data: '\r' })
+        entered()
       },
       complete ? 250 : 45
     )
@@ -219,6 +221,7 @@ export function codexSubmission(
         draft.typed = text
         draft.entered = true
         write({ data: `${text}\r` })
+        entered()
         return
       }
       const [cols, rows] = parser.size()

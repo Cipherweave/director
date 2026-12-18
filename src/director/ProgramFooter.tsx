@@ -19,12 +19,9 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
               </button>
             </div>
           ) : (
-            <>
-              <span>{node.line}</span>
-              <Button size="sm" onClick={() => send('continue', node.id)}>
-                Continue
-              </Button>
-            </>
+            <Button size="sm" onClick={() => send('continue', node.id)}>
+              Continue
+            </Button>
           )}
         </div>
       )}

@@ -16,6 +16,7 @@ export type Hook = {
   tool_name?: string
   transcript_path?: string
   last_assistant_message?: string
+  mcp_servers?: unknown
   prompt?: string
   agent_id?: string
   agent_type?: string

@@ -5,6 +5,7 @@ import { launchProgram } from './runtime'
 import { options } from './program-options'
 import { register, remember, tool, transcript } from './program-events'
 import { hookName, recorder } from './signals'
+import { servers } from './connectors-data'
 import { programScreen } from './program-screen'
 import { programPort } from './program-io'
 import { jobRows, reportJob } from '../main/memory/map-computer'
@@ -89,6 +90,9 @@ export function program(
     }
     if (!conversation && name !== 'SessionStart') {
       return
+    }
+    if (Array.isArray(f.mcp_servers)) {
+      receive({ connectors: servers(f.mcp_servers) })
     }
     if (name === 'StatusLine') {
       if (

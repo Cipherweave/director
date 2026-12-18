@@ -1,7 +1,7 @@
 import { Outgoing } from './Outgoing'
 import { useChatScroll } from './useChatScroll'
 import { Attach, Files } from './Files'
-import { Slash, commands, runSlash, programCommands } from './Slash'
+import { Slash, commands, runSlash, submitCommand } from './Slash'
 import { Answer } from './Markdown'
 import { statusText } from './connectors-data'
 import { SessionOptions } from './Start'
@@ -87,14 +87,14 @@ export function Conversation({
   const first = node.messages.findIndex((m) => m.from === node.name && !m.command && !m.tool)
   const slash = draft.trimStart().startsWith('/')
   function choose(key: string) {
-    if (node?.interactive && node.screen && programCommands.includes(key.split(/\s/)[0])) {
-      const screen = node.screen
-      void command({ action: 'slash', id: screen, text: key })
-        .then(() => {
-          edit('')
-          terminal()
-        })
-        .catch((e) => fail(message(e)))
+    if (node?.interactive && key !== '/') {
+      if (node.screen) {
+        void submitCommand(node.screen, key, terminal)
+          .then(() => edit(''))
+          .catch((e) => fail(message(e)))
+      } else {
+        terminal()
+      }
       return
     }
     if (key !== '/' && !commands.includes(key)) {

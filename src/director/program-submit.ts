@@ -28,7 +28,8 @@ export function claudeSubmission(
   write: (frame: object) => void,
   allowed: () => boolean,
   report: (state: 'sending' | 'unsent', reason: string) => void,
-  record: (reason: string) => void
+  record: (reason: string) => void,
+  entered: () => void
 ) {
   let draft:
     | { prefix: string; before: string; phase: 'typing' | 'confirming' | 'failed' | 'invalid' }
@@ -77,6 +78,7 @@ export function claudeSubmission(
     draft.phase = 'confirming'
     record('verified return')
     write({ data: '\r' })
+    entered()
   }
   function waitForQuiet() {
     clearTimeout(quiet)

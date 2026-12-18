@@ -1,3 +1,13 @@
+.chat .user {
+  white-space: pre-wrap;
+}
+.director-menu.connector-popover button:disabled {
+  opacity: 1;
+  color: var(--muted-foreground);
+}
+.director-menu.connector-popover p {
+  margin: 4px 8px 8px;
+}
 .chat .messages {
   min-height: 0;
   overflow: auto;

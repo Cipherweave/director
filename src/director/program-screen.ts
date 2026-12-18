@@ -19,6 +19,7 @@ export function programScreen(
     working = false,
     question = false,
     manual = false,
+    slash = false,
     closed = false,
     screenSeen = false
   let revision = 0,
@@ -49,7 +50,16 @@ export function programScreen(
     write,
     () => !closed && !!idle && !working && !manual && !question && !pending(),
     report,
-    record
+    record,
+    () => {
+      // Local commands can open a menu without firing UserPromptSubmit.
+      if (slash) {
+        slash = false
+        outbound.clear()
+        manual = true
+        report('idle', 'terminal command')
+      }
+    }
   )
   function missing() {
     outbound.fail('signal lost')
@@ -150,15 +160,16 @@ export function programScreen(
     }
     return line
   }
-  function ask(text: string) {
+  function ask(text: string, command = false) {
     const line = checkedLine(text)
     clearTimeout(stale)
+    slash = command
     outbound.start(line)
   }
   record('ready=false: no SessionStart seen')
   watchdog()
   return {
-    ask,
+    ask: (text: string) => ask(text),
     retry: outbound.retry,
     missing,
     event(name: string) {
@@ -176,7 +187,8 @@ export function programScreen(
         record('ignored: terminal in use')
         return
       }
-      if (name === 'UserPromptSubmit') {
+      if (name === 'UserPromptSubmit' || slash) {
+        slash = false
         outbound.clear()
       } else if (outbound.active()) {
         outbound.fail('hook during submit')
@@ -241,14 +253,16 @@ export function programScreen(
         check()
       }
       if (c.action === 'slash' && c.text) {
-        const line = checkedLine(c.text)
-        manual = true
-        report('idle', 'manual terminal input')
-        write({ data: `${line}\r` })
+        ask(c.text, true)
       }
       if (c.action === 'input' && c.text) {
         if (!terminalReply(c.text)) {
-          outbound.fail('manual terminal input')
+          if (slash) {
+            slash = false
+            outbound.clear()
+          } else {
+            outbound.fail('manual terminal input')
+          }
           task = ''
           manual = c.text !== String.fromCharCode(27)
           record(manual ? 'input from Terminal' : 'escape from Terminal')

@@ -10,10 +10,18 @@ export function settle(n: Chat, failed: boolean, id?: string) {
   }
   n.writing = false
 }
+function terminalText(text: string) {
+  return text.replace(
+    /<pasted_content id="([\w-]+)">([\s\S]*?)<\/pasted_content id="\1">/g,
+    (_, _id, body: string) => body.replace(/^(?:\r?\n| )|(?:\r?\n| )$/g, '')
+  )
+}
 export function reflect(view: View, n: Chat, e: Event) {
   if (e.user) {
     const draft = n.outgoing
-    add(n, e.user, draft?.text === e.user ? draft.from : 'You')
+    const sent = draft && !draft.failed
+    const text = sent ? draft.text : n.agent === 'claude' ? terminalText(e.user) : e.user
+    add(n, text, sent ? draft.from : 'You')
     n.outgoing = undefined
     n.notes = undefined
     n.computer = undefined

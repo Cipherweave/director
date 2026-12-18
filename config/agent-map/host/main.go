@@ -41,6 +41,21 @@ func main() {
 					event[k] = value
 				}
 			}
+			if rows, ok := raw["mcp_servers"].([]any); ok && len(rows) <= 128 {
+				servers := make([]map[string]string, 0, len(rows))
+				for _, row := range rows {
+					item, _ := row.(map[string]any)
+					name, _ := item["name"].(string)
+					status, _ := item["status"].(string)
+					if name == "" || len(name) > 128 || len(status) > 64 {
+						break
+					}
+					servers = append(servers, map[string]string{"name": name, "status": status})
+				}
+				if len(servers) == len(rows) {
+					event["mcp_servers"] = servers
+				}
+			}
 			if args, ok := raw["tool_input"].(map[string]any); ok {
 				safe := map[string]any{}
 				for _, k := range []string{"plan", "todos"} {

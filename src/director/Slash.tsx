@@ -1,4 +1,4 @@
-import { send } from './client'
+import { command, send } from './client'
 const targets: Record<string, string> = {
   '/mcp': 'header .connector-count',
   '/model': '.composer [aria-label="Model"]',
@@ -12,7 +12,11 @@ const targets: Record<string, string> = {
   '/settings': '.settings-gear',
   '/connectors': 'header .connector-count'
 }
-export const programCommands = [
+export async function submitCommand(screen: string, text: string, terminal: () => void) {
+  await command({ action: 'slash', id: screen, text })
+  terminal()
+}
+const programCommands = [
   '/mcp',
   '/model',
   '/effort',
@@ -78,9 +82,13 @@ export function Slash({
   text: string
   choose: (key: string) => void
 }) {
-  const rows = (interactive ? [...new Set([...commands, ...programCommands])] : commands).filter(
-    (x) => x.startsWith(text)
-  )
+  const rows = (interactive ? programCommands : commands).filter((x) => x.startsWith(text))
+  if (interactive && !rows.length) {
+    if (!/^\/\S+$/.test(text)) {
+      return null
+    }
+    rows.push(text)
+  }
   return (
     <div className="director-menu slash scrollbar-sleek">
       {rows.length ? (

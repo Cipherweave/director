@@ -97,7 +97,7 @@ export function Bar({
           Continue all
         </Button>
       )}
-      {!terminal && node && <ConnectorButton node={node} />}
+      {!terminal && node && <ConnectorButton node={node} terminal={() => change(true)} />}
       <Button variant="ghost" size="sm" className="short" onClick={back}>
         <Network />
         Map
