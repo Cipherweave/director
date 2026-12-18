@@ -2,14 +2,14 @@ import { useState, useEffect, type ReactNode } from 'react'
 import { Minus, Square, Copy, X } from 'lucide-react'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { Button } from '@/components/ui/button'
-import { command, bridge, send } from './client'
+import { command, bridge, send, report } from './client'
 import type { View } from './shared'
 import type { runs } from './runs'
 
 export function Caption() {
   const [max, set] = useState(false)
   useEffect(() => {
-    void command<boolean>({ action: 'window' }).then(set)
+    void command<boolean>({ action: 'window' }).then(set).catch(report)
     return bridge.maximized(set)
   }, [])
   return (
@@ -48,7 +48,7 @@ export function Menu({
       onOpenChange={(v) => {
         toggle(v)
         if (v) {
-          void command<ReturnType<typeof runs>>({ action: 'runs' }).then(set)
+          void command<ReturnType<typeof runs>>({ action: 'runs' }).then(set).catch(report)
         }
       }}
     >

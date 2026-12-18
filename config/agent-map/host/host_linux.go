@@ -198,7 +198,13 @@ func guest(args *[]string) bool {
 		return p
 	}
 	if a[1] == "discover" {
-		json.NewEncoder(os.Stdout).Encode(map[string]string{"claude": find("claude"), "codex": find("codex"), "folder": os.Getenv("DIRECTOR_FOLDER"), "data": os.Getenv("DIRECTOR_DATA")})
+		folder := os.Getenv("DIRECTOR_FOLDER")
+		info, err := os.Stat(folder)
+		if !filepath.IsAbs(folder) || err != nil || !info.IsDir() || os.Chdir(folder) != nil {
+			json.NewEncoder(os.Stdout).Encode(map[string]bool{"missing": true})
+			os.Exit(0)
+		}
+		json.NewEncoder(os.Stdout).Encode(map[string]string{"claude": find("claude"), "codex": find("codex"), "folder": folder, "home": home, "data": os.Getenv("DIRECTOR_DATA")})
 		os.Exit(0)
 	}
 	if a[1] == "ping" {

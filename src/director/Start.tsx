@@ -1,3 +1,4 @@
+import { missingReading } from './shared'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -6,7 +7,8 @@ import { roleFits } from '../shared/agent-map/roles'
 import { defaults, type Program, type View } from './shared'
 import { Logo } from './Conversation'
 import { Effort } from './Controls'
-import { command } from './client'
+import { Motion } from './Motion'
+import { message, command } from './client'
 
 export function Start({
   view,
@@ -21,10 +23,11 @@ export function Start({
   const [agent, pick] = useState<Program>(
     view.available.find((x) => x === localStorage.getItem('provider')) ?? view.available[0]
   )
-  const picker = useModels(agent, !reason || overrideAllowed(reason))
+  const picker = useModels(agent)
   const [approved, approve] = useState('')
   const force = overrideAllowed(reason) && approved === reason
-  const blocked = (!!reason && !force) || !!picker.error || picker.loading
+  const blocked =
+    (!!reason && reason !== missingReading && !force) || !!picker.error || picker.loading
   const [effort, setEffort] = useState(localStorage.getItem('effort') ?? '')
   const [roles, change] = useState(view.roles)
   const [open, expand] = useState(false)
@@ -33,6 +36,8 @@ export function Start({
   const valid = Object.values(roles).every(roleFits)
   return (
     <form
+      onChange={() => fail('')}
+      onClick={() => fail('')}
       className="start"
       onSubmit={async (e) => {
         e.preventDefault()
@@ -47,7 +52,7 @@ export function Start({
           localStorage.setItem('provider', agent)
           submit()
         } catch (err) {
-          fail(String(err))
+          fail(message(err))
         } finally {
           wait(false)
         }
@@ -109,7 +114,7 @@ export function Start({
         title={reason || undefined}
         disabled={!goal.trim() || !valid || busy || !agent || blocked}
       >
-        {busy ? 'Starting…' : 'Start'}
+        {busy ? <Motion>Starting Director</Motion> : 'Start'}
       </Button>
     </form>
   )

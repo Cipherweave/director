@@ -1,15 +1,18 @@
+import { missingReading } from './shared'
 import { useState } from 'react'
 import { Plus, FolderOpen, Ellipsis } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
-import { command, send } from './client'
+import { Motion } from './Motion'
+import { message, command } from './client'
 import { installation, modelLabel, type View, type Program } from './shared'
 import { Models, useModels, CapacityNotice, overrideAllowed } from './Models'
 import { Logo } from './Conversation'
 
 export function Missing({ view, agent }: { view: View; agent: Program }) {
+  const [error, fail] = useState('')
   const [copied, set] = useState(false)
   return (
     <section className="missing">
@@ -27,39 +30,80 @@ export function Missing({ view, agent }: { view: View; agent: Program }) {
           variant="outline"
           size="sm"
           onClick={async () => {
-            await command({ action: 'install', agent })
-            set(true)
+            fail('')
+            try {
+              await command({ action: 'install', agent })
+              set(true)
+            } catch {
+              fail('Select and copy the command above.')
+            }
           }}
         >
           {copied ? 'Copied' : 'Copy'}
         </Button>
       </div>
-      Run <code>{agent}</code> to sign in. Then choose Check again.
+      {error && <div role="alert">{error}</div>} Run <code>{agent}</code> to sign in. Then choose
+      Check again.
     </section>
   )
 }
 export function Folder() {
   const [path, set] = useState('')
+  const [busy, wait] = useState(false)
+  const [error, fail] = useState('')
+  async function choose(text?: string) {
+    if (busy) {
+      return
+    }
+    wait(true)
+    fail('')
+    try {
+      await command({ action: 'folder', text })
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      wait(false)
+    }
+  }
   return (
     <form
-      className="line folder"
+      className="folder"
       onSubmit={(e) => {
         e.preventDefault()
         if (path.trim()) {
-          send('folder', undefined, path)
+          void choose(path)
         }
       }}
     >
-      <Input
-        value={path}
-        aria-label="Folder path"
-        placeholder="Paste a folder path and press Enter"
-        onChange={(e) => set(e.target.value)}
-      />
-      <Button type="button" onClick={() => send('folder')}>
-        <FolderOpen />
-        Choose folder
-      </Button>
+      <div className="line">
+        <Input
+          disabled={busy}
+          aria-invalid={!!error}
+          aria-describedby={error ? 'folderError' : undefined}
+          value={path}
+          aria-label="Folder path"
+          placeholder="Paste a folder path and press Enter"
+          onChange={(e) => {
+            fail('')
+            set(e.target.value)
+          }}
+        />
+        <Button disabled={busy} type="button" onClick={() => void choose()}>
+          {busy ? (
+            <Motion>Checking folder</Motion>
+          ) : (
+            <>
+              <FolderOpen />
+              Choose folder
+            </>
+          )}
+        </Button>
+      </div>
+      {error && (
+        <div id="folderError" role="alert">
+          {error}
+        </div>
+      )}
     </form>
   )
 }
@@ -112,7 +156,9 @@ export function Manager({
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
   const force = overrideAllowed(reason) && approved === reason
-  const blocked = (!!reason && !force) || (more && (picker.loading || !!picker.error))
+  const blocked =
+    (!!reason && reason !== missingReading && !force) ||
+    (more && (picker.loading || !!picker.error))
   return (
     <Popover
       open={open}
@@ -142,6 +188,8 @@ export function Manager({
         className="am-detail am-new-manager shadow-floating"
       >
         <form
+          onChange={() => fail('')}
+          onClick={() => fail('')}
           onSubmit={async (e) => {
             e.preventDefault()
             if (busy || blocked) {
@@ -169,7 +217,7 @@ export function Manager({
               setJob('')
               fail('')
             } catch (err) {
-              fail(String(err))
+              fail(message(err))
             } finally {
               setBusy(false)
             }
@@ -265,7 +313,7 @@ export function Manager({
               disabled={blocked || busy || !name.trim() || !job.trim()}
               size="sm"
             >
-              Start
+              {busy ? <Motion>Starting Manager</Motion> : 'Start'}
             </Button>
           </footer>
         </form>

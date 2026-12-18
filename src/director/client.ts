@@ -9,8 +9,18 @@ export const bridge = (
   }
 ).director
 export const command = bridge.command
+export function message(error: unknown) {
+  const text = (error instanceof Error ? error.message : String(error))
+    .replace(/^(?:(?:\w*Error|Error invoking remote method '[^']+'): *)+/, '')
+    .split(/[\r\n]/)[0]
+  if (!text || /\bE[A-Z]{3,}\b|^spawn |\bat Object\.|[{}]|[A-Z]:\\|\/\w+\//.test(text)) {
+    return 'Could not complete this step, please try again.'
+  }
+  return text.replace(/\. ([A-Z])/g, (_, c: string) => `, ${c.toLowerCase()}`)
+}
+export function report(e: unknown) {
+  window.dispatchEvent(new CustomEvent('failure', { detail: message(e) }))
+}
 export function send(action: string, id?: string, text?: string) {
-  void command({ action, id, text }).catch((e) =>
-    window.dispatchEvent(new CustomEvent('failure', { detail: String(e) }))
-  )
+  void command({ action, id, text }).catch(report)
 }

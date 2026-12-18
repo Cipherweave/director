@@ -1,11 +1,11 @@
 import { launchProgram, stopProgram } from './runtime'
-import { setClaudeWindows } from './usage'
+import { createInterface } from 'node:readline'
+import { observe, setClaudeWindows } from './usage'
 import { dialog, idlePrompt, parseUsage, usageScreen } from './usage-screen'
 import type { Program, View } from './shared'
 import type { provider } from './provider'
 
-const unknown =
-  'Claude is not at its usual prompt. Open Claude in this folder and check /usage in the terminal.'
+const unknown = 'Open Claude once and return to its usual prompt.'
 export function claudeUsage(folder: string) {
   const terminal = usageScreen()
   const child = launchProgram(folder, 'claude', [], 'pty')
@@ -16,7 +16,7 @@ export function claudeUsage(folder: string) {
     let settle: ReturnType<typeof setTimeout>
     let lastWindows = ''
     const timeout = setTimeout(
-      () => finish(sent ? 'Claude did not return limits. Check /usage in your terminal.' : unknown),
+      () => finish(sent ? 'Open Claude once and check /usage.' : unknown),
       18000
     )
     function finish(error?: string) {
@@ -91,27 +91,70 @@ export function claudeUsage(folder: string) {
   })
 }
 
+function codexUsage(folder: string) {
+  const child = launchProgram(folder, 'codex', ['app-server', '--listen', 'stdio://'], 'list')
+  return new Promise<boolean>((resolve) => {
+    let closed = false
+    const timeout = setTimeout(() => finish(false), 12000)
+    function finish(ok: boolean) {
+      if (closed) {
+        return
+      }
+      closed = true
+      clearTimeout(timeout)
+      stopProgram(child)
+      resolve(ok)
+    }
+    child.on('error', () => finish(false)).on('close', () => finish(false))
+    child.stderr.resume()
+    child.stdin.on('error', () => finish(false))
+    const send = (data: object) => child.stdin.write(`${JSON.stringify(data)}\n`)
+    createInterface({ input: child.stdout }).on('line', (line) => {
+      if (closed) {
+        return
+      }
+      try {
+        const frame = JSON.parse(line)
+        if (frame.method) {
+          return
+        }
+        if (frame.error) {
+          finish(false)
+          return
+        }
+        if (frame.id === 1) {
+          send({ method: 'initialized', params: {} })
+          send({ id: 2, method: 'account/rateLimits/read' })
+        } else if (frame.id === 2) {
+          finish(!!frame.result && !!observe('codex', frame.result))
+        }
+      } catch {
+        finish(false)
+      }
+    })
+    send({
+      id: 1,
+      method: 'initialize',
+      params: { clientInfo: { name: 'director', title: 'Director', version: '1.0.0' } }
+    })
+  })
+}
+
 export function quotaReader(view: View, clients: Map<string, ReturnType<typeof provider>>) {
-  const last = new Map<Program, number>()
-  return async (agent: Program) => {
+  return async (agent: Program, trusted?: string) => {
     if (!view.available.includes(agent)) {
       throw new Error('Program unavailable.')
     }
-    if (Date.now() - (last.get(agent) ?? 0) < 300000) {
-      throw new Error('Wait five minutes between limit checks.')
-    }
     if (agent === 'claude') {
-      if (!view.folder || !view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn)) {
-        throw new Error('Let Claude finish its first reply in this folder before checking limits.')
+      if (
+        !trusted &&
+        (!view.folder || !view.board.nodes.some((n) => n.agent === 'claude' && n.completedTurn))
+      ) {
+        throw new Error('Open a folder in Claude once so it is trusted.')
       }
-      last.set(agent, Date.now())
-      return claudeUsage(view.folder)
+      return claudeUsage(trusted || view.folder)
     }
     const chat = view.board.nodes.find((n) => n.agent === agent && clients.has(n.id) && !n.closing)
-    if (!chat) {
-      throw new Error('Run an agent with this program first.')
-    }
-    last.set(agent, Date.now())
-    return clients.get(chat.id)!.readLimits()
+    return chat ? clients.get(chat.id)!.readLimits() : codexUsage(trusted || view.folder)
   }
 }

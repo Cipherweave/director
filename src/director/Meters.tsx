@@ -1,4 +1,5 @@
 import { useRef, useState, useLayoutEffect, type CSSProperties } from 'react'
+import type { View } from './shared'
 import type { Limit } from '../shared/agent-map/resources'
 import { Logo } from './Conversation'
 const arc = 'M3.5 42A36.5 36.5 0 0 1 76.5 42',
@@ -113,53 +114,74 @@ function when(time: number) {
     minute: '2-digit'
   })
 }
-export function Limits({ limits, now }: { limits: Limit[]; now: number }) {
-  const groups = new Map<string, Limit[]>()
-  for (const l of limits) {
-    groups.set(l.account, [...(groups.get(l.account) ?? []), l])
-  }
+export function Limits({ view, limits, now }: { view: View; limits: Limit[]; now: number }) {
   return (
     <div className="sys-l">
-      {[...groups].map(([name, rows]) => (
-        <div key={name}>
-          <div className="sys-p">
-            <Logo name={name.startsWith('Claude') ? 'claude' : 'codex'} />
-            <b>{name}</b>
-            <small />
-          </div>
-          {rows.map((l) => (
-            <div className="sys-r" key={l.window}>
-              <p>
-                <span>{l.window}</span>
-                <span>
-                  <b>{+l.left.toFixed(1)}%</b> ·{' '}
-                  <span>
-                    {l.resetLabel || l.reset
-                      ? `resets ${l.resetLabel || when(l.reset!)}`
-                      : 'reset unknown'}
-                  </span>
-                </span>
-              </p>
-              <div className="sys-m">
-                <i
-                  style={{
-                    width: `${l.left}%`,
-                    ...color(
-                      l.stale ? 'muted-foreground' : l.left < 10 ? 'max' : l.left < 25 ? 'hi' : 'ok'
-                    )
-                  }}
-                />
-              </div>
-              {!!l.out && <em>Out by {when(l.out)}</em>}
-              {l.stale && (
-                <small>
-                  {l.at ? `${Math.max(0, Math.floor((now - l.at) / 60000))} min old` : 'Stale'}
-                </small>
-              )}
+      {view.available.map((agent) => {
+        const name = agent === 'claude' ? 'Claude' : 'OpenAI'
+        const status = view.quotas?.[agent]
+        const fresh = view.windowsLeft?.filter((l) => l.account === name) ?? []
+        const latest = limits.filter((l) => l.account === name)
+        const rows = (fresh[0]?.at ?? 0) >= (latest[0]?.at ?? 0) ? fresh : latest
+        const time = rows[0]?.at
+        const minutes = time ? Math.max(0, Math.floor((now - time) / 60000)) : 0
+        return (
+          <div
+            key={name}
+            aria-busy={!!status?.busy}
+            title={time ? `As of ${minutes ? `${minutes} min ago` : 'just now'}` : undefined}
+          >
+            <div className="sys-p">
+              <Logo name={agent} />
+              <b>{name}</b>
             </div>
-          ))}
-        </div>
-      ))}
+            {status?.error && <small className="report">{status.error}</small>}
+            {!rows.length && !status?.error && (
+              <div aria-label="Reading limits" role="status">
+                <div className="sys-m placeholderBar" />
+                <div className="sys-m placeholderBar" />
+              </div>
+            )}
+            {rows.map((l) => (
+              <div className="sys-r" key={l.window}>
+                <p>
+                  <span>{l.window}</span>
+                  <span>
+                    <b>{+l.left.toFixed(1)}%</b> ·{' '}
+                    <span>
+                      {l.resetLabel || l.reset
+                        ? `resets ${l.resetLabel || when(l.reset!)}`
+                        : 'reset unknown'}
+                    </span>
+                  </span>
+                </p>
+                <div className="sys-m">
+                  <i
+                    style={{
+                      width: `${l.left}%`,
+                      ...color(
+                        l.stale
+                          ? 'muted-foreground'
+                          : l.left < 10
+                            ? 'max'
+                            : l.left < 25
+                              ? 'hi'
+                              : 'ok'
+                      )
+                    }}
+                  />
+                </div>
+                {!!l.out && <em>Out by {when(l.out)}</em>}
+                {l.stale && (
+                  <small>
+                    {l.at ? `${Math.max(0, Math.floor((now - l.at) / 60000))} min old` : 'Stale'}
+                  </small>
+                )}
+              </div>
+            ))}
+          </div>
+        )
+      })}
     </div>
   )
 }

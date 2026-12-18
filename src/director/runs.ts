@@ -31,7 +31,13 @@ async function read(id: string, view: View, win: BrowserWindow): Promise<View | 
 export function save(path: string, view: View) {
   writeFileSync(
     `${path}.next`,
-    JSON.stringify({ ...view, available: [], plan: undefined, board: saveBoard(view.board) }),
+    JSON.stringify({
+      ...view,
+      available: [],
+      quotas: undefined,
+      plan: undefined,
+      board: saveBoard(view.board)
+    }),
     { mode: 0o600, flush: true }
   )
   renameSync(`${path}.next`, path)

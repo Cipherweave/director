@@ -1,10 +1,12 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { Motion, Reply } from './Motion'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
 import {
   ArrowLeft,
   ArrowUp,
   ChevronRight,
   CircleCheck,
-  CircleDashed,
+  Check,
+  X,
   CircleHelp,
   CirclePause,
   MessagesSquare,
@@ -14,13 +16,14 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ClaudeIcon, OpenAIIcon } from '@/components/status-bar/accounts/provider-icons'
-import { command, send } from './client'
+import { command, send, message } from './client'
 import { modelLabel, type Program, type Chat, type View } from './shared'
 export function Logo({ name }: { name: Program }) {
   return name === 'claude' ? <ClaudeIcon size={16} /> : <OpenAIIcon size={16} />
 }
 export function Conversation({
   view,
+  now,
   node,
   draft,
   edit,
@@ -28,6 +31,7 @@ export function Conversation({
   pick,
   menu
 }: {
+  now: number
   view: View
   node?: Chat
   draft: string
@@ -36,8 +40,22 @@ export function Conversation({
   pick: (id: string) => void
   menu: (label: ReactNode) => ReactNode
 }) {
+  const [error, fail] = useState('')
+  const [continuing, resume] = useState('')
+  useEffect(() => fail(''), [node?.id, draft])
+  async function proceed(action: string) {
+    resume(action)
+    try {
+      await command({ action, id: node?.id })
+    } catch (e) {
+      fail(message(e))
+    } finally {
+      resume('')
+    }
+  }
   const list = useRef<HTMLDivElement>(null)
   const last = useRef(node?.session)
+  const tail = node?.messages.at(-1)?.text
   const swap = node?.swapped && last.current !== node.session
   useEffect(() => {
     last.current = node?.session
@@ -45,7 +63,7 @@ export function Conversation({
     if (el) {
       el.scrollTop = el.scrollHeight
     }
-  }, [node?.id, node?.session, node?.messages.length, node?.pending, view.plan?.ready])
+  }, [node?.id, node?.session, node?.messages.length, tail, node?.pending, view.plan?.ready])
   const plan = view.plan
   const locked = node?.helper || node?.removed || node?.closing
   const busy = node?.state === 'Working' || node?.question
@@ -75,14 +93,13 @@ export function Conversation({
   )
   const waiting = children.find((n) => n.question || n.state === 'Waiting for you')
   const parent = view.board.nodes.find((n) => n.id === node.parent)
-  const Status =
-    node.state === 'Working'
-      ? CircleDashed
-      : node.question
-        ? CircleHelp
-        : ['Paused', 'Stopped', 'Failed'].includes(node.state)
-          ? CirclePause
-          : CircleCheck
+  const working = node.state === 'Working' || node.line === 'Confirming handover'
+  const current = node.line === 'Confirming handover' ? 'Reloading' : node.line || 'Thinking'
+  const Status = node.question
+    ? CircleHelp
+    : ['Paused', 'Stopped', 'Failed'].includes(node.state)
+      ? CirclePause
+      : CircleCheck
   const first = node.messages.findIndex((m) => m.from === node.name && !m.command && !m.tool)
   const post = async () => {
     if (!draft.trim() || busy) {
@@ -92,7 +109,7 @@ export function Conversation({
       await command({ action: 'send', id: node.id, text: draft })
       edit('')
     } catch (error) {
-      window.dispatchEvent(new CustomEvent('failure', { detail: String(error) }))
+      fail(message(error))
     }
   }
   return (
@@ -118,7 +135,8 @@ export function Conversation({
             variant="outline"
             size="sm"
             className="reload"
-            disabled={!!busy || node.state === 'Paused'}
+            data-on={node.line === 'Confirming handover'}
+            disabled={!!busy || working || node.state === 'Paused'}
             onClick={() => send('reload', node.id)}
           >
             <RotateCw />
@@ -129,18 +147,28 @@ export function Conversation({
       <div className="scroll messages" ref={list} key={node.id}>
         <article>
           {node.messages.map((m, i) => {
-            if (m.command) {
-              return (
+            if (m.tool) {
+              const row =
+                m.result === 'running' ? (
+                  <Motion>{m.text}</Motion>
+                ) : (
+                  <span className="toolRow">
+                    {m.result === 'failed' ? (
+                      <X aria-label="Failed" />
+                    ) : m.result === 'done' ? (
+                      <Check aria-label="Finished" />
+                    ) : null}
+                    {m.text}
+                  </span>
+                )
+              return m.command ? (
                 <details key={i}>
-                  <summary>{m.text}</summary>
+                  <summary>{row}</summary>
                   <pre>{m.command}</pre>
                 </details>
-              )
-            }
-            if (m.tool) {
-              return (
-                <div className="savedTool" key={i}>
-                  {m.text}
+              ) : (
+                <div key={i} className="savedTool">
+                  {row}
                 </div>
               )
             }
@@ -175,7 +203,10 @@ export function Conversation({
                 </div>
                 <p>
                   {lead && <strong>{lead[1]}</strong>}
-                  {m.text.slice(lead?.[0].length ?? 0)}
+                  <Reply
+                    text={m.text.slice(lead?.[0].length ?? 0)}
+                    recent={!node.restored && now - (m.at ?? 0) < 1500}
+                  />
                 </p>
                 {i === first && children.length > 0 && (
                   <div className="events">
@@ -194,6 +225,12 @@ export function Conversation({
               </div>
             )
           })}
+          {working && !node.writing && (
+            <div className="thinking">
+              {icon}
+              <Motion>{current}</Motion>
+            </div>
+          )}{' '}
           {waiting && (
             <Button
               className="question"
@@ -242,22 +279,34 @@ export function Conversation({
       {!locked && (
         <footer>
           <div className="summary" aria-live="polite">
-            <span className={`status ${node.state.split(' ')[0]}`}>
-              <Status />
-              {node.state}
-            </span>
-            <span>{node.line}</span>
+            {working ? (
+              <Motion>{current}</Motion>
+            ) : (
+              <>
+                <span className={`status ${node.state.split(' ')[0]}`}>
+                  <Status />
+                  {node.state}
+                </span>
+                <span>{node.line}</span>
+              </>
+            )}
             {node.state === 'Paused' && (
-              <Button size="sm" onClick={() => send('continue', node.id)}>
-                Continue
+              <Button size="sm" disabled={!!continuing} onClick={() => void proceed('continue')}>
+                {continuing === 'continue' ? <Motion>Continuing</Motion> : 'Continue'}
               </Button>
             )}
             {!parent && view.board.nodes.some((n) => !n.archived && n.state === 'Paused') && (
-              <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
-                Continue all
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={!!continuing}
+                onClick={() => void proceed('continueAll')}
+              >
+                {continuing === 'continueAll' ? <Motion>Continuing</Motion> : 'Continue all'}
               </Button>
             )}
           </div>
+          {error && <div role="alert">{error}</div>}
           <div className="composer">
             <textarea
               value={draft}

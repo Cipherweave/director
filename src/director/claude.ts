@@ -11,6 +11,20 @@ export function claudeFrame(
   if (f.type === 'rate_limit_event') {
     observe('claude', f)
   }
+  if (
+    f.type === 'stream_event' &&
+    f.event?.type === 'content_block_delta' &&
+    f.event.delta?.type === 'text_delta'
+  ) {
+    receive({ delta: f.event.delta.text })
+  }
+  if (f.type === 'user') {
+    for (const part of f.message?.content ?? []) {
+      if (part.type === 'tool_result' && part.tool_use_id) {
+        receive({ finished: part.tool_use_id, failed: part.is_error })
+      }
+    }
+  }
   if (f.type === 'assistant') {
     for (const part of f.message?.content ?? []) {
       if (part.type === 'text' && part.text) {
@@ -20,7 +34,7 @@ export function claudeFrame(
         })
       }
       if (part.type === 'tool_use') {
-        receive(activity(part.name ?? 'tool', part.input))
+        receive({ ...activity(part.name ?? 'tool', part.input), toolId: part.id })
       }
     }
   }

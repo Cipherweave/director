@@ -1,3 +1,4 @@
+import { linuxFolder, ubuntuShare } from './ubuntu'
 import { launchStaged } from './legacy'
 import { randomUUID } from 'node:crypto'
 import {
@@ -24,7 +25,13 @@ export const root = portable
   ? join(
       windows ? env.LOCALAPPDATA! : join(terminalHome, '.local/share'),
       windows ? 'Director' : 'director-appimage',
-      'data'
+      'data',
+      ...(windows && env.ORCA_BACKGROUND_LAUNCH === '1'
+        ? process.argv
+            .filter((arg) => /^--director-check=[0-9a-f]{32}$/.test(arg))
+            .slice(0, 1)
+            .map((arg) => arg.slice(2))
+        : [])
     )
   : env.ORCA_MAP_ROOT!
 const bin = portable ? join(__dirname, 'bin') : resolve(root, '../bin')
@@ -153,10 +160,15 @@ function find(agent: Program) {
   return undefined
 }
 let guest = false
-let mapped: { folder?: string; data?: string } = {}
+let mapped: { folder?: string; data?: string; home?: string } = {}
+export function pickerHome() {
+  return ubuntuShare(mapped.home ?? '/home')
+}
+export function guestHome() {
+  return mapped.home
+}
 function ubuntu(folder: string, args: string[], token?: string) {
-  const unc = /^\\\\(?:wsl\.localhost|wsl\$)\\Ubuntu(?:\\|$)/i
-  const guestFolder = unc.test(folder) ? folder.replace(unc, '/').replaceAll('\\', '/') : undefined
+  const guestFolder = linuxFolder(folder)
   return {
     program: join(env.SystemRoot!, 'System32/wsl.exe'),
     args: buildWslExecArgs('Ubuntu', [
@@ -189,9 +201,15 @@ export async function discover(view: View, wsl = false) {
       timeoutMs: 15000
     }).catch(() => null)
     if (r?.code !== 0) {
-      throw new Error('Could not start Ubuntu. Check WSL and Windows drive access.')
+      throw new Error('Check that Ubuntu can access your Windows drive.')
     }
     const data = JSON.parse(r.stdout)
+    if (data.missing) {
+      throw new Error('Choose an existing folder inside Ubuntu.')
+    }
+    if (view.folder) {
+      view.folder = data.folder
+    }
     if (!data.folder?.startsWith('/') || !data.data?.startsWith('/')) {
       throw new Error('Choose a folder accessible from Ubuntu.')
     }
@@ -218,6 +236,7 @@ export async function discover(view: View, wsl = false) {
   }
   guest = view.wsl = windows && wsl
   view.windows = windows
+  return view
 }
 export function providerPath(folder: string, file?: string) {
   if (!guest) {

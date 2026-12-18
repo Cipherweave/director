@@ -19,7 +19,16 @@ export type Chat = AgentNode & {
   agent: Program
   conversation?: string
   restored?: boolean
-  messages: { at?: number; from: string; text: string; tool?: boolean; command?: string }[]
+  messages: {
+    at?: number
+    from: string
+    text: string
+    tool?: boolean
+    command?: string
+    partial?: boolean
+    toolId?: string
+    result?: 'running' | 'done' | 'failed'
+  }[]
   effort?: string
   wake?: { at: number; text: string }
   context?: number
@@ -27,6 +36,7 @@ export type Chat = AgentNode & {
   computer?: Record<string, string>
   removed?: boolean
   alerts?: Record<string, number>
+  writing?: boolean
   completedTurn?: boolean
   tasks?: number
   depth: number
@@ -47,6 +57,8 @@ export type View = {
   board: Board
   selected?: string
   folder: string
+  windowsLeft?: Resources['limits']
+  quotas?: Partial<Record<Program, { busy?: boolean; error?: string; next?: number }>>
   available: Program[]
   windows?: boolean
   wsl?: boolean
@@ -57,6 +69,7 @@ export type View = {
   error?: string
   plan?: Plan
 }
+export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {
   action: string
   id?: string
@@ -93,7 +106,14 @@ export function saveBoard(board: Board) {
     nodes: board.nodes.map((n) => ({
       ...n,
       pending: undefined,
-      messages: n.messages.map(({ text, from, at, tool }) => ({ text, from, at, tool }))
+      writing: undefined,
+      messages: n.messages.map(({ text, from, at, tool, result }) => ({
+        text,
+        from,
+        at,
+        tool,
+        result: result === 'running' ? undefined : result
+      }))
     }))
   }
 }

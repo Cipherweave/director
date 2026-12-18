@@ -1,4 +1,5 @@
-import { quotaReader } from './limits'
+import { output, settle } from './stream'
+import { automaticLimits } from './quota'
 import { reload } from './handover'
 import { randomUUID } from 'node:crypto'
 import { accessSync, constants, lstatSync } from 'node:fs'
@@ -15,8 +16,9 @@ import { flags, checklist } from './commands'
 export { root }
 type Client = ReturnType<typeof provider>
 export { makeChat } from './workers'
-export function sessions(view: View, update: () => void) {
+export function sessions(view: View, update: () => void, preview = update) {
   const clients = new Map<string, Client>()
+  const limits = automaticLimits(view, clients, preview)
   const replies = new Map<string, (yes: boolean) => void>()
   const preparing = new Map<string, (e: Event) => void>()
   const swaps = new Map<string, () => void>()
@@ -27,6 +29,11 @@ export function sessions(view: View, update: () => void) {
     return n ? { agent: n.name, name: n.name, worktreeId: view.folder } : null
   })
   function close(n: Chat) {
+    settle(n, true)
+    const last = n.messages.at(-1)
+    if (last) {
+      last.partial = false
+    }
     swaps.get(n.id)?.()
     clients.get(n.id)?.stop()
     clients.delete(n.id)
@@ -66,9 +73,10 @@ export function sessions(view: View, update: () => void) {
     if (e.conversation) {
       n.conversation = e.conversation
     }
-    if (e.say) {
-      add(n, e.say)
-      n.line = step(e.say)
+    output(n, e)
+    if (e.delta) {
+      preview()
+      return
     }
     if (e.model && !e.model.startsWith('<')) {
       n.model = e.model
@@ -82,19 +90,6 @@ export function sessions(view: View, update: () => void) {
     if (e.tasks != null) {
       n.tasks = e.tasks
     }
-    if (e.note) {
-      if (e.command) {
-        n.messages.push({
-          at: Date.now(),
-          from: n.name,
-          text: e.note,
-          tool: true,
-          command: e.command
-        })
-      }
-      n.steps = [...(n.steps ?? []).slice(-99), e.note]
-      n.line = step(e.note)
-    }
     if (e.question && e.answer) {
       if (replies.has(n.id)) {
         e.answer(false)
@@ -107,6 +102,7 @@ export function sessions(view: View, update: () => void) {
     }
     if (e.done && !n.question) {
       n.completedTurn = true
+      limits.refresh()
       n.state = n.parent && !n.kept ? 'Done' : 'Idle'
       n.end = Date.now()
     }
@@ -166,7 +162,7 @@ export function sessions(view: View, update: () => void) {
       clients.set(n.id, client)
     }
     start(id)
-    n.line = step(text)
+    n.line = 'Thinking'
     n.state = 'Working'
     n.end = undefined
   }
@@ -194,7 +190,7 @@ export function sessions(view: View, update: () => void) {
     n.archived = false
     n.notes = undefined
     n.computer = undefined
-    n.line = step(text)
+    n.line = 'Thinking'
     add(n, text, from)
     update()
   }
@@ -273,7 +269,7 @@ export function sessions(view: View, update: () => void) {
   return {
     team,
     close,
-    readLimits: quotaReader(view, clients),
+    limits,
     launch,
     say,
     answer,

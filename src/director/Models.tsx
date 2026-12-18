@@ -1,3 +1,4 @@
+import { missingReading } from './shared'
 import { useEffect, useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { command } from './client'
@@ -76,7 +77,7 @@ export function Models({ picker }: { picker: ReturnType<typeof useModels> }) {
 }
 
 export function overrideAllowed(reason: string) {
-  return !!reason && !reason.startsWith('Waiting')
+  return !!reason && reason !== missingReading && !reason.startsWith('Waiting')
 }
 export function CapacityNotice({
   reason,

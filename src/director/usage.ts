@@ -62,8 +62,11 @@ export function observe(provider: 'claude' | 'codex', data: EventData) {
         }
       }
     }
-    cached = undefined
+    if (!next.session && !next.weekly && !next.buckets.length) {
+      return false
+    }
     state.codex = next
+    return true
   }
   const info = data.rate_limit_info
   if (provider === 'claude' && info) {
@@ -105,14 +108,35 @@ export function setClaudeWindows(buckets: (RateLimitWindow & { name: string })[]
     updatedAt: Date.now(),
     error: null
   }
-  cached = undefined
 }
+export function snapshot(agent: 'claude' | 'codex') {
+  return state[agent] ?? undefined
+}
+export function restoreLimits(agent: 'claude' | 'codex', data?: ProviderRateLimits) {
+  state[agent] = data ?? null
+}
+export function currentLimits() {
+  return quotas(state, Date.now())
+}
+
 const quotas = limitsReader()
 const misses: Record<string, number> = { cpu: 0, disk: 0, memory: 0 }
 let cached: Sample | undefined
 let pending: Promise<Sample> | undefined
+let requestedAt: number | undefined
+export function startReading() {
+  const reading = measure().catch(() => undefined)
+  if (cached && Date.now() - cached.at < 12000) {
+    return Promise.resolve(cached)
+  }
+  const left = Math.max(0, 3000 - (Date.now() - (requestedAt ?? Date.now())))
+  return Promise.race([reading, new Promise<undefined>((resolve) => setTimeout(resolve, left))])
+}
 async function read() {
   const c = await computer()
+  if (c.memory) {
+    requestedAt = undefined
+  }
   for (const k of ['cpu', 'disk', 'memory'] as const) {
     misses[k] = c[k] == null ? misses[k] + 1 : 0
   }
@@ -128,7 +152,10 @@ async function read() {
 }
 export async function measure() {
   if (cached && Date.now() - cached.at < 1450) {
-    return cached
+    return { ...cached, limits: currentLimits() }
+  }
+  if (!pending) {
+    requestedAt ??= Date.now()
   }
   pending ??= read().finally(() => {
     pending = undefined

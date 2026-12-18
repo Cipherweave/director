@@ -6,9 +6,10 @@ import {
   existsSync,
   mkdirSync,
   readFileSync,
+  readdirSync,
   realpathSync
 } from 'node:fs'
-import { join, resolve } from 'node:path'
+import { join, resolve, relative } from 'node:path'
 import { build, Platform, Arch } from 'electron-builder'
 
 const cross = process.platform === 'linux' && process.argv[3] === '--windows-dist'
@@ -103,6 +104,20 @@ if (windows) {
   writeFileSync(path, Buffer.from(exe.generate()))
 }
 if (windows && !unpacked) {
+  const base = join(output, 'win-unpacked')
+  const files = readdirSync(base, { recursive: true, withFileTypes: true })
+  const remove = files
+    .map((entry) => {
+      const name = relative(base, join(entry.parentPath, entry.name)).replaceAll('/', '\\')
+      if (/["$\r\n]/.test(name) || !(entry.isDirectory() || entry.isFile())) {
+        throw new Error('Unexpected Windows bundle entry')
+      }
+      return { name, folder: entry.isDirectory() }
+    })
+    .filter((entry) => entry.name !== 'Director.exe')
+    .sort((a, b) => Number(a.folder) - Number(b.folder) || b.name.length - a.name.length)
+    .map(({ name, folder }) => `${folder ? 'RMDir' : 'Delete'} "$INSTDIR\\app\\${name}"`)
+  writeFileSync(join(output, 'remove-files.nsh'), `${remove.join('\n')}\n`)
   const compiler = cross
     ? 'makensis'
     : join(process.env['ProgramFiles(x86)'], 'NSIS', 'makensis.exe')

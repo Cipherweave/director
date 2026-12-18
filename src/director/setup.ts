@@ -1,7 +1,7 @@
 import { app, dialog, type BrowserWindow } from 'electron'
 import { realpathSync, statSync } from 'node:fs'
 import { isAbsolute, join, resolve } from 'node:path'
-import { discover, terminalHome, windows } from './runtime'
+import { discover, terminalHome, windows, pickerHome, guestHome } from './runtime'
 import { migrateRoles } from '../shared/agent-map/roles'
 import type { View } from './shared'
 
@@ -12,9 +12,18 @@ export async function restore(view: View) {
   view.available = []
   view.error = undefined
   try {
+    const auto = windows && view.wsl === undefined && !view.folder && !view.board.nodes.length
     await discover(view, view.wsl)
+    if (auto && !view.available.length) {
+      const candidate = await discover({ ...view }, true).catch(() => undefined)
+      if (candidate?.available.length) {
+        Object.assign(view, candidate)
+      } else {
+        await discover(view, false)
+      }
+    }
   } catch {
-    view.error = 'Ubuntu is unavailable. Check that Ubuntu can access this folder.'
+    view.error = 'Check that Ubuntu can access this folder.'
   }
   for (const n of view.board.nodes) {
     n.retired = false
@@ -54,22 +63,34 @@ export async function chooseFolder(view: View, win: BrowserWindow, text: string)
   if (view.board.nodes.length) {
     throw new Error('Finish the current run before changing folders.')
   }
-  let path = text.startsWith('~/') ? join(terminalHome, text.slice(2)) : text
+  let path = text.startsWith('~/')
+    ? view.wsl
+      ? `${guestHome() ?? ''}/${text.slice(2)}`
+      : join(terminalHome, text.slice(2))
+    : text
   if (!path) {
-    const result = await dialog.showOpenDialog(win, { properties: ['openDirectory'] })
+    const result = await dialog.showOpenDialog(win, {
+      properties: ['openDirectory'],
+      defaultPath: view.wsl ? pickerHome() : undefined
+    })
     if (result.canceled) {
       return
     }
     path = result.filePaths[0]
   }
-  if (!isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new Error('Enter an existing absolute folder path.')
-  }
-  const next = { ...view, folder: realpathSync(resolve(path)) }
   if (view.wsl) {
-    await discover(next, true)
+    const next = await discover({ ...view, folder: path }, true)
+    Object.assign(view, next)
+    return
   }
-  view.folder = next.folder
+  try {
+    if (!isAbsolute(path) || !statSync(path, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error('Enter an existing absolute folder path.')
+    }
+    view.folder = realpathSync(resolve(path))
+  } catch {
+    throw new Error('Enter the full path to an existing folder.')
+  }
 }
 
 export function newer(current: string, tag: string) {

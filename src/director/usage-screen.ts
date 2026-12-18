@@ -114,26 +114,26 @@ export function usageScreen() {
   }
 }
 
-const instructions = ' Open Claude in this folder in your terminal.'
+const instructions = ', open Claude once and answer it.'
 export function dialog(screen: string) {
   if (/cloud memor/i.test(screen)) {
-    return `Claude is asking about cloud memory.${instructions}`
+    return `Claude is asking about cloud memory${instructions}`
   }
   if (/trust (?:the |this |these )?(?:files|folder|directory|project)|folder trust/i.test(screen)) {
-    return `Claude is asking whether you trust the folder.${instructions}`
+    return `Open Claude once to trust this folder.`
   }
   if (/sign[ -]?in|log[ -]?in|authentication required|authenticate/i.test(screen)) {
-    return `Claude is asking you to sign in.${instructions}`
+    return `Open Claude once to sign in.`
   }
   if (/\b(?:update|upgrade|updating|new version)\b/i.test(screen)) {
-    return `Claude is showing an update notice.${instructions}`
+    return `Claude is showing an update notice${instructions}`
   }
   if (
     /enter to |confirm|esc to |\bselect (?:an? |one)|[Yy]es,|\bnot now\b|\bpermission required/i.test(
       screen
     )
   ) {
-    return `Claude needs a choice from you.${instructions}`
+    return `Claude needs a choice from you${instructions}`
   }
   return ''
 }

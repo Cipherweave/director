@@ -19,6 +19,9 @@ export function usePanes() {
       const t = team.getBoundingClientRect(),
         l = list.getBoundingClientRect(),
         s = sys.getBoundingClientRect()
+      if (t.width) {
+        team.style.setProperty('--list', String(Math.max(v.list, 22400 / t.width)))
+      }
       a.style.cssText = `left:${t.left}px;top:${t.top}px;height:${t.height}px`
       b.style.cssText = `left:${l.left}px;top:${t.top}px;height:${t.height}px`
       c.style.cssText = `left:${t.left}px;top:${s.top}px;width:${t.width}px`
@@ -28,7 +31,7 @@ export function usePanes() {
       main.dataset.cut = ''
       team.dataset.cut = ''
       main.style.setProperty('--chat', String(v.chat))
-      team.style.setProperty('--list', String(v.list))
+
       team.toggleAttribute('data-tall', !!v.strip)
       team.style.setProperty('--strip', `${v.strip}px`)
       place()

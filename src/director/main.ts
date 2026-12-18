@@ -6,17 +6,25 @@ import { serve } from './commands'
 import { add, installation, defaults, type View, type Command } from './shared'
 import { makeChat, root, sessions } from './sessions'
 import { catalog, validateModel } from './catalog'
-import { capacity } from '../shared/agent-map/resources'
-import { measure } from './usage'
+import { checkStart } from './capacity'
+import { currentLimits, measure } from './usage'
 import { closeCounters } from '../main/memory/map-computer'
 import { lifecycle } from './lifecycle'
 import { roleFits } from '../shared/agent-map/roles'
 import { restore, chooseFolder, about } from './setup'
 import { initialize, discover, socket, portable } from './runtime'
 
-import { desktop } from './window'
+import { desktop, windowAction } from './window'
 import { runs, save, switchRun } from './runs'
 initialize()
+if (process.platform === 'win32') {
+  const previous = app.commandLine.getSwitchValue('disable-features')
+  app.commandLine.appendSwitch(
+    'disable-features',
+    [previous, 'CalculateNativeWinOcclusion'].filter(Boolean).join(',')
+  )
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+}
 if (process.platform === 'linux') {
   app.setDesktopName('director.desktop')
 }
@@ -42,7 +50,7 @@ async function start() {
         roles: defaults,
         theme: 'system'
       }
-  await restore(view)
+  const ready = restore(view)
   view.unknownTheme = nativeTheme.themeSource === 'dark'
   const checking = !portable && process.argv.includes('--director-live-check')
   if (checking && !view.folder && !view.board.nodes.length) {
@@ -60,33 +68,32 @@ async function start() {
     }
     save(state, view)
     if (!win.isDestroyed()) {
-      win.webContents.send('view', view)
+      win.webContents.send('view', { ...view, windowsLeft: currentLimits() })
     }
   }
-  const host = sessions(view, update)
+  let previewTimer: ReturnType<typeof setTimeout> | undefined
+  const host = sessions(view, update, () => {
+    previewTimer ??= setTimeout(() => {
+      previewTimer = undefined
+      if (!win.isDestroyed()) {
+        win.webContents.send('view', { ...view, windowsLeft: currentLimits() })
+      }
+    }, 40)
+  })
+  void ready.then(host.limits.refresh)
   const jobs = lifecycle(view, host, update)
   const server = serve(socket, host.execute)
-  const interval = setInterval(jobs.sweep, 2000)
-  void measure()
+  const interval = setInterval(() => {
+    void ready.then(jobs.sweep)
+  }, 2000)
+  void measure().catch(() => undefined)
   let switching = false
   let starting = false
   async function act(c: Command) {
     if (c.action === 'window') {
-      if (c.text === 'close') {
-        win.close()
-      }
-      if (c.text === 'minimize') {
-        win.minimize()
-      }
-      if (c.text === 'maximize') {
-        if (win.isMaximized()) {
-          win.unmaximize()
-        } else {
-          win.maximize()
-        }
-      }
-      return !win.isDestroyed() && win.isMaximized()
+      return windowAction(win, c)
     }
+    await ready
     if (switching) {
       throw new Error('Opening run.')
     }
@@ -103,7 +110,7 @@ async function start() {
         return c.agent ? catalog(view, c.agent) : []
       case 'limits':
         if (c.agent) {
-          return host.readLimits(c.agent)
+          return host.limits.request(c.agent)
         }
         return
       case 'install':
@@ -121,7 +128,7 @@ async function start() {
         }
         return
       case 'view':
-        return view
+        return { ...view, windowsLeft: currentLimits() }
       case 'sample': {
         const data = await host.sample()
         if (checking) {
@@ -143,7 +150,9 @@ async function start() {
         if (view.board.nodes.length || starting) {
           throw new Error('Start a new run first.')
         }
-        await discover(view, text === 'ubuntu')
+        await discover({ ...view, folder: '' }, text ? text === 'ubuntu' : !!view.wsl).then(
+          (next) => Object.assign(view, next)
+        )
         view.folder = ''
         view.error = undefined
         break
@@ -168,14 +177,14 @@ async function start() {
         }
         starting = true
         try {
-          const reason = capacity(await measure())
-          if (reason && !c.force) {
-            throw new Error(reason)
-          }
+          const sample = await checkStart(c.force)
           await host.preflight()
           const director = makeChat('Director', c.agent, c.model ?? '')
           director.effort = c.effort
           add(director, text, 'You')
+          if (!sample?.memory) {
+            add(director, 'Started without a memory reading.', 'Director app')
+          }
           host.launch(director, text)
           view.board.nodes.push(director)
           jobs.select(director.id)
@@ -268,6 +277,9 @@ async function start() {
         break
       }
     }
+    if (['connect', 'folder', 'new', 'openRun'].includes(c.action)) {
+      host.limits.refresh()
+    }
     update()
   }
   ipcMain.handle('director', async (event, c: Command) => {
@@ -279,6 +291,7 @@ async function start() {
   process.once('SIGTERM', () => win.destroy())
   process.once('SIGINT', () => win.destroy())
   win.on('closed', () => {
+    host.limits.stop()
     clearInterval(interval)
     for (const node of view.board.nodes) {
       host.close(node)

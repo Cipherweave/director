@@ -2,6 +2,46 @@ Unicode true
 RequestExecutionLevel user
 !include "MUI2.nsh"
 !include "x64.nsh"
+!include "Win\COM.nsh"
+
+!macro CheckOwner
+  ClearErrors
+  FileOpen $0 "$INSTDIR\app\.director-install" r
+  IfErrors foreign
+  FileRead $0 $1
+  FileClose $0
+  StrCmp $1 "director.private.v1" owned
+  foreign:
+  MessageBox MB_OK "The Director app folder belongs to another program." /SD IDOK
+  Abort
+  owned:
+!macroend
+
+!macro Shortcut
+  StrCpy $3 ""
+  StrCpy $4 "unknown"
+  !insertmacro ComHlpr_CreateInProcInstance ${CLSID_ShellLink} ${IID_IShellLink} r0 ""
+  ${If} $0 P<> 0
+    StrCpy $1 0
+    ${IUnknown::QueryInterface} $0 '("${IID_IPersistFile}",.r1)'
+    ${If} $1 P<> 0
+      ${IPersistFile::Load} $1 '("$SMPROGRAMS\Director.lnk",0).r2'
+      ${If} $2 = 0
+        ${IShellLink::GetPath} $0 '(.r3,${NSIS_MAX_STRLEN},0,0).r2'
+        ${If} $2 = 0
+          ${IShellLink::GetArguments} $0 '(.r4,${NSIS_MAX_STRLEN}).r2'
+          ${If} $2 <> 0
+            StrCpy $3 ""
+          ${EndIf}
+        ${Else}
+          StrCpy $3 ""
+        ${EndIf}
+      ${EndIf}
+      ${IUnknown::Release} $1 ""
+    ${EndIf}
+    ${IUnknown::Release} $0 ""
+  ${EndIf}
+!macroend
 Name "Director"
 OutFile "${OUT}\Director-Setup-x64.exe"
 InstallDir "$LOCALAPPDATA\Director"
@@ -28,10 +68,10 @@ FunctionEnd
 
 Section
   SetShellVarContext current
-  IfFileExists "$INSTDIR\app\*.*" 0 install
-  IfFileExists "$INSTDIR\app\.director-install" install
-  MessageBox MB_OK "The Director app folder belongs to another program."
-  Abort
+  IfFileExists "$INSTDIR\Uninstall.exe" check
+  IfFileExists "$INSTDIR\app\*.*" check install
+  check:
+  !insertmacro CheckOwner
   install:
   SetOutPath "$INSTDIR\app"
   File /r "${OUT}\win-unpacked\*.*"
@@ -39,7 +79,15 @@ Section
   FileWrite $0 "director.private.v1"
   FileClose $0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
+  IfFileExists "$SMPROGRAMS\Director.lnk" 0 shortcut
+  !insertmacro Shortcut
+  StrCmp $3 "$INSTDIR\app\Director.exe" 0 ask
+  StrCmp $4 "" shortcut
+  ask:
+  MessageBox MB_YESNO|MB_DEFBUTTON2 "Replace the existing Director Start menu shortcut?" /SD IDNO IDNO keep
+  shortcut:
   CreateShortcut "$SMPROGRAMS\Director.lnk" "$INSTDIR\app\Director.exe"
+  keep:
   WriteRegStr HKCU "${KEY}" "DisplayName" "Director"
   WriteRegStr HKCU "${KEY}" "DisplayVersion" "${VERSION}"
   WriteRegStr HKCU "${KEY}" "DisplayIcon" "$INSTDIR\app\Director.exe"
@@ -51,22 +99,24 @@ SectionEnd
 Section "Uninstall"
   SetShellVarContext current
   StrCpy $INSTDIR "$LOCALAPPDATA\Director"
-  IfFileExists "$INSTDIR\app\.director-install" owned
-  Abort
-  owned:
+  !insertmacro CheckOwner
+  !insertmacro Shortcut
+  ClearErrors
   Delete "$INSTDIR\app\Director.exe"
   IfErrors busy
-  RMDir /r "$INSTDIR\app"
+  !include "${OUT}\remove-files.nsh"
+  Delete "$INSTDIR\app\.director-install"
+  RMDir "$INSTDIR\app"
+  StrCmp $3 "$INSTDIR\app\Director.exe" 0 keep
+  StrCmp $4 "" 0 keep
   Delete "$SMPROGRAMS\Director.lnk"
-  DeleteRegKey HKCU "${KEY}"
-  MessageBox MB_YESNO|MB_DEFBUTTON2 "Also permanently delete your Director chats and settings?" /SD IDNO IDNO keep
-  RMDir /r "$INSTDIR\data"
   keep:
+  DeleteRegKey HKCU "${KEY}"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
   Goto done
   busy:
-  MessageBox MB_OK "Close Director and run the uninstaller again."
+  MessageBox MB_OK "Close Director and run the uninstaller again." /SD IDOK
   Abort
   done:
 SectionEnd

@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { capacity } from '../shared/agent-map/resources'
-import { measure } from './usage'
+import { checkStart } from './capacity'
 import { add, type Chat, type Command, type Program, type View } from './shared'
 import type { provider } from './provider'
 import type { flags } from './commands'
@@ -67,11 +66,7 @@ export function workers(
     }
     starting = true
     try {
-      const data = await measure()
-      const reason = capacity(data)
-      if (!(manual && request.force) && reason) {
-        throw new Error(reason)
-      }
+      const data = await checkStart(manual && request.force, manual)
       if (
         !view.board.nodes.includes(actor) ||
         actor.closing ||
@@ -91,6 +86,9 @@ export function workers(
       worker.effort = effort || inherit?.effort || director.effort
       worker.kept = manual
       add(worker, text, manual ? 'You' : actor.name)
+      if (!data?.memory) {
+        add(worker, 'Started without a memory reading.', 'Director app')
+      }
       launch(worker, text)
       view.board.nodes.push(worker)
       const area = view.board.areas.find((a) => a.name === worker.name && !a.manager)
@@ -109,7 +107,7 @@ export function workers(
         announce(`${worker.name} is always on. ${text}`)
       }
       update()
-      return { dispatchId: worker.id, resources: data.summary }
+      return { dispatchId: worker.id, resources: data?.summary ?? 'Memory unavailable' }
     } finally {
       starting = false
     }
@@ -143,14 +141,14 @@ export function workers(
       }
       manager.wake = undefined
       await stop(manager)
-    } catch (error) {
+    } catch {
       for (const n of group) {
         n.closing = false
       }
-      manager.line = String(error)
+      manager.line = 'Could not confirm that the Manager stopped.'
       add(manager, manager.line, 'Director app')
       update()
-      throw error
+      throw new Error(manager.line)
     }
     for (const n of group) {
       n.retired = true
@@ -256,8 +254,8 @@ export function workers(
       n.wake = undefined
       try {
         say(n, text, 'Timer')
-      } catch (error) {
-        add(n, String(error), 'Director app')
+      } catch {
+        add(n, 'Could not continue this task, try again.', 'Director app')
         update()
       }
     }

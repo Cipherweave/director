@@ -80,3 +80,20 @@ export function desktop(view: View) {
   win.on('maximize', maximized).on('unmaximize', maximized)
   return win
 }
+
+export function windowAction(win: BrowserWindow, c: { text?: string }) {
+  if (c.text === 'close') {
+    win.close()
+  }
+  if (c.text === 'minimize') {
+    win.minimize()
+  }
+  if (c.text === 'maximize') {
+    if (win.isMaximized()) {
+      win.unmaximize()
+    } else {
+      win.maximize()
+    }
+  }
+  return !win.isDestroyed() && win.isMaximized()
+}

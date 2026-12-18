@@ -1,0 +1,64 @@
+import { step } from './activity'
+import type { Chat } from './shared'
+import type { Event } from './provider'
+
+export function settle(n: Chat, failed: boolean, id?: string) {
+  for (const m of n.messages) {
+    if (m.result === 'running' && (!id || m.toolId === id)) {
+      m.result = failed ? 'failed' : 'done'
+    }
+  }
+  n.writing = false
+}
+export function output(n: Chat, e: Event) {
+  const last = n.messages.at(-1)
+  if (e.delta || e.say) {
+    const pending = last?.partial ? last : undefined
+    if (pending) {
+      pending.text = e.say ?? pending.text + (e.delta ?? '')
+      pending.partial = !e.say
+    } else {
+      n.messages.push({ at: Date.now(), from: n.name, text: e.say ?? e.delta!, partial: !e.say })
+    }
+    n.writing = true
+    n.line = 'Writing a reply'
+  }
+  if (e.note) {
+    if (last) {
+      last.partial = false
+    }
+    n.writing = false
+    if (e.command) {
+      n.messages.push({
+        at: Date.now(),
+        from: n.name,
+        text: e.note,
+        tool: true,
+        toolId: e.toolId,
+        result: 'running',
+        command: e.command
+      })
+    }
+    n.steps = [...(n.steps ?? []).slice(-99), e.note]
+  }
+  if (e.finished) {
+    settle(n, !!e.failed, e.finished)
+  }
+  if (e.note || e.finished) {
+    const active = n.messages.filter((m) => m.result === 'running')
+    const reads = active.filter((m) => m.text.startsWith('Reading '))
+    n.line =
+      reads.length > 1 && reads.length === active.length
+        ? `Reading ${reads.length} files`
+        : step(active.at(-1)?.text ?? e.note ?? 'Thinking')
+  }
+  if (e.done || e.failure) {
+    settle(n, !!e.failure)
+    if (last) {
+      last.partial = false
+    }
+    if (e.done) {
+      n.line = step(n.messages.findLast((m) => m.from === n.name && !m.tool)?.text ?? 'Ready')
+    }
+  }
+}

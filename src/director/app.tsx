@@ -1,18 +1,20 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useRef, useState } from 'react'
-import { Sun, Moon, X, ChevronRight } from 'lucide-react'
+import { Sun, Moon, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Start } from './Start'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { Logo, Conversation } from './Conversation'
+import { Welcome } from './Welcome'
+import { Opening } from './Motion'
+import { Conversation } from './Conversation'
 import { Caption, Menu } from './Chrome'
 import { Team } from '../../design/agent-map/Team'
 import { usePanes } from './panes'
-import { command, send, bridge } from './client'
-import { Manager, Missing, Folder } from './Controls'
+import { command, send, bridge, message } from './client'
+import { Manager } from './Controls'
 import { Strip } from './Strip'
 import { mapBoard } from './board'
-import type { View } from './shared'
+import { missingReading, type View } from './shared'
 import license from '../../LICENSE?raw'
 import './base.css'
 import 'director-drawing.css'
@@ -29,6 +31,13 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
   const dark = document.documentElement.classList.contains('dark')
   const [form, open] = useState(false)
   const [reason, capacity] = useState('Waiting for a memory reading before starting another agent.')
+  useEffect(() => {
+    const timer = setTimeout(
+      () => capacity((reason) => (reason.startsWith('Waiting') ? missingReading : reason)),
+      3000
+    )
+    return () => clearTimeout(timer)
+  }, [])
   const [drafts, set] = useState<Record<string, string>>({})
   const [small, toggle] = useState(!!view.board.nodes.length)
   const board = view.board
@@ -49,6 +58,7 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
     <main className={small ? '' : 'mapOnly'}>
       <section className="chat">
         <Conversation
+          now={now}
           view={view}
           node={node}
           pick={pick}
@@ -123,6 +133,7 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
           }
         >
           <Strip
+            now={now}
             onCapacity={capacity}
             view={view}
             optimize={() => {
@@ -141,29 +152,23 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
 }
 function App() {
   const [view, show] = useState<View>()
-  const [chosen, choose] = useState(false)
+
   const [error, fail] = useState('')
   const [release, setRelease] = useState('')
-  const [busy, wait] = useState(false)
-  async function connect(ubuntu = false) {
-    wait(true)
-    fail('')
-    try {
-      await command({ action: 'connect', text: ubuntu ? 'ubuntu' : 'native' })
-      choose(false)
-    } catch (err) {
-      fail(String(err))
-    } finally {
-      wait(false)
-    }
-  }
   const about = useRef<HTMLDialogElement>(null)
   useEffect(() => {
-    const off = bridge.subscribe(show)
-    void command<View>({ action: 'view' }).then((v) => {
+    const off = bridge.subscribe((v) => {
       show(v)
-      fail(v.error ?? '')
+      fail('')
     })
+    void command<View>({ action: 'view' })
+      .then((v) => {
+        show(v)
+        if (v.folder && v.error) {
+          fail(v.error)
+        }
+      })
+      .catch((err) => fail(message(err)))
     const handle = (e: Event) => fail((e as CustomEvent).detail)
     window.addEventListener('failure', handle)
     return () => {
@@ -183,8 +188,31 @@ function App() {
     light.addEventListener('change', sync)
     return () => light.removeEventListener('change', sync)
   }, [view?.theme, view?.unknownTheme])
+  useEffect(() => {
+    if (!error) {
+      return
+    }
+    const clear = () => fail('')
+    const timer = setTimeout(clear, 6000)
+    window.addEventListener('input', clear)
+    return () => {
+      clearTimeout(timer)
+      window.removeEventListener('input', clear)
+    }
+  }, [error])
   if (!view) {
-    return null
+    return (
+      <>
+        <Caption />
+        {error ? (
+          <div className="welcome" role="alert">
+            {error}
+          </div>
+        ) : (
+          <Opening />
+        )}
+      </>
+    )
   }
   return (
     <>
@@ -214,66 +242,7 @@ function App() {
           key={view.board.run}
         />
       ) : (
-        <div className="welcome">
-          {!chosen ? (
-            <>
-              <h1>Connect your AI</h1>
-              <p>Choose a program you’ve signed in to, or install one below.</p>
-              {view.windows && (
-                <label className="line">
-                  <input
-                    type="checkbox"
-                    disabled={busy}
-                    checked={!!view.wsl}
-                    onChange={(e) => void connect(e.target.checked)}
-                  />
-                  Use the programs in WSL (Ubuntu)
-                </label>
-              )}
-
-              {(['claude', 'codex'] as const).map((name) =>
-                view.available.includes(name) ? (
-                  <Button
-                    className="account"
-                    key={name}
-                    variant="ghost"
-                    disabled={busy}
-                    onClick={() => {
-                      localStorage.setItem('provider', name)
-                      choose(true)
-                    }}
-                  >
-                    <Logo name={name} />
-                    {name === 'claude' ? 'Claude' : 'OpenAI'}
-                    <small>{name === 'claude' ? 'Claude Code' : 'Codex'}</small>
-                    <span className="grow" />
-                    Found
-                    <ChevronRight />
-                  </Button>
-                ) : (
-                  <Missing view={view} agent={name} key={`${view.wsl}-${name}`} />
-                )
-              )}
-              <Button
-                className="mt-4"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void connect(view.wsl)}
-              >
-                {busy ? 'Checking…' : 'Check again'}
-              </Button>
-            </>
-          ) : (
-            <>
-              <h1>Choose a folder</h1>
-              <p>This is where your agents will work.</p>
-              <Folder />
-              <Button variant="ghost" onClick={() => choose(false)}>
-                Back
-              </Button>
-            </>
-          )}
-        </div>
+        <Welcome view={view} />
       )}
     </>
   )

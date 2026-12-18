@@ -1,16 +1,18 @@
 import { useState, useEffect } from 'react'
-import { Gauge as Meter, Clock3 } from 'lucide-react'
+import { Gauge as Meter, RefreshCw, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Gauge, Limits } from './Meters'
 import { free, gb, type Point } from '@/components/agent-map/ComputerMeters'
 import { capacity, percent } from '../shared/agent-map/resources'
 import { send, command } from './client'
-import type { Sample, View } from './shared'
+import { missingReading, type Sample, type View } from './shared'
 export function Strip({
   view,
+  now,
   optimize,
   onCapacity
 }: {
+  now: number
   view: View
   optimize: () => void
   onCapacity: (reason: string) => void
@@ -20,13 +22,19 @@ export function Strip({
   const [history, plot] = useState<Point[]>([])
   const [attempt, refresh] = useState(0)
   const [checking, check] = useState(false)
-  const [report, tell] = useState('')
+
   const [offline, fail] = useState(false)
   useEffect(() => {
     let alive = true,
       busy = false
+    let tick: ReturnType<typeof setInterval>
+    const schedule = () => {
+      clearInterval(tick)
+      tick = setInterval(read, document.hidden || !document.hasFocus() ? 10000 : 2000)
+      void read()
+    }
     async function read() {
-      if (document.hidden || busy) {
+      if (busy) {
         return
       }
       busy = true
@@ -37,11 +45,12 @@ export function Strip({
       }, 13000)
       try {
         const v = await command<Sample>({ action: 'sample' })
-        if (!alive || document.hidden) {
+        if (!alive) {
           return
         }
         fail(false)
-        onCapacity(capacity(v))
+        const reason = capacity(v)
+        onCapacity(reason.startsWith('Waiting') ? missingReading : reason)
         show(v)
         plot((prev) =>
           [
@@ -58,13 +67,16 @@ export function Strip({
         busy = false
       }
     }
-    const tick = setInterval(read, 2000)
-    document.addEventListener('visibilitychange', read)
-    void read()
+    document.addEventListener('visibilitychange', schedule)
+    window.addEventListener('focus', schedule)
+    window.addEventListener('blur', schedule)
+    schedule()
     return () => {
       alive = false
       clearInterval(tick)
-      document.removeEventListener('visibilitychange', read)
+      document.removeEventListener('visibilitychange', schedule)
+      window.removeEventListener('focus', schedule)
+      window.removeEventListener('blur', schedule)
     }
   }, [attempt, onCapacity])
   const plan = view.plan
@@ -160,59 +172,35 @@ export function Strip({
           <Clock3 />
           <span>Limits</span>
           <small>What is left</small>
-          {!!view.board.nodes.length && (
+          {!!view.available.length && (
             <button
-              className="sys-go"
-              disabled={checking}
+              aria-label="Refresh limits"
+              title="Refresh limits"
+              className="sys-go refresh"
+              aria-busy={checking || view.available.some((a) => view.quotas?.[a]?.busy)}
+              disabled={
+                checking || view.available.every((a) => (view.quotas?.[a]?.next ?? 0) > now)
+              }
               onClick={async () => {
-                tell('')
                 check(true)
-                const programs = [
-                  ...new Set(
-                    view.board.nodes.filter((n) => !n.archived && !n.helper).map((n) => n.agent)
+                try {
+                  await Promise.all(
+                    view.available.map((agent) => command({ action: 'limits', agent }))
                   )
-                ]
-                const notes = await Promise.all(
-                  programs.map(async (agent) => {
-                    try {
-                      const ok = await command<boolean>({ action: 'limits', agent })
-                      return ok
-                        ? ''
-                        : agent === 'claude'
-                          ? 'Claude did not return a window. Check /usage in the terminal.'
-                          : 'Codex reported no windows.'
-                    } catch (err) {
-                      return String(err).split('Error: ').at(-1)
-                    }
-                  })
-                )
-                tell([...new Set(notes.filter(Boolean))].join(' '))
-                check(false)
-                refresh((v) => v + 1)
+                  retry()
+                } catch {
+                  fail(true)
+                } finally {
+                  check(false)
+                }
               }}
             >
-              {checking ? 'Reading…' : 'Check'}
+              <RefreshCw size={14} />
             </button>
           )}
         </div>
         <div className="sys-b" hidden={fold}>
-          {!fold && report && <small className="report">{report}</small>}
-          {!fold &&
-            !report &&
-            view.board.nodes.some((n) => n.agent === 'claude') &&
-            !sample?.limits.some((l) => l.account === 'Claude') && (
-              <small className="report">After Claude replies, use Check to read /usage.</small>
-            )}
-          {!fold &&
-            (view.board.nodes.length && !sample?.limits.length ? (
-              <div className="am-quotas">
-                {!view.board.nodes.some((n) => n.agent === 'claude') && (
-                  <small>Use Check to read Codex limits.</small>
-                )}
-              </div>
-            ) : (
-              <Limits limits={sample?.limits ?? []} now={sample?.at ?? 0} />
-            ))}
+          {!fold && <Limits view={view} limits={sample?.limits ?? []} now={now} />}
         </div>
       </div>
     </div>

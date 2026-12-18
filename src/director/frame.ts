@@ -1,6 +1,7 @@
 import type { observe } from './usage'
 export type Frame = {
   type?: string
+  event?: { type: string; delta?: { type: string; text?: string } }
   subtype?: string
   method?: string
   id?: number
@@ -8,7 +9,11 @@ export type Frame = {
   request_id?: string
   request?: { tool_name?: string; input?: Record<string, unknown>; subtype?: string }
   params?: {
+    delta?: string
     item?: {
+      id?: string
+      status?: string
+      exitCode?: number
       type?: string
       text?: string
       command?: string
@@ -27,6 +32,14 @@ export type Frame = {
   message?: {
     model?: string
     usage?: { input_tokens: number }
-    content?: { type: string; text?: string; name?: string; input?: Record<string, unknown> }[]
+    content?: {
+      id?: string
+      tool_use_id?: string
+      is_error?: boolean
+      type: string
+      text?: string
+      name?: string
+      input?: Record<string, unknown>
+    }[]
   }
 } & Parameters<typeof observe>[1]

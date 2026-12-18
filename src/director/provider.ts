@@ -5,13 +5,17 @@ import { createInterface } from 'node:readline'
 import { launchProgram, providerPath, portable, stopProgram } from './runtime'
 import { jobRows, reportJob } from '../main/memory/map-computer'
 import { registerAgentProcess, noteAgentProcessChat } from '../main/memory/agent-process-registry'
-import { activity } from './activity'
+import { codexActivity } from './activity'
 import { observe } from './usage'
 import type { Chat } from './shared'
 
 export type Event = {
   conversation?: string
   rejected?: boolean
+  delta?: string
+  toolId?: string
+  finished?: string
+  failed?: boolean
   say?: string
   note?: string
   command?: string
@@ -39,6 +43,7 @@ export function provider(
         '-p',
         ...(resume ? ['--resume', resume] : []),
         '--verbose',
+        '--include-partial-messages',
         '--input-format',
         'stream-json',
         '--output-format',
@@ -126,10 +131,8 @@ export function provider(
   function handle(f: Frame) {
     if (!claude && !f.method && f.id === 0) {
       const data = f.result as Parameters<typeof observe>[1] | undefined
-      if (data && !f.error) {
-        observe('codex', data)
-      }
-      limitsReply?.(!!data?.rateLimits || !!data?.rateLimitsByLimitId)
+      const valid = data && !f.error && observe('codex', data)
+      limitsReply?.(!!valid)
       return
     }
     if (claude) {
@@ -201,24 +204,7 @@ export function provider(
         })
       }
     }
-    const item = f.params?.item
-    if (f.method === 'item/completed' && item?.type === 'agentMessage') {
-      receive({ say: item.text })
-    }
-    if (f.method === 'item/started' && item?.type === 'commandExecution') {
-      const action = item.commandActions?.[0]
-      const description =
-        action?.type === 'read'
-          ? `Read ${action.name ?? 'file'}`
-          : action?.type === 'search'
-            ? `Search for ${action.query ?? 'text'}`
-            : undefined
-      receive(activity('Bash', { description, command: item.command }))
-    } else if (f.method === 'item/started' && item?.type === 'fileChange') {
-      receive(activity('fileChange', { command: item.changes?.map((x) => x.path).join('\n') }))
-    } else if (f.method === 'item/started' && item?.type === 'webSearch') {
-      receive(activity('webSearch', { query: item.query }))
-    }
+    codexActivity(f, receive)
     if (f.method === 'turn/completed') {
       receive(
         f.params?.turn?.status === 'completed'

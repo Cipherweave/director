@@ -33,6 +33,7 @@ export function mapBoard(board: Board, now: number) {
       .map((n) => ({
         bg: n.background,
         ...n,
+        state: n.closing || n.line === 'Confirming handover' ? 'Working' : n.state,
         agent: n.helper === 'Speed' ? 'local' : n.agent,
         model: modelLabel(n.model)
       }))

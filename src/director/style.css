@@ -334,21 +334,34 @@ body:has(.welcome) #root:before {
   }
 }
 @media (min-width: 1100px) {
-  .am-title {
+  .am-list {
     container-type: inline-size;
   }
-  .am-title small {
+  .am-list .am-title {
+    padding-right: 142px;
+    gap: 6px;
+    padding-left: 10px;
+  }
+  .am-list .am-title small {
     margin-left: 0;
   }
-  @container (max-width:245px) {
-    .am-title small {
+  @container (max-width:272px) {
+    .am-list .am-title svg {
       display: none;
     }
   }
-  @container (max-width:210px) {
-    .am-title svg {
-      display: none;
+  @container (max-width:232px) {
+    .am-list .am-title {
+      flex-direction: column;
+      align-items: flex-start;
+      justify-content: center;
+      gap: 0;
     }
+  }
+}
+@media (min-width: 2300px) {
+  .am-list .am-title {
+    padding-right: 119px;
   }
 }
 .am-list .am-title {
@@ -423,8 +436,167 @@ body:has(.welcome) #root:before {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-@container (max-width:800px) {
+body:has(.welcome),
+#root:has(.welcome),
+.welcome .missing {
+  background: var(--background);
+  color: var(--foreground);
+  border-radius: 0;
+}
+.welcome .missing {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+}
+.welcome {
+  max-height: calc(100vh - 80px);
+}
+.welcome .ubuntu {
+  padding-inline: 16px;
+  color: var(--foreground);
+  font-size: var(--text-sm);
+  border-bottom: 1px solid var(--border);
+}
+.ubuntu small {
+  display: block;
+}
+[role='alert'] {
+  color: var(--destructive);
+  font-size: var(--text-sm);
+  margin-block: 6px;
+}
+.progressWords,
+.opening,
+.toolRow,
+.thinking {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.opening {
+  justify-content: center;
+}
+.opening i {
+  display: grid;
+  grid-template-columns: repeat(2, 6px);
+  gap: 2px;
+}
+.opening b {
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 1px;
+}
+.opening b:nth-child(2) {
+  animation-delay: 0.2s;
+}
+.opening b:nth-child(3) {
+  animation-delay: 0.6s;
+}
+.opening b:nth-child(4) {
+  animation-delay: 0.4s;
+}
+.progressWords > span {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.progressWords svg,
+.toolRow svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.thinking {
+  margin: 1rem 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+@keyframes directorSpin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes directorSweep {
+  from {
+    background-position: 130% center;
+  }
+  to {
+    background-position: -30% center;
+  }
+}
+@keyframes directorPulse {
+  0%,
+  100% {
+    opacity: 0.32;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .progressWords svg,
+  .refresh[aria-busy='true'] svg {
+    animation: directorSpin 1.1s linear infinite;
+  }
+  .progressWords > span,
+  .am-team .am-text:has(.am-sweep) {
+    background-image: linear-gradient(
+      105deg,
+      currentColor 35%,
+      var(--foreground) 50%,
+      currentColor 65%
+    );
+    background-size: 250% 100%;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: directorSweep 1.9s linear infinite;
+  }
+  .am-team .am-sweep {
+    display: none;
+  }
+  .am-team .am-dot,
+  .opening b,
+  .placeholderBar {
+    animation-name: directorPulse;
+    animation-duration: 1.6s;
+    animation-iteration-count: infinite;
+  }
+}
+.placeholderBar {
+  margin-block: 8px;
+  background: var(--muted-foreground);
+  opacity: 0.4;
+}
+.placeholderBar:last-child {
+  width: 68%;
+  animation-delay: 0.25s;
+}
+.sys-c .sys-h .refresh {
+  order: 2;
+  padding: 4px;
+  color: var(--muted-foreground);
+  display: grid;
+  place-items: center;
+}
+.sys-c .sys-h .refresh:disabled {
+  cursor: default;
+}
+.messages summary > :is(.toolRow, .progressWords) {
+  display: inline-flex;
+  vertical-align: middle;
+  max-width: calc(100% - 22px);
+}
+@container (max-width:850px) {
+  .am-top {
+    gap: 4px;
+  }
   .am-top:has(.am-kept) .am-clock {
     display: none;
+  }
+  .am-top .am-state {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 }
