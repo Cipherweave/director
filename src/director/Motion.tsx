@@ -44,7 +44,10 @@ export function Reply({ text, recent }: { text: string; recent: boolean }) {
   }, [more, words.length])
   useEffect(() => {
     if (Number.isFinite(count)) {
-      el.current?.scrollIntoView({ block: 'nearest' })
+      el.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: document.documentElement.dataset.reduced === 'true' ? 'instant' : 'smooth'
+      })
     }
   }, [count])
   return <span ref={el}>{more ? words.slice(0, count).join('') : text}</span>

@@ -60,6 +60,7 @@ export function renderView(
   const v = entry.view
   return {
     ...v,
+    paused: list.some((e) => e.view.board.nodes.some((n) => !n.archived && n.state === 'Paused')),
     dataPath: root,
     tabs: list.map(describe),
     active,

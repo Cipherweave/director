@@ -26,7 +26,8 @@ export const root = portable
       windows ? env.LOCALAPPDATA! : join(terminalHome, '.local/share'),
       windows ? 'Director' : 'director-appimage',
       'data',
-      ...(windows && env.ORCA_BACKGROUND_LAUNCH === '1'
+      ...(windows &&
+      (env.ORCA_BACKGROUND_LAUNCH === '1' || process.argv.includes('--director-mouse-check'))
         ? process.argv
             .filter((arg) => /^--director-check=[0-9a-f]{32}$/.test(arg))
             .slice(0, 1)

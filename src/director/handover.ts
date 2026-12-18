@@ -41,6 +41,7 @@ export function reload(
   const old = n.line
   const state = n.state
   n.line = 'Confirming handover'
+  let connectors: Chat['connectors']
   let fresh: Client
   const cancel = () => {
     clearTimeout(timer)
@@ -84,6 +85,7 @@ export function reload(
         options ? { ...n, ...options } : n,
         [roleText(role, view.folder), prompt].join('\n'),
         (e) => {
+          connectors = e.connectors ?? connectors
           conversation = e.conversation ?? conversation
           if (confirmed) {
             if (resume && e.done) {
@@ -116,6 +118,7 @@ export function reload(
               view.preference = options
             }
             n.session = next
+            n.connectors = connectors
             n.conversation = conversation
             n.restored = false
             n.swapped = Date.now()

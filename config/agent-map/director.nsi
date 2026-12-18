@@ -50,7 +50,7 @@ SetCompressor /SOLID zlib
 !define MUI_ICON "icons\director.ico"
 !define MUI_UNICON "icons\director.ico"
 !define MUI_WELCOMEPAGE_TITLE "Install Director for your account"
-!define MUI_WELCOMEPAGE_TEXT "Windows will warn about an unknown publisher because this installer is unsigned. Only continue if you trust your download.$\r$\n$\r$\nClose Director before installing. Your saved work stays in your Director data folder."
+!define MUI_WELCOMEPAGE_TEXT "Windows will warn about an unknown publisher because this installer is unsigned. Only continue if you trust your download.$\r$\n$\r$\nDirector will close to save your sessions before updating. Your saved work stays in your Director data folder."
 !insertmacro MUI_PAGE_WELCOME
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -72,6 +72,15 @@ Section
   IfFileExists "$INSTDIR\app\*.*" check install
   check:
   !insertmacro CheckOwner
+  InitPluginsDir
+  File "/oname=$PLUGINSDIR\close-for-update.exe" "${OUT}\..\close-for-update.exe"
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\close-for-update.exe" "$INSTDIR\app\Director.exe"' $0
+  IfErrors busy
+  StrCmp $0 0 install
+  busy:
+  MessageBox MB_OK "Director could not finish closing. Your installation has not changed. Close Director and try again." /SD IDOK
+  Abort
   install:
   SetOutPath "$INSTDIR\app"
   File /r "${OUT}\win-unpacked\*.*"

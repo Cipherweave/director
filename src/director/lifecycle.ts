@@ -1,20 +1,22 @@
-import { add, type Chat, type View, type Plan } from './shared'
+import type { Chat, View, Plan } from './shared'
 import { measure } from './usage'
 import { makeChat, type sessions } from './sessions'
-import { percent } from '../shared/agent-map/resources'
 
 const show = (n?: number) => (n == null ? 'unavailable' : `${n.toFixed(1)}%`)
 export function lifecycle(view: View, host: ReturnType<typeof sessions>, update: () => void) {
-  let selected = view.selected ?? ''
   function eligible(n: Chat, delay: number) {
     const now = Date.now()
     if (
+      n === view.board.nodes[0] ||
+      n.wake ||
+      n.pending ||
+      n.writing ||
       n.restored ||
       !n.parent ||
       n.kept ||
       n.closing ||
       (n.tasks ?? 0) > 0 ||
-      n.id === selected ||
+      n.id === view.selected ||
       n.archived ||
       n.retired ||
       n.question ||
@@ -93,21 +95,32 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     if (!current(plan) || !plan.before) {
       return
     }
-    const differences = []
-    for (const name of ['memory', 'disk'] as const) {
-      const a = plan.before[name],
-        b = after[name]
-      if (a && b && a.total === b.total) {
-        differences.push(`${name} free ${Math.round((b.free - a.free) / 1048576)} MiB change`)
-      }
-    }
-    if (plan.before.cpu != null && after.cpu != null) {
-      differences.push(`CPU ${show(plan.before.cpu)} to ${show(after.cpu)}`)
-    }
+    const before = plan.before.memory
+    const memory = after.memory
+    const comparable = before && memory && before.total === memory.total
+    const freed = comparable ? (memory.free - before.free) / 1073741824 : 0
+    const details = [
+      memory ? `${(memory.free / 1073741824).toFixed(1)} GB available` : '',
+      after.disk ? `${(after.disk.free / 1073741824).toFixed(1)} GB disk space free` : '',
+      after.cpu != null ? `CPU ${show(after.cpu)}` : ''
+    ]
+      .filter(Boolean)
+      .join(' · ')
+    const result =
+      released === 0
+        ? 'Nothing to free. No finished agents available.'
+        : [
+            freed >= 0.05 ? `Freed ${freed.toFixed(1)} GB. ` : '',
+            `Closed ${released} finished ${released === 1 ? 'agent' : 'agents'}.`
+          ].join('')
     plan.done = true
-    const result = `Released ${released} finished ${released === 1 ? 'agent' : 'agents'}. ${differences.join(' · ') || 'No comparable readings'}`
-    add(view.board.nodes[0], result, 'Director')
-    setStep(plan, result)
+    view.board.nodes[0].messages.push({
+      from: 'Speed',
+      text: result,
+      speed: details || 'No readings available',
+      at: Date.now()
+    })
+    setStep(plan, 'Check complete')
   }
   async function optimize() {
     if (view.plan && !view.plan.done) {
@@ -118,24 +131,15 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     speed.state = 'Working'
     speed.line = 'Checking resources'
     speed.helper = 'Speed'
-    for (const n of view.board.nodes) {
-      if (n.helper === 'Speed' && n.state === 'Done' && n.id !== selected) {
-        n.archived = true
-      }
-    }
     view.board.nodes.push(speed)
     const plan: Plan = { id: speed.id, step: speed.line, ready: false, eligible: [] }
     view.plan = plan
-    add(director, 'Speed started checking this run.', 'Director')
     update()
     const data = await measure()
     if (!current(plan)) {
       return
     }
     plan.before = data
-    const info = `Memory ${show(percent(data.memory))} · CPU ${show(data.cpu)} · disk ${show(percent(data.disk))}\n${data.agents.map((a) => `${a.name} · ${Math.round(a.memory / 1048576)} MiB · CPU ${show(a.cpu)}`).join('\n')}`
-    add(speed, info)
-    add(director, info, 'Speed')
     plan.eligible = view.board.nodes
       .filter((n) => eligible(n, 0) && host.active(n.id))
       .map((n) => n.session!)
@@ -168,7 +172,7 @@ export function lifecycle(view: View, host: ReturnType<typeof sessions>, update:
     approve,
     optimize,
     select: (id: string) => {
-      view.selected = selected = id
+      view.selected = id
     }
   }
 }

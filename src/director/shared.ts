@@ -21,11 +21,13 @@ export type Chat = AgentNode & {
   agent: Program
   folder?: string
   conversation?: string
+  connectors?: { name: string; status: string }[]
   restored?: boolean
   messages: {
     at?: number
     from: string
     text: string
+    speed?: string
     tool?: boolean
     command?: string
     partial?: boolean
@@ -60,6 +62,7 @@ export type View = {
   settings?: Preferences
   dataPath?: string
   tabs?: Tab[]
+  paused?: boolean
   active?: string
   terminal?: boolean
   recent?: string[]
@@ -125,8 +128,10 @@ export function saveBoard(board: Board) {
       ...n,
       pending: undefined,
       writing: undefined,
-      messages: n.messages.map(({ text, from, at, tool, result }) => ({
+      connectors: undefined,
+      messages: n.messages.map(({ text, from, at, tool, result, speed }) => ({
         text,
+        speed,
         from,
         at,
         tool,

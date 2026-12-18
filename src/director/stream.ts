@@ -11,6 +11,9 @@ export function settle(n: Chat, failed: boolean, id?: string) {
   n.writing = false
 }
 export function output(n: Chat, e: Event) {
+  if (e.connectors) {
+    n.connectors = e.connectors
+  }
   const last = n.messages.at(-1)
   if (e.delta || e.say) {
     const pending = last?.partial ? last : undefined

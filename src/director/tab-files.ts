@@ -109,3 +109,14 @@ export function persist(
     list.map(id)
   )
 }
+
+export function recentFolders(recent: string[], folder: string) {
+  return folder ? [folder, ...recent.filter((f) => f !== folder)].slice(0, 12) : recent
+}
+export function reorder(list: Entry[], target?: Entry, dest?: Entry) {
+  if (target && dest) {
+    const index = list.indexOf(dest)
+    list.splice(list.indexOf(target), 1)
+    list.splice(index, 0, target)
+  }
+}

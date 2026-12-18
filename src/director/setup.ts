@@ -20,7 +20,8 @@ export async function restore(view: View) {
   view.error = undefined
   if (
     windows &&
-    process.env.ORCA_BACKGROUND_LAUNCH === '1' &&
+    (process.env.ORCA_BACKGROUND_LAUNCH === '1' ||
+      process.argv.includes('--director-mouse-check')) &&
     process.argv.includes('--director-header-check') &&
     /director-check=[0-9a-f]{32}$/.test(root)
   ) {

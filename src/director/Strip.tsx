@@ -122,7 +122,7 @@ export function Strip({
               {offline && <Button onClick={retry}>Retry</Button>}
             </div>
             {sample?.diskChange && <div role="status">{sample.diskChange}</div>}
-            {plan && <div role="status">Speed · {plan.step}</div>}
+            {plan && !plan.done && <div role="status">Speed · {plan.step}</div>}
             <div className="sys-grid">
               <Gauge
                 name="Memory"

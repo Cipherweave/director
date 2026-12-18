@@ -4,7 +4,6 @@ export const bridge = (
     director: {
       command: <T = void>(c: Command) => Promise<T>
       output: (cb: (id: string, text: string) => void) => () => void
-      caption: (cb: (state: number) => void) => () => void
       maximized: (cb: (value: boolean) => void) => () => void
       subscribe: (cb: (v: View) => void) => () => void
     }

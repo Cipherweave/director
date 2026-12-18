@@ -1,3 +1,4 @@
+import { statusText } from './connectors-data'
 import { SessionOptions } from './Start'
 import { Motion, Reply } from './Motion'
 import { useState, useEffect, useRef } from 'react'
@@ -55,7 +56,10 @@ export function Conversation({
   useEffect(() => {
     const el = list.current
     if (el) {
-      el.scrollTop = el.scrollHeight
+      el.scrollTo({
+        top: el.scrollHeight,
+        behavior: document.documentElement.dataset.reduced === 'true' ? 'instant' : 'smooth'
+      })
     }
   }, [node?.id, node?.session, node?.messages.length, tail, node?.pending, view.plan?.ready])
   const plan = view.plan
@@ -99,6 +103,22 @@ export function Conversation({
       <div className="scroll messages" ref={list} key={node.id}>
         <article>
           {node.messages.map((m, i) => {
+            if (m.speed) {
+              return (
+                <div key={i} className="speed-card">
+                  <strong>Speed</strong>
+                  <span>{m.text}</span>
+                  <small>
+                    Kept the Director, selected and always on agents, and anyone working, waiting or
+                    with open work.
+                  </small>
+                  <details>
+                    <summary>Details</summary>
+                    {m.speed}
+                  </details>
+                </div>
+              )
+            }
             if (m.tool) {
               const row =
                 m.result === 'running' ? (
@@ -210,7 +230,7 @@ export function Conversation({
               </Button>
             </div>
           )}
-          {plan?.ready && !parent && (
+          {plan?.ready && (
             <div>
               <p>
                 Release{' '}
@@ -239,7 +259,7 @@ export function Conversation({
                   <Status />
                   {node.state}
                 </span>
-                <span>{node.line}</span>
+                <span>{statusText(node)}</span>
               </>
             )}
             {node.state === 'Paused' && (
@@ -247,7 +267,7 @@ export function Conversation({
                 {continuing === 'continue' ? <Motion>Continuing</Motion> : 'Continue'}
               </Button>
             )}
-            {!parent && view.board.nodes.some((n) => !n.archived && n.state === 'Paused') && (
+            {view.paused && (
               <Button
                 size="sm"
                 variant="outline"

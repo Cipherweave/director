@@ -1,7 +1,7 @@
 import { describe, notify, renderView } from './tab-state'
 import { editSettings } from './settings-actions'
 import { initial as base } from './preferences'
-import { nextView, changeMode, observeAgents, persist } from './tab-files'
+import { recentFolders, reorder, nextView, changeMode, observeAgents, persist } from './tab-files'
 import type { BrowserWindow } from 'electron'
 import { controller } from './controller'
 import { initialFolder, restore, chooseFolder } from './setup'
@@ -63,10 +63,7 @@ export function workspace(
     publish()
   }
   function remember(e: Entry) {
-    const { folder } = e.view
-    if (folder) {
-      recent = [folder, ...recent.filter((f) => f !== folder)].slice(0, 12)
-    }
+    recent = recentFolders(recent, e.view.folder)
   }
   function pick(e: Entry) {
     active = id(e)
@@ -181,6 +178,11 @@ export function workspace(
       throw new Error('Tab already closed.')
     }
     switch (c.action) {
+      case 'continueAll':
+        for (const tab of list) {
+          await tab.act(c)
+        }
+        return
       case 'new':
       case 'newTerminal':
       case 'openRun':
@@ -190,15 +192,9 @@ export function workspace(
           pick(target)
         }
         break
-      case 'move': {
-        const dest = find(c.text ?? '')
-        if (target && dest) {
-          const index = list.indexOf(dest)
-          list.splice(list.indexOf(target), 1)
-          list.splice(index, 0, target)
-        }
+      case 'move':
+        reorder(list, target, find(c.text ?? ''))
         break
-      }
       case 'closeTab':
         if (target) {
           return remove(target, c.force)
@@ -287,6 +283,7 @@ export function workspace(
     return result
   }
   function stop() {
+    persist(state, current(), list, recent, preference, active)
     closed = true
     clearInterval(interval)
     clearTimeout(timer)

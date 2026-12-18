@@ -31,6 +31,7 @@ export function sessions(
   const find = (id: string) => view.board.nodes.find((n) => n.id === id)
 
   function close(n: Chat) {
+    n.connectors = undefined
     settle(n, true)
     const last = n.messages.at(-1)
     if (last) {

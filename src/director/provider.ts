@@ -1,3 +1,4 @@
+import { servers } from './connectors-data'
 import { claudeFrame } from './claude'
 import type { Frame } from './frame'
 import { randomUUID } from 'node:crypto'
@@ -10,6 +11,7 @@ import { observe } from './usage'
 import type { Chat } from './shared'
 
 export type Event = {
+  connectors?: Chat['connectors']
   conversation?: string
   rejected?: boolean
   delta?: string
@@ -129,7 +131,21 @@ export function provider(
       send({ method: 'account/rateLimits/read', id: 0 })
     })
   }
+  const startup = new Map<string, string>()
   function handle(f: Frame) {
+    if (claude && f.type === 'system' && Array.isArray(f.mcp_servers)) {
+      receive({ connectors: servers(f.mcp_servers) })
+    }
+    if (
+      !claude &&
+      f.method === 'mcpServer/startupStatus/updated' &&
+      f.params?.name &&
+      f.params.status
+    ) {
+      startup.set(f.params.name, f.params.status)
+      receive({ connectors: servers(Array.from(startup, ([name, status]) => ({ name, status }))) })
+      return
+    }
     if (!claude && !f.method && f.id === 0) {
       const data = f.result as Parameters<typeof observe>[1] | undefined
       const valid = data && !f.error && observe('codex', data)

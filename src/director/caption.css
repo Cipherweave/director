@@ -47,10 +47,10 @@ body:has(.welcome) #root:before {
   padding: 0;
   color: var(--foreground);
 }
-.caption button:is(:hover, [data-native='1']) {
+.caption button:hover {
   background: color-mix(in srgb, var(--foreground) 8%, transparent);
 }
-.caption button:is(:active, [data-native='2']) {
+.caption button:active {
   background: color-mix(in srgb, var(--foreground) 14%, transparent);
 }
 .caption button:last-child:hover {
@@ -281,4 +281,17 @@ main[data-cut] {
 .caption button svg {
   width: 10px;
   height: 10px;
+}
+
+html[data-windows] #root,
+html[data-windows] #root *,
+html[data-windows] #root::before {
+  app-region: no-drag !important;
+}
+html[data-windows] #root {
+  position: fixed;
+  inset: var(--frame, 0);
+  width: auto;
+  height: auto;
+  transform: translateZ(0);
 }

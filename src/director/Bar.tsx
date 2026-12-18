@@ -3,6 +3,7 @@ import { RotateCw, Network } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, type Tab } from '../../design/agent-map/Tabs'
 import type { View, Chat } from './shared'
+import { ConnectorButton } from './Connectors'
 import { Menu } from './Chrome'
 import { command, report, send } from './client'
 const noTabs: Tab[] = []
@@ -74,6 +75,12 @@ export function Bar({
         )}
       />
       <span className="spacer" />
+      {terminal && view.paused && (
+        <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
+          Continue all
+        </Button>
+      )}
+      {!terminal && node && <ConnectorButton node={node} />}
       <Button variant="ghost" size="sm" className="short" onClick={back}>
         <Network />
         Map

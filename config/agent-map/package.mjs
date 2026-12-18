@@ -58,14 +58,15 @@ if (windows) {
     '-std=c11',
     '-Wall',
     '-Werror',
-    '-shared',
     '-O2',
     '-s',
+    '-municode',
+    '-mwindows',
     '-static-libgcc',
-    'config/agent-map/caption.c',
+    'config/agent-map/close-for-update.c',
     '-o',
-    join(projectDir, 'caption.node'),
-    '-lcomctl32',
+    join(dest, 'close-for-update.exe'),
+    '-lshell32',
     '-luser32'
   ])
 }

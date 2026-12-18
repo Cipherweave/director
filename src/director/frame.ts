@@ -5,10 +5,13 @@ export type Frame = {
   subtype?: string
   method?: string
   id?: number
+  mcp_servers?: unknown
   session_id?: string
   request_id?: string
   request?: { tool_name?: string; input?: Record<string, unknown>; subtype?: string }
   params?: {
+    name?: string
+    status?: string
     delta?: string
     item?: {
       id?: string

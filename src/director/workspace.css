@@ -280,3 +280,53 @@ body:has(.welcome-scroll) #root:before {
 :root:has(.settings-page) main {
   visibility: hidden;
 }
+.connector-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: var(--text-xs);
+  color: var(--muted-foreground);
+  padding: 4px;
+  border-radius: var(--radius-md);
+}
+.connector-count:hover {
+  background: var(--accent);
+  color: var(--foreground);
+}
+.connector-list {
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.connector-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+}
+.connector-list small {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.chat .speed-card {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+  font-size: var(--text-sm);
+}
+.speed-card small,
+.speed-card details {
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.connector-popover {
+  width: min(300px, 90vw);
+  padding: 12px 16px 6px;
+  font-size: var(--text-sm);
+}
+.settings-body section:has(.connector-list) {
+  background: transparent;
+}

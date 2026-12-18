@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Connectors } from './Connectors'
 import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -22,7 +23,8 @@ const sections = [
   'Terminal',
   'Notifications',
   'Limits and computer',
-  'About'
+  'About',
+  'Connectors'
 ]
 function Accounts({ view }: { view: View }) {
   const [status, set] = useState<Record<string, string>>({})
@@ -259,6 +261,19 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 larger. Each new agent needs at least 1.25 GB or 125% of the largest agent’s memory.
                 CPU, disk space and plan limits can lower the count.
               </p>
+            </>
+          )}
+          {page === 'Connectors' && (
+            <>
+              <p>Servers reported by agents in this Director</p>
+              {view.board.nodes
+                .filter((n) => !n.archived && !n.helper)
+                .map((n) => (
+                  <section key={n.id}>
+                    <strong>{n.name}</strong>
+                    <Connectors node={n} />
+                  </section>
+                ))}
             </>
           )}
           {page === 'About' && (

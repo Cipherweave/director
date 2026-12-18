@@ -13,6 +13,7 @@ import { Conversation } from './Conversation'
 
 import { Caption } from './Caption'
 import { Team } from '../../design/agent-map/Team'
+import { useEntrances } from './entrances'
 import { usePanes } from './panes'
 import { command, send, bridge, message } from './client'
 import { Manager } from './Controls'
@@ -29,6 +30,7 @@ import './workspace.css'
 
 function Workspace({ view, about }: { view: View; about: () => void }) {
   usePanes()
+  useEntrances()
   const [now, tick] = useState(Date.now)
   useEffect(() => {
     const t = setInterval(() => tick(Date.now()), 1000)
@@ -146,7 +148,6 @@ function Workspace({ view, about }: { view: View; about: () => void }) {
               if (!director) {
                 toggle(true)
               } else {
-                pick(director.id)
                 send('optimize')
               }
             }}

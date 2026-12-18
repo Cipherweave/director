@@ -7,11 +7,6 @@ contextBridge.exposeInMainWorld('director', {
     ipcRenderer.on('terminal', listener)
     return () => ipcRenderer.removeListener('terminal', listener)
   },
-  caption: (cb: (state: number) => void) => {
-    const listener = (_: unknown, state: number) => cb(state)
-    ipcRenderer.on('caption', listener)
-    return () => ipcRenderer.removeListener('caption', listener)
-  },
   maximized: (cb: (v: boolean) => void) => {
     const listener = (_e: unknown, v: boolean) => cb(v)
     ipcRenderer.on('maximized', listener)
@@ -23,3 +18,12 @@ contextBridge.exposeInMainWorld('director', {
     return () => ipcRenderer.removeListener('view', listener)
   }
 })
+
+if (process.platform === 'win32') {
+  window.addEventListener('DOMContentLoaded', () => {
+    document.documentElement.dataset.windows = 'true'
+  })
+  ipcRenderer.on('frame', (_, inset: string) =>
+    document.documentElement.style.setProperty('--frame', inset)
+  )
+}
