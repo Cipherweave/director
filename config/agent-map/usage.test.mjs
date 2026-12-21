@@ -37,6 +37,7 @@ await build({
  export * from './src/director/runtime'
  export * from './src/director/usage-screen'
  export * from './src/director/limits'
+ export { snapshot } from './src/director/usage'
  export * from './src/main/memory/map-limits'
  `
   },
@@ -47,6 +48,7 @@ const {
   parseUsage,
   idlePrompt,
   claudeUsage,
+  snapshot,
   quotaReader,
   limitsReader,
   initialize,
@@ -86,24 +88,26 @@ if (captured) {
     windows.map((x) => [x.window, x.left, x.resetLabel])
   )
 }
-if (portable) {
+{
   const fake = join(program, 'fixture.cjs')
   writeFileSync(
     fake,
     `const fs=require('node:fs')
- if(Object.keys(process.env).some(k=>/^ORCA_/i.test(k))||!process.env.DIRECTOR_CLI)process.exit(19)
- if(!process.stdin.isTTY)process.exit(20)
+ const assert=require('node:assert/strict')
+ if(${portable}&&(Object.keys(process.env).some(k=>/^ORCA_/i.test(k))||!process.env.DIRECTOR_CLI))process.exit(19)
  if(process.argv[2]==='--session-id'){
+   assert.ok(process.stdin.isTTY)
    for (const arg of process.argv.slice(2)) console.log(arg)
    process.exitCode=7
    return
  }
- process.stdin.setRawMode(true)
- process.stdout.write(fs.readFileSync('initial'))
- setTimeout(()=>process.stdout.write(fs.readFileSync('later')),170)
- process.stdin.on('data',chunk=>{
- fs.appendFileSync('input',chunk)
- if(fs.readFileSync('input','utf8')==='/usage\\r')process.stdout.write('\\x1b[2J\\x1b[HCurrent week (all models)\\r\\n12% used\\r\\nResets Dec 24, 1pm (America/Toronto)\\r\\n')
+ assert.ok(!process.stdin.isTTY)
+ assert.deepEqual(process.argv.slice(2),['-p','/usage','--output-format','json','--no-session-persistence','--setting-sources=','--strict-mcp-config'])
+ let input=''
+ process.stdin.on('data',chunk=>input+=chunk)
+ process.stdin.on('end',()=>{
+   fs.writeFileSync('input',input)
+   process.stdout.write(fs.readFileSync('response'))
  })
  `
   )
@@ -122,6 +126,8 @@ if (portable) {
       }
     )
   }
+}
+if (portable) {
   initialize()
   const view = {}
   await discover(view)
@@ -155,52 +161,29 @@ if (portable) {
     child.stdin.end()
     echo.dispose()
   }
-} else {
-  writeFileSync(
-    join(program, 'claude'),
-    `#!/usr/bin/python3
-import os,tty,time
-tty.setraw(0)
-os.write(1,open('initial','rb').read())
-time.sleep(.17)
-os.write(1,open('later','rb').read())
-data=os.read(0,100)
-open('input','wb').write(data)
-if data==b'/usage\\r':
- os.write(1,b'\\x1b[2J\\x1b[HCurrent week (all models)\\r\\n12% used\\r\\nResets Dec 24, 1pm (America/Toronto)\\r\\n')
-time.sleep(5)
-`,
-    { mode: 0o700 }
-  )
 }
-const idle =
-  ' ▐▛███▛█   Claude Code v2.1.352\r\n▝▜██████▀  Fable 5.2 with high effort · Claude Ultra\r\n ▝▝   ▝▝   ~/sample\r\n────────────\r\n❯ Try "hello"\r\n────────────\r\n  ? for shortcuts\r\n'
-for (const [name, notice, error] of [
-  ['idle', '', null],
-  ['trust', 'Do you trust this folder?\r\n❯ No, exit\r\n Yes, I trust this folder', /trust/],
-  [
-    'memory',
-    'Turn on cloud memory for local sessions?\r\n❯ Yes, turn on\r\n Not now · enter to select',
-    /cloud memory/
-  ],
-  ['update', 'Update available. Install now?', /update/],
-  ['login', 'Please sign in', /sign in/],
-  ['unknown', '❯ Continue\r\n  Cancel', /usual prompt/],
-  ['confirm', 'Enter to confirm', /choice/]
+const usage = 'Current week (all models): 12% used'
+for (const [name, response, error] of [
+  ['json', JSON.stringify({ result: usage }), null],
+  ['text', usage, null],
+  ['login', JSON.stringify({ result: 'Not logged in. Please run /login' }), /Sign in/],
+  ['empty', '', /^Error$/],
+  ['unknown', JSON.stringify({ result: 'No usage available' }), /^Error$/]
 ]) {
   const cwd = join(dir, name)
   mkdirSync(cwd)
-  writeFileSync(join(cwd, 'input'), '')
-  writeFileSync(join(cwd, 'initial'), idle)
-  writeFileSync(join(cwd, 'later'), notice)
+  writeFileSync(join(cwd, 'response'), response)
   if (error) {
     await assert.rejects(claudeUsage(cwd), error)
   } else {
     assert.equal(await claudeUsage(cwd), true)
+    assert.deepEqual(
+      snapshot('claude').buckets.map((w) => [w.usedPercent, w.windowMinutes]),
+      [[12, 10080]]
+    )
   }
-  const input = readFileSync(join(cwd, 'input'), 'utf8')
-  assert.equal(input, error ? '' : '/usage\r')
-  console.log(name, input.length, 'bytes')
+  assert.equal(readFileSync(join(cwd, 'input'), 'utf8'), '')
+  console.log(name, 'no prompt input')
 }
 const read = quotaReader(
   { folder: dir, available: ['claude'], board: { nodes: [{ agent: 'claude' }] } },
