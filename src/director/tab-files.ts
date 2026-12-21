@@ -1,12 +1,17 @@
+import { teamWatch } from './team-watch'
+import { track } from './worktime'
+import { detachChat, watchTabs } from './attach'
 import { randomUUID } from 'node:crypto'
 import type { BrowserWindow } from 'electron'
 import { setAgentProcessChatReader } from '../main/memory/agent-process-registry'
-import { discover } from './runtime'
+import { discover, internalFolder } from './runtime'
 import type { Entry } from './workspace'
-import type { Preferences } from './preferences'
+import { folderFits, presetFolder, type Preferences } from './preferences'
 import type { View, Command } from './shared'
-import { save, read } from './runs'
+import { stateText, read } from './runs'
+import { stateSaver } from './state-saver'
 import { restore } from './setup'
+import { failure } from './signals'
 export async function nextView(
   c: Command,
   source: View,
@@ -33,7 +38,9 @@ export async function nextView(
         folder:
           c.action === 'newTerminal' || c.action === 'resumeClaude'
             ? source.folder
-            : settings.director.folder || recent[0] || source.folder,
+            : presetFolder(settings.director, source.windows, source.wsl) ||
+              recent.find((f) => folderFits(f, source.windows, source.wsl)) ||
+              source.folder,
         preference: settings.director.agent
           ? {
               agent: settings.director.agent,
@@ -53,7 +60,7 @@ export async function nextView(
   await restore(v)
   return v
 }
-export async function changeMode(e: Entry, settings: Preferences, c: Command) {
+export async function changeMode(e: Entry, c: Command) {
   const v = {
     ...e.view,
     folder: '',
@@ -67,13 +74,10 @@ export async function changeMode(e: Entry, settings: Preferences, c: Command) {
   }
   await discover(v, c.text === 'ubuntu')
 
-  for (const k of ['director', 'manager', 'helper'] as const) {
-    settings[k] = { ...settings[k], folder: undefined }
-  }
-
   return v
 }
-export function observeAgents(entries: () => Entry[]) {
+export function observeAgents(entries: () => Entry[], update: () => void) {
+  watchTabs(() => entries().map((e) => e.view))
   setAgentProcessChatReader((key) => {
     for (const { view } of entries()) {
       const n = view.board.nodes.find((n) => n.id === key)
@@ -83,17 +87,33 @@ export function observeAgents(entries: () => Entry[]) {
     }
     return null
   })
+  return teamWatch(entries, update)
 }
-export function persist(
-  state: string,
-  primary: Entry,
-  list: Entry[],
-  recent: string[],
-  preference: View['preference'],
-  active: string
-) {
-  const id = (e: Entry) => e.view.board.run
+export function closeTabs(list: Entry[]) {
+  for (const entry of list) {
+    try {
+      entry.shell?.stop()
+    } catch (error) {
+      failure('close shell', error)
+    }
+    try {
+      entry.stop()
+    } catch (error) {
+      failure('close agents', error)
+    }
+  }
+}
 
+export async function saveBeforeClose(save: () => void | Promise<void>) {
+  try {
+    await save()
+  } catch (error) {
+    failure('save on shutdown', error)
+    console.error('Could not save Director before closing.', error)
+  }
+}
+
+function countBackground(list: Entry[]) {
   for (const e of list) {
     for (const n of e.view.board.nodes) {
       if (n.kept) {
@@ -101,8 +121,28 @@ export function persist(
       }
     }
   }
-  save(
-    state,
+}
+/** What the window shows next: work time and each Manager's background commands. */
+export function refreshNodes(list: Entry[], now = Date.now()) {
+  list.forEach((e) => track(e.view.board.nodes, now))
+  countBackground(list)
+}
+
+/** The saved state on disk; a write that fails is written down and tried again. */
+export const stateFile = (path: string, text: () => string) =>
+  stateSaver(path, text, { gap: 8000, failed: (error) => failure('save', error) })
+
+/** The whole saved state, as text: what goes to disk. */
+export function stateOf(
+  primary: Entry,
+  list: Entry[],
+  recent: string[],
+  preference: View['preference'],
+  active: string
+) {
+  const id = (e: Entry) => e.view.board.run
+  countBackground(list)
+  return stateText(
     { ...primary.view, recent, preference },
     list.filter((e) => e !== primary).map((e) => e.view),
     active,
@@ -151,4 +191,14 @@ export function warmCommand(c: Command): Command {
   return c.action === 'resumeClaude'
     ? { action: 'warm', agent: 'claude', text: c.text }
     : { action: 'warm' }
+}
+
+/** A manager becomes a tab of its own: the command that opens its session there. */
+export function detachCommand(e: Entry, c: Command): Command {
+  const node = e.view.board.nodes.find((n) => n.id === c.id)
+  return { action: 'resumeClaude', text: detachChat(e.view, node, e.host.close) }
+}
+
+export function rememberFolder(recent: string[], e: Entry) {
+  return !e.setup && !internalFolder(e.view.folder) ? recentFolders(recent, e.view.folder) : recent
 }

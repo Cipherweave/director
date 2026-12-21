@@ -38,14 +38,21 @@ type PendingCommand = {
   errors: string[]
   section: 'none' | 'out' | 'err'
   settled: boolean
+  /** Decoded bytes so far (stdout and stderr); past `limit` the command is ended unread. */
+  bytes: number
+  limit: number
 }
+
+/** The error a command's channel gets when its output passed `maxOutputBytes`. */
+export const WSL_COMMAND_OUTPUT_LIMIT = 'WslCommandOutputLimit'
 
 export type WslCommandLoop = {
   /** Resolves once the guest loop answered its self-test; rejects if it never can. */
   readonly ready: Promise<void>
   readonly busy: boolean
   readonly alive: boolean
-  run(command: string): RemoteCommandChannel
+  /** maxOutputBytes: past it the output is dropped and the loop ends (the command with it). */
+  run(command: string, options?: { maxOutputBytes?: number }): RemoteCommandChannel
   /** Ends the loop at its next read; a running command finishes first. */
   end(): void
   kill(): void
@@ -150,6 +157,22 @@ export function startWslCommandLoop(
       fail('The WSL command loop sent a malformed frame')
       return
     }
+    // Counted as it arrives: a runaway command must not pile up in main's memory until it ends.
+    pending.bytes += Math.floor((line.length * 3) / 4)
+    if (pending.bytes > pending.limit) {
+      const command = pending
+      command.stdout = []
+      command.errors = []
+      settle(
+        null,
+        null,
+        Object.assign(new Error('The command wrote more than its output limit'), {
+          name: WSL_COMMAND_OUTPUT_LIMIT
+        })
+      )
+      kill()
+      return
+    }
     ;(pending.section === 'out' ? pending.stdout : pending.errors).push(line)
   }
 
@@ -214,7 +237,7 @@ export function startWslCommandLoop(
     get alive() {
       return alive
     },
-    run(command) {
+    run(command, options) {
       if (pending || !alive || !isReady) {
         throw new Error('The WSL command loop is not idle')
       }
@@ -230,6 +253,8 @@ export function startWslCommandLoop(
         stdout: [],
         errors: [],
         section: 'none',
+        bytes: 0,
+        limit: options?.maxOutputBytes ?? Number.POSITIVE_INFINITY,
         settled: false
       }
       pending = entry

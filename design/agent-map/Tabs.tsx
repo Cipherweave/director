@@ -1,9 +1,10 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react'
-import { Plus, SquareTerminal, X, Folder, ChevronDown, Ellipsis } from 'lucide-react'
+import { Plus, SquareTerminal, X, Folder, ChevronDown, Ellipsis, MonitorSmartphone } from 'lucide-react'
 import { ClaudeIcon, OpenAIIcon } from '@/components/status-bar/accounts/provider-icons'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 export type Tab = {
   id: string
+  reloading?: boolean
   folder: string
   title?: string
   terminal?: boolean
@@ -12,6 +13,7 @@ export type Tab = {
   attention?: boolean
   live?: boolean
   count?: number
+  remote?: boolean
 }
 export const leaf = (folder: string) =>
   folder.split(/[\\/]/).findLast(Boolean) || folder || 'Choose folder'
@@ -22,9 +24,10 @@ type Actions = {
   close: (id: string) => void
   move: (a: string, b: string) => void
   create: (terminal: boolean) => void
+  connect?: () => void
   menu?: (child: ReactNode) => ReactNode
 }
-export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions) {
+export function Tabs({ tabs, active, pick, close, move, create, connect, menu }: Actions) {
   const [open, toggle] = useState(false)
   const list = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -66,12 +69,14 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
       >
         {tabs.map((t, i) => {
           const number = tabs.slice(0, i + 1).filter((x) => !!x.terminal === !!t.terminal).length
-          const name = t.terminal
+          const name = t.remote
+            ? t.folder
+            : t.terminal
             ? `Terminal${number > 1 ? ` ${number}` : ''}`
             : t.title
               ? `Director · ${t.title}`
               : `Director${number > 1 ? ` ${number}` : ''}`
-          const title = `${name} · ${t.folder} · ${t.attention ? 'Waiting for you in Terminal' : t.state}`
+          const title = `${name} · ${t.remote ? 'Remote: runs on another computer' : t.folder} · ${t.attention ? 'Waiting for you in Terminal' : t.reloading ? 'Reloading…' : t.state}`
           return (
             <div
               className="work-tab"
@@ -100,7 +105,9 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
                 aria-label={title}
                 onClick={() => pick(t.id)}
               >
-                {t.terminal ? (
+                {t.remote ? (
+                  <MonitorSmartphone />
+                ) : t.terminal ? (
                   <SquareTerminal />
                 ) : t.agent === 'codex' ? (
                   <OpenAIIcon size={16} />
@@ -139,6 +146,16 @@ export function Tabs({ tabs, active, pick, close, move, create, menu }: Actions)
               {term ? 'New terminal' : 'New Director'}
             </button>
           ))}
+          {connect && (
+            <button
+              onClick={() => {
+                toggle(false)
+                connect()
+              }}
+            >
+              Connect to another computer
+            </button>
+          )}
         </PopoverContent>
       </Popover>
       {menu ? (

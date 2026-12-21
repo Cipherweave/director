@@ -105,3 +105,25 @@ export function setAgentProcessChatReader(
 export function readAgentProcessChat(agentSessionId: string): AgentProcessChat | null {
   return readChat(agentSessionId)
 }
+
+/** A private replacement gains its visible chat identity only after verification. */
+export function chatProcess(pid: number, id: string) {
+  let live = true
+  let release = () => {}
+  function identify(next: string) {
+    if (!live || !pid) {
+      return
+    }
+    release()
+    release = registerAgentProcess(pid)
+    noteAgentProcessChat(pid, next)
+  }
+  identify(id)
+  return {
+    identify,
+    unlink: () => {
+      live = false
+      release()
+    }
+  }
+}

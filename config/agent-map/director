@@ -1,12 +1,21 @@
 #!/bin/bash
 set -eu
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)
-if [[ ! -S "$base/data/director.sock" ]];then
+# A build or a window waits its turn, also when the app is not open.
+if [[ ${1:-} == orchestration && ${2:-} == heavy ]]; then exec "$base/bin/shell-host" "$@"; fi
+address="$base/data/director.sock"
+if [[ ! -S "$address" && -r "$base/data/director-address" ]]; then
+  candidate=$(<"$base/data/director-address")
+  if [[ "$candidate" =~ ^/tmp/director-[[:alnum:]]{6}/s$ ]]; then
+    address="$candidate"
+  fi
+fi
+if [[ ! -S "$address" ]];then
   echo 'Director is not running. Start this copy of Director first.' >&2
   exit 1
 fi
+export DIRECTOR_SOCKET="$address"
 if [[ ${1:-} == --director-hook ]]; then
-  export DIRECTOR_SOCKET="$base/data/director.sock"
   exec "$base/bin/shell-host" --director-hook
 fi
 unset NODE_OPTIONS NODE_PATH

@@ -1,0 +1,122 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// A demo program, not an AI client. Its home and transcript belong to this check alone.
+func main() {
+	home := os.Getenv("APP_DEMO_HOME")
+	if home == "" {
+		panic("The demo needs its own home")
+	}
+	args := os.Args[1:]
+	agent := strings.TrimSuffix(filepath.Base(os.Args[0]), ".exe")
+	marker := filepath.Join(home, agent+"-signed-in")
+	signed := func() bool { _, err := os.Stat(marker); return err == nil }
+	if len(args) > 0 && (args[0] == "auth" || args[0] == "login") {
+		if strings.Join(args, " ") == "auth status --json" {
+			fmt.Printf("{\"loggedIn\":%t}\n", signed())
+		} else if strings.Join(args, " ") == "login status" {
+			if signed() {
+				fmt.Println("Logged in using ChatGPT")
+			} else {
+				fmt.Println("Not logged in")
+			}
+		} else {
+			if err := os.WriteFile(marker, []byte("demo only"), 0600); err != nil {
+				panic(err)
+			}
+		}
+		return
+	}
+	for _, arg := range args {
+		if arg == "--help" {
+			fmt.Println("Usage: demo --help --version --session-id --resume --settings --mcp-config --allowedTools --model --effort")
+			return
+		}
+		if arg == "--version" {
+			fmt.Println("2.1.353")
+			return
+		}
+		if arg == "-p" {
+			fmt.Println(`{"type":"result","is_error":false,"result":"Demo account","num_turns":0,"total_cost_usd":0}`)
+			return
+		}
+	}
+	sid := ""
+	for i, arg := range args {
+		if (arg == "--session-id" || arg == "--resume") && i+1 < len(args) {
+			sid = args[i+1]
+		}
+	}
+	if sid == "" {
+		panic("Only a Claude interactive demo session is supported")
+	}
+	transcript := filepath.Join(home, ".claude", "projects", "demo", sid+".jsonl")
+	if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
+		panic(err)
+	}
+	appendRow := func(kind, text string) {
+		row, _ := json.Marshal(map[string]any{"sessionId": sid, "type": kind,
+			"timestamp": time.Now().UTC().Format(time.RFC3339Nano),
+			"message":   map[string]any{"content": []map[string]string{{"type": "text", "text": text}}, "model": "demo"}})
+		f, err := os.OpenFile(transcript, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0600)
+		if err != nil {
+			panic(err)
+		}
+		defer f.Close()
+		if _, err = f.Write(append(row, '\n')); err != nil {
+			panic(err)
+		}
+	}
+	hook := func(name, text string) {
+		data, _ := json.Marshal(map[string]any{"session_id": sid, "hook_event_name": name,
+			"transcript_path": transcript, "prompt": text, "last_assistant_message": text})
+		cmd := exec.Command(os.Getenv("DIRECTOR_CLI"), "--director-hook")
+		cmd.Stdin = bytes.NewReader(data)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			panic(fmt.Sprintf("Hook failed: %v %s", err, out))
+		}
+	}
+	clean := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "")
+	paint := func(text, input string) {
+		fmt.Printf("\x1b[2J\x1b[HClaude Code v2.1.353\r\n%s\r\n\r\n────────────────────────────────────\r\n❯ %s\r\n────────────────────────────────────\r\n  ? for shortcuts", text, clean.Replace(input))
+	}
+	terminalRaw()
+	above := "Scripted demo, no account or network"
+	paint(above, "")
+	hook("SessionStart", "")
+	reader := bufio.NewReader(os.Stdin)
+	var input strings.Builder
+	for {
+		char, err := reader.ReadByte()
+		if err != nil {
+			break
+		}
+		if char != '\r' && char != '\n' {
+			input.WriteByte(char)
+			paint(above, input.String())
+			continue
+		}
+		text := strings.TrimSpace(clean.Replace(input.String()))
+		input.Reset()
+		if text == "" {
+			continue
+		}
+		appendRow("user", text)
+		hook("UserPromptSubmit", text)
+		appendRow("assistant", "DIRECTOR_DEMO_OK")
+		above = "● DIRECTOR_DEMO_OK"
+		paint(above, "")
+		hook("Stop", "DIRECTOR_DEMO_OK")
+	}
+}

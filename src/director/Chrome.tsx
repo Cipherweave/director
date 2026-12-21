@@ -8,17 +8,20 @@ import type { runs } from './runs'
 export function Menu({
   view,
   about,
+  share,
   children
 }: {
   view: View
   about: () => void
+  share: () => void
   children: ReactNode
 }) {
   const [theme, expand] = useState(false)
   const [session, setSession] = useState('')
-  const path = view.folder
+  // A remote tab shows another computer's Director: its folder and sessions are not here.
+  const path = view.remote ? '' : view.folder
   const [open, toggle] = useState(false)
-  const [history, set] = useState<ReturnType<typeof runs>>([])
+  const [history, set] = useState<Awaited<ReturnType<typeof runs>>>([])
   return (
     <Popover
       open={open}
@@ -26,7 +29,7 @@ export function Menu({
         toggle(v)
         expand(false)
         if (v) {
-          void command<ReturnType<typeof runs>>({ action: 'runs' }).then(set).catch(report)
+          void command<Awaited<ReturnType<typeof runs>>>({ action: 'runs' }).then(set).catch(report)
         }
       }}
     >
@@ -47,11 +50,17 @@ export function Menu({
             <span>{path.length > 38 ? `${path.slice(0, 14)}…${path.slice(-21)}` : path}</span>
           </button>
         )}
-        {!view.board.nodes.length && (
+        {!view.board.nodes.length && !view.remote && (
           <>
             <button onClick={() => send('folder')}>Choose folder</button>
             <button onClick={() => send('connect')}>Connect</button>
           </>
+        )}
+        {view.share && !view.remote && !view.terminal && (
+          <button onClick={share}>
+            Share this Director
+            {view.share.on && <small>On</small>}
+          </button>
         )}
         <hr />
         <button onClick={about}>Settings</button>

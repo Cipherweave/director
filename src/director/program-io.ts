@@ -3,19 +3,121 @@ import type { Entry } from './workspace'
 import type { BrowserWindow } from 'electron'
 import type { Command, Chat } from './shared'
 import { openLink } from './terminal'
+import { clip } from './clip'
 import { providerPath, windows } from './runtime'
 import { join, extname } from 'node:path'
 import { root } from './runtime'
-import { writeFileSync, mkdirSync } from 'node:fs'
+import { writeFile, mkdir } from 'node:fs/promises'
+import { retryFile } from './file-writer'
 import { randomUUID } from 'node:crypto'
+import { terminalGrid } from './terminal-grid'
+import { printedHistory } from './terminal-history'
+import type { programScreen } from './program-screen'
+import type { screenTail } from './screen-tail'
 
+const grid = terminalGrid()
 type Send = (c: Command, send: (data: string) => void) => void
-const ports = new Map<string, Send>()
-export function programPort(key: string, send: Send) {
-  ports.set(key, send)
-  return () => ports.delete(key)
+type Port = { agent: string; send: Send; text: () => string; history?: Promise<string> }
+const ports = new Map<string, Port>()
+export function programPort(
+  key: string,
+  guard: ReturnType<typeof programScreen>,
+  tail: ReturnType<typeof screenTail>,
+  node: Chat
+) {
+  const prior = node.reloading && node.screen ? ports.get(node.screen) : undefined
+  const size = node.screen && grid.current(node.screen)
+  const initial = grid.start(key, !!node.parent || !!node.screen)
+  if (initial) {
+    guard.send(initial)
+  }
+  let output: Out | undefined
+  ports.set(key, {
+    agent: node.id,
+    text: tail.text,
+    history:
+      prior?.agent === node.id && size
+        ? printedHistory(prior.text(), size, prior.history)
+        : undefined,
+    send(c, send) {
+      if (c.action === 'attach') {
+        output = send
+        tail.open(send, guard.redraw)
+      } else {
+        guard.send(c)
+      }
+    }
+  })
+  return {
+    write(text: string) {
+      tail.feed(text)
+      output?.(text)
+    },
+    close() {
+      grid.close(key)
+      ports.delete(key)
+      fans.delete(key)
+    }
+  }
 }
-export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
+type Out = (data: string) => void
+const fans = new Map<string, Map<string, Out>>()
+/** One terminal, several watchers: each gets the screen so far once, then the live text. */
+export function watchTerminal(key: string, who: string, out: Out) {
+  const port = ports.get(key)
+  if (!port) {
+    return
+  }
+  const fan = fans.get(key) ?? new Map<string, Out>()
+  fans.set(key, fan)
+  fan.set(who, out)
+  let first: Out | undefined = out
+  port.send({ action: 'attach', id: key }, (text) => {
+    if (first) {
+      first(text)
+    } else {
+      fan.forEach((o) => o(text))
+    }
+  })
+  first = undefined
+}
+export function unwatchTerminals(who: string) {
+  fans.forEach((fan) => fan.delete(who))
+}
+/** A guest's command for a terminal of the shared Director: only screens of that Director exist for it. */
+export function remoteTerminal(
+  c: Command,
+  e: Entry,
+  who: string,
+  out: (id: string, text: string) => void
+) {
+  const node = e.view.board.nodes.find((n) => n.screen && n.screen === c.id)
+  const screen = node?.screen
+  if (!node || !screen) {
+    return
+  }
+  if (c.action === 'attach') {
+    return watchTerminal(screen, who, (text) => out(screen, text))
+  }
+  if (c.action === 'attachment') {
+    const folder = node.folder || e.view.folder
+    return attachment(
+      folder,
+      '',
+      c.bytes,
+      c.name,
+      windows && !folder.startsWith('/') ? 'cmd' : 'posix'
+    )
+  }
+  if (c.action === 'slash' && (!c.text?.startsWith('/') || /[\r\n]/.test(c.text))) {
+    throw new Error('Enter one command.')
+  }
+  if (c.action === 'size' && ports.has(screen)) {
+    grid.resize(screen, c, false)
+  }
+  ports.get(screen)?.send(c, () => undefined)
+}
+export async function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
   const port = ports.get(c.id ?? '')
   if (!port) {
     return
@@ -25,8 +127,19 @@ export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
       win.webContents.send('terminal', c.id, text)
     }
   }
-  if (c.action === 'size' || c.action === 'attach') {
-    return port(c, send)
+  if (c.action === 'attach' && c.id) {
+    const history = await port.history
+    if (ports.get(c.id) !== port || win.isDestroyed()) {
+      return
+    }
+    const size = grid.current(c.id)
+    const prefix = history ? history + '\r\n'.repeat(size?.[1] ?? 24) : ''
+    win.webContents.send('terminal', c.id, prefix, { agent: port.agent, size })
+    return watchTerminal(c.id, 'window', send)
+  }
+  if (c.action === 'size' && c.id) {
+    grid.resize(c.id, c, true)
+    return port.send(c, send)
   }
   if (!node || node.screen !== c.id) {
     return
@@ -35,7 +148,7 @@ export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
     if (!c.text?.startsWith('/') || /[\r\n]/.test(c.text)) {
       throw new Error('Enter one command.')
     }
-    return port(c, send)
+    return port.send(c, send)
   }
   if (c.action === 'link') {
     return openLink(c.text ?? '')
@@ -44,10 +157,10 @@ export function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
     return win.webContents.paste()
   }
   if (c.action === 'input') {
-    port(c, send)
+    port.send(c, send)
   }
 }
-export function attachment(
+export async function attachment(
   folder: string,
   path: string,
   bytes?: Uint8Array,
@@ -56,10 +169,10 @@ export function attachment(
 ) {
   if (!path && bytes && bytes.length <= 25 * 1024 * 1024) {
     const dir = join(root, 'attachments')
-    mkdirSync(dir, { mode: 0o700, recursive: true })
+    await retryFile(() => mkdir(dir, { mode: 0o700, recursive: true }))
     const ext = extname(name)
     path = join(dir, `${randomUUID()}${/^\.[a-z0-9]{1,12}$/i.test(ext) ? ext : ''}`)
-    writeFileSync(path, bytes, { mode: 0o600, flag: 'wx' })
+    await retryFile(() => writeFile(path, bytes, { mode: 0o600, flag: 'wx' }))
     path = providerPath(folder, path)
   } else if (windows && folder.startsWith('/')) {
     path = path
@@ -70,7 +183,12 @@ export function attachment(
   return quotePath(path, dialect)
 }
 
+/** The commands a pane sends for its terminal and its clipboard. */
+export const TERMINAL = 'link paste attach size input attachment slash copy menu'.split(' ')
 export function termAction(c: Command, win: BrowserWindow, active: Entry, target?: Entry) {
+  if (clip(c, win, openLink)) {
+    return
+  }
   if (c.action === 'attachment') {
     const folder =
       target?.view.folder ||

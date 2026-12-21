@@ -1,4 +1,7 @@
-import { configureSignals } from './signals'
+import { startedFree } from './own-start'
+import { watchStalls } from './stall-watch'
+import { audit, configureSignals, failure } from './signals'
+import { watchWindow } from './window-watch'
 import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { join } from 'node:path'
@@ -10,14 +13,20 @@ import { defaults, type View, type Command } from './shared'
 import { root } from './sessions'
 import { firstStart } from './setup'
 import { workspace } from './workspace'
+import { keepCrashes, watchEnd } from './app-end'
+import { remoteDeck } from './remote-deck'
 
 import { measure } from './usage'
 import { closeCounters } from '../main/memory/map-computer'
 
-import { initialize, socket } from './runtime'
+import { initialize, openSocketAddress, socket } from './runtime'
+import { setRelayHandler, type Execute } from './hook-relay'
 
 import { desktop, windowAction } from './window'
+import { withShortSocketTemp } from './socket-path'
 
+// Before anything else: the copy that takes over gets everything as it was given to this one.
+const leaving = startedFree()
 initialize()
 if (process.platform === 'win32') {
   const previous = app.commandLine.getSwitchValue('disable-features')
@@ -37,9 +46,12 @@ if (process.platform === 'win32') {
 }
 app.setPath('userData', join(root, 'director'))
 app.setPath('sessionData', join(root, 'director'))
-if (!app.requestSingleInstanceLock()) {
+if (leaving) {
+  app.exit(0)
+} else if (!withShortSocketTemp(() => app.requestSingleInstanceLock())) {
   app.quit()
 } else {
+  keepCrashes()
   void app.whenReady().then(start)
 }
 async function start() {
@@ -47,6 +59,7 @@ async function start() {
     nativeTheme.themeSource = 'dark'
   }
   Menu.setApplicationMenu(null)
+  const stalls = watchStalls(join(root, 'signals.log'))
   const state = join(root, 'director.json')
   const saved = existsSync(state)
   const view: View = saved
@@ -59,32 +72,63 @@ async function start() {
         theme: 'system'
       }
   firstStart(view, !saved)
+  const life = watchEnd(view)
   configureSignals(view.settings)
   view.unknownTheme = nativeTheme.themeSource === 'dark'
   const win = desktop(view)
+  watchWindow(win.webContents, audit)
+  let exiting = false
+  app.on('window-all-closed', () => {})
+  app.on('before-quit', (event) => {
+    if (!exiting) {
+      event.preventDefault()
+      if (!win.isDestroyed()) {
+        win.close()
+      }
+    }
+  })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
   win.webContents.session.setPermissionRequestHandler((_web, _permission, cb) => cb(false))
-  const desk = workspace(view, state, win)
-  const server = serve(socket, (args, token) =>
-    args[0] === '--director-hook' ? signal(token, args[1]) : desk.execute(args, token)
-  )
+  const deck = remoteDeck(win)
+  const desk = workspace(view, state, win, deck)
+  deck.bind(desk)
+  life.follow(win, () => desk.list.map((e) => e.view))
+  const releaseSocket = openSocketAddress()
+  const execute: Execute = (args, token, delivered) =>
+    args[0] === '--director-hook' ? signal(token, args[1], delivered) : desk.execute(args, token)
+  const server = serve(socket, execute)
+  // Chats in Ubuntu send the same calls through their program's owner (hook-relay.ts).
+  setRelayHandler(execute)
+  server.once('close', releaseSocket)
   void measure().catch(() => undefined)
   ipcMain.handle('director', async (event, c: Command) => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
       throw new Error('Invalid window')
     }
     if (c.action === 'window') {
+      if (c.text === 'close') {
+        life.closing('button')
+      }
       return windowAction(win, c)
     }
-    return desk.act(c)
+    try {
+      return await deck.act(c)
+    } catch (error) {
+      failure(c.action, error)
+      throw error
+    }
   })
-  process.once('SIGTERM', () => win.destroy())
-  process.once('SIGINT', () => win.destroy())
-  win.on('closed', () => {
-    desk.stop()
+  process.once('SIGTERM', () => (life.closing('asked'), win.destroy()))
+  process.once('SIGINT', () => (life.closing('asked'), win.destroy()))
+  win.on('closed', async () => {
+    stalls()
+    deck.stop()
+    await desk.stop()
+    await life.closing('window')
     server.close()
     closeCounters()
+    exiting = true
     app.quit()
   })
   let lastCrash = 0

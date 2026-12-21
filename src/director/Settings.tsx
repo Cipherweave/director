@@ -1,21 +1,21 @@
 import { product } from './channel'
 import { Picker } from './Picker'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Connectors } from './Connectors'
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from '@/components/ui/collapsible'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
-import { Textarea } from '@/components/ui/textarea'
 import { FolderChoice } from '../../design/agent-map/Tabs'
-import { roleFits } from '../shared/agent-map/roles'
-import { defaults, type View } from './shared'
-import { initial, type Preferences, type Preset } from './preferences'
+import type { View } from './shared'
+import { RoleSettings } from './RoleSettings'
+import { folderFits, presetFolder, initial, type Preferences, type Preset } from './preferences'
 import { command, send, report } from './client'
-import { ModelList } from './Start'
-import { Effort } from './Controls'
-import { Logo } from './Conversation'
+import { PanelText } from './PanelText'
+import { AccountSettings } from './AccountSettings'
+import { TeamSize } from './TeamSize'
+import { PresetModel } from './TeamModels'
 import license from '../../LICENSE?raw'
 
 const sections = [
@@ -30,110 +30,6 @@ const sections = [
   'Limits and computer',
   'About'
 ]
-function Accounts({ view }: { view: View }) {
-  const [status, set] = useState<Record<string, string>>({})
-  const [tick, check] = useState(0)
-  useEffect(() => {
-    let alive = true
-    async function read() {
-      set({})
-      for (const agent of ['claude', 'codex'] as const) {
-        const text = await command<string>({ action: 'account', agent }).catch(
-          () => 'Status unavailable'
-        )
-        if (!alive) {
-          return
-        }
-        set((old) => ({ ...old, [agent]: text }))
-      }
-    }
-    void read()
-    return () => {
-      alive = false
-    }
-  }, [view.wsl, tick])
-  return (
-    <>
-      {view.windows && (
-        <label className="line">
-          Use Ubuntu programs
-          <Switch
-            checked={!!view.wsl}
-            onCheckedChange={(value) => send('mode', undefined, value ? 'ubuntu' : 'native')}
-          />
-        </label>
-      )}
-      {(['claude', 'codex'] as const).map((agent) => (
-        <section key={agent}>
-          <strong>
-            <Logo name={agent} />
-            {agent === 'claude' ? 'Claude' : 'OpenAI'}
-          </strong>
-          <p>
-            {view.available.includes(agent)
-              ? `Found in ${view.wsl ? 'Ubuntu' : view.windows ? 'Windows' : 'Linux'} · `
-              : ''}
-            {status[agent] ?? 'Checking…'}
-          </p>
-          <Collapsible>
-            <CollapsibleTrigger className="sign-help">
-              <ChevronRight size={14} />
-              How to sign in
-            </CollapsibleTrigger>
-            <CollapsibleContent>
-              Run <code>{agent === 'claude' ? 'claude auth login' : 'codex login'}</code> in your
-              terminal.
-            </CollapsibleContent>
-          </Collapsible>
-        </section>
-      ))}
-      <Button
-        variant="outline"
-        onClick={() =>
-          void command({ action: 'accounts' })
-            .then(() => check(tick + 1))
-            .catch(report)
-        }
-      >
-        Check again
-      </Button>
-    </>
-  )
-}
-function Roles({ view }: { view: View }) {
-  const [note, set] = useState(view.roles.director || view.roles.manager || defaults.director)
-  const [off, toggle] = useState(!view.roles.director && !view.roles.manager)
-  const valid = off || roleFits(note)
-  function change(text: string, disabled = false) {
-    set(text)
-    toggle(disabled)
-    const value = disabled ? '' : text
-    if (roleFits(value)) {
-      void command({ action: 'roles', roles: { director: value, manager: value } }).catch(report)
-    }
-  }
-  return (
-    <>
-      <section>
-        <label className="line">
-          Add nothing
-          <Switch aria-label="Add nothing" checked={off} onCheckedChange={(v) => change(note, v)} />
-        </label>
-        <label>
-          Session note
-          <Textarea disabled={off} value={note} onChange={(e) => change(e.target.value)} />
-        </label>
-        <p>
-          {off || !note ? '0 tokens' : `About ${Math.ceil(note.length / 4)} tokens`} per new session
-        </p>
-      </section>
-      {!valid && <p>Use up to 120 words per role to save changes.</p>}
-      <Button variant="outline" onClick={() => change(defaults.director)}>
-        Restore defaults
-      </Button>
-    </>
-  )
-}
 export function SettingsPage({ view, close }: { view: View; close: () => void }) {
   const [page, select] = useState('Accounts')
   const [release, set] = useState('')
@@ -141,7 +37,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
   function save(patch: Partial<Preferences>) {
     void command({ action: 'settings', settings: { ...s, ...patch } }).catch(report)
   }
-  const toggle = (k: 'force' | 'done' | 'waiting', label: string) => (
+  const toggle = (k: 'force' | 'done' | 'waiting' | 'keepList', label: string) => (
     <label className="line">
       {label}
       <Switch aria-label={label} checked={s[k]} onCheckedChange={(v) => save({ [k]: v })} />
@@ -180,11 +76,31 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
         </nav>
         <article key={page}>
           <h2>{page}</h2>
-          {page === 'Accounts' && <Accounts view={view} />}
+          {page === 'Accounts' && (
+            <>
+              <AccountSettings view={view} />
+              <label className="line">
+                <span>
+                  Automatic Codex review
+                  <small>
+                    OpenAI agents can start helpers for their assigned work. This choice controls
+                    requests for extra permissions when you open or resume a chat.
+                  </small>
+                </span>
+                <Switch
+                  aria-label="Automatic Codex review"
+                  checked={s.codexAutoReview !== false}
+                  onCheckedChange={(v) => save({ codexAutoReview: v })}
+                />
+              </label>
+            </>
+          )}
           {page === 'Defaults' && (
             <>
               {(['director', 'manager', 'helper'] as const).map((k) => {
                 const preset = s[k]
+                const folder = presetFolder(preset, view.windows, view.wsl)
+                const field = view.wsl ? 'ubuntuFolder' : 'folder'
                 const change = (v: Preset) => save({ [k]: { ...preset, ...v } })
                 return (
                   <section key={k}>
@@ -193,38 +109,30 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                     </strong>
                     <div className="line">
                       <FolderChoice
-                        folder={preset.folder ?? ''}
-                        recent={view.recent}
+                        folder={folder ?? ''}
+                        recent={view.recent?.filter((f) => folderFits(f, view.windows, view.wsl))}
                         choose={(v) =>
-                          v ? change({ folder: v }) : send('chooseDefault', undefined, k)
+                          v ? change({ [field]: v }) : send('chooseDefault', undefined, k)
                         }
                       />
-                      <Button variant="ghost" size="sm" onClick={() => change({ folder: '' })}>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={!folder}
+                        onClick={() => change({ [field]: '' })}
+                      >
                         {k === 'director' ? 'Last folder' : 'Parent folder'}
                       </Button>
                     </div>
-                    <div className="line">
-                      <ModelList
-                        view={view}
-                        agent={preset.agent}
-                        model={preset.model}
-                        inherited={k === 'director' ? 'Last model' : 'Parent model'}
-                        choose={(agent, model) => change({ agent, model })}
-                      />
-                      <Effort
-                        agent={preset.agent}
-                        model={preset.model}
-                        value={preset.effort ?? ''}
-                        set={(effort) => change({ effort })}
-                      />
-                    </div>
+                    <PresetModel view={view} kind={k} preset={preset} change={change} />
                   </section>
                 )
               })}
               {toggle('force', 'Start anyway when the computer is full')}
+              {toggle('keepList', 'Keep the checklist current from what agents answer')}
             </>
           )}
-          {page === 'Roles' && <Roles view={view} />}
+          {page === 'Roles' && <RoleSettings view={view} />}
           {page === 'Appearance' && (
             <>
               {segment('Theme', ['system', 'dark', 'light'], view.theme, (v) =>
@@ -259,6 +167,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                   rows={[12, 14, 16, 18, 20].map((v) => ({ id: String(v), label: String(v) }))}
                 />
               </label>
+              <PanelText />
             </>
           )}
           {page === 'Notifications' && (
@@ -281,10 +190,11 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                   }))}
                 />
               </label>
+              <TeamSize s={s} />
               <p>
-                All tabs share the same room. Director reserves 8% of memory or 1 GB, whichever is
-                larger. Each new agent needs at least 1.25 GB or 125% of the largest agent’s memory.
-                CPU, disk space and plan limits can lower the count.
+                Automatic starts leave 25% of memory free, with a minimum of 2 GB and a maximum of 6
+                GB. All tabs share this reserve. Codex starts take turns with a 2 GB startup
+                allowance.
               </p>
             </>
           )}
@@ -323,8 +233,8 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 />
               </label>
               <p>
-                Use the program’s status line to report context usage for new terminal sessions.
-                This replaces any custom status line in those sessions.
+                Claude’s status line reports context and limits for new terminal sessions. It is on
+                by itself unless you have your own status line; switching this on replaces yours.
               </p>
             </section>
           )}

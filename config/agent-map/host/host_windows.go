@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"syscall"
 	"time"
 	"unsafe"
@@ -49,7 +50,7 @@ type sample struct {
 }
 
 func measure(pid uint32, prev map[uint32]sample) (point, sample, bool) {
-	p, err := w.OpenProcess(w.PROCESS_QUERY_INFORMATION|w.PROCESS_VM_READ, false, pid)
+	p, err := w.OpenProcess(w.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
 	if err != nil {
 		return point{}, sample{}, false
 	}
@@ -74,7 +75,75 @@ func measure(pid uint32, prev map[uint32]sample) (point, sample, bool) {
 	return row, s, true
 }
 
+// The lock on a chat's own byte, held until this process ends: Windows lets go of it by itself.
+var chatHeld w.Handle
+var chatAt int64
+
+func lockByte(at int64) error {
+	return w.LockFileEx(chatHeld, w.LOCKFILE_EXCLUSIVE_LOCK|w.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &w.Overlapped{Offset: uint32(at), OffsetHigh: uint32(at >> 32)})
+}
+
+// moveLock follows the program into another conversation, so that one cannot be opened twice either.
+func moveLock(at int64) {
+	if chatHeld != 0 && at != chatAt && lockByte(at) == nil {
+		w.UnlockFileEx(chatHeld, 0, 1, 0, &w.Overlapped{Offset: uint32(chatAt), OffsetHigh: uint32(chatAt >> 32)})
+		chatAt = at
+	}
+}
+
+// claim takes it, and waits a little for a program that is still stopping. Only a lock somebody
+// holds refuses the start; any other trouble with the file must not stop a chat.
+func claim(path string, at int64) bool {
+	name, err := w.UTF16PtrFromString(path)
+	if err == nil {
+		chatHeld, err = w.CreateFile(name, w.GENERIC_READ|w.GENERIC_WRITE, w.FILE_SHARE_READ|w.FILE_SHARE_WRITE|w.FILE_SHARE_DELETE, nil, w.OPEN_ALWAYS, w.FILE_ATTRIBUTE_NORMAL, 0)
+	}
+	if err != nil {
+		diagnostic("chat lock", err)
+		return true
+	}
+	for end := time.Now().Add(refuseAfter); ; time.Sleep(100 * time.Millisecond) {
+		err = lockByte(at)
+		if err == nil {
+			chatAt = at
+			return true
+		}
+		if err != w.ERROR_LOCK_VIOLATION && err != w.ERROR_IO_PENDING {
+			diagnostic("chat lock", err)
+			return true
+		}
+		if time.Now().After(end) {
+			return false
+		}
+	}
+}
+
+// exited reports the end once, with the code Windows kept. It has no signals.
+func exited(p w.Handle) {
+	var code uint32
+	if w.GetExitCodeProcess(p, &code) == nil {
+		endedCode(int(int32(code)))
+	}
+}
+
 func run(mode string, args []string) bool {
+	if mode == "updates" {
+		updateCache(args)
+		return true
+	}
+	if mode == "optimize" {
+		optimizeRead(args[0])
+		return true
+	}
+	if mode == "interactive" {
+		args = alone(args)
+	}
+	if chatting(mode) {
+		if path, at := chatLock(args); path != "" && !claim(path, at) {
+			fmt.Fprintln(os.Stderr, refused)
+			os.Exit(refusedExit)
+		}
+	}
 	job, err := w.CreateJobObject(nil, nil)
 	if err != nil {
 		return diagnostic("create job", err)
@@ -139,6 +208,10 @@ func run(mode string, args []string) bool {
 		if ok == 0 {
 			return diagnostic("attach console", cause)
 		}
+		// Without this flag Windows copies this helper's own pipes into the program. It then sees no
+		// terminal and waits on a pipe the helper is already reading: a blank screen for ever. With
+		// the flag and empty handles it gets the console's.
+		si.Flags = w.STARTF_USESTDHANDLES
 	} else {
 		flags |= w.CREATE_NO_WINDOW
 		for _, h := range handles {
@@ -182,6 +255,11 @@ func run(mode string, args []string) bool {
 	nul.Close()
 	w.CloseHandle(pi.Thread)
 	defer w.CloseHandle(pi.Process)
+	if chatting(mode) {
+		if _, s, ok := measure(pi.ProcessId, nil); ok {
+			started(int(pi.ProcessId), s.birth)
+		}
+	}
 	stopped := forward(input, mode, func(rows, cols uint16) error {
 		return w.ResizePseudoConsole(pc, w.Coord{X: int16(cols), Y: int16(rows)})
 	})
@@ -193,6 +271,10 @@ func run(mode string, args []string) bool {
 		case <-stopped:
 			if w.TerminateJobObject(job, 1) != nil {
 				return false
+			}
+			if chatting(mode) {
+				w.WaitForSingleObject(pi.Process, 1000)
+				exited(pi.Process)
 			}
 			for i := 0; i < 100; i++ {
 				if members.refresh(job) && members.Assigned == 0 {
@@ -207,6 +289,9 @@ func run(mode string, args []string) bool {
 			return diagnostic("wait", err)
 		}
 		if result == w.WAIT_OBJECT_0 {
+			if chatting(mode) {
+				exited(pi.Process)
+			}
 			var code uint32
 			if w.GetExitCodeProcess(pi.Process, &code) == nil && (mode == "interactive" || code != 0) {
 				diagnostic("program exit", syscall.Errno(code))
@@ -217,14 +302,24 @@ func run(mode string, args []string) bool {
 		if (mode == "session" || mode == "interactive") && members.refresh(job) {
 			rows := []point{}
 			next := map[uint32]sample{}
+			steps := heavyRows()
+			apart := heavyParts(steps)
 			for _, id := range members.IDs[:members.Count] {
+				if apart[uint32(id)] {
+					continue
+				}
 				if row, s, ok := measure(uint32(id), last); ok {
 					rows = append(rows, row)
 					next[row.PID] = s
 				}
 			}
 			last = next
-			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1), "processes": rows})
+			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1), "processes": rows, "heavy": steps})
 		}
 	}
+}
+
+// No console window may flash up for a question to the program.
+func quiet(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: w.CREATE_NO_WINDOW}
 }

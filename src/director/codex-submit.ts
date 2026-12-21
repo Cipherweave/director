@@ -3,13 +3,15 @@ import { terminalDialog } from './terminal-dialog'
 
 type Screen = ReturnType<typeof usageScreen>
 
-function promptBox(screen: string) {
+function promptBox(screen: string, expected: string) {
   const lines = screen.split('\n')
   const start = lines.findLastIndex((line) => /^›(?:[ \u00a0]|$)/.test(line))
   if (start === -1) {
     return
   }
-  const end = lines.findIndex((s, i) => i > start && !s.trim())
+  // A helper's task includes an empty row before its hand-in instruction.
+  let blanks = expected.split('\n').filter((s) => !s.trim()).length
+  const end = lines.findIndex((s, i) => i > start && !s.trim() && blanks-- === 0)
   if (end === -1) {
     return
   }
@@ -17,16 +19,13 @@ function promptBox(screen: string) {
   if (terminalDialog(outside)) {
     return
   }
-  // Ignore blank padding and rule widths when the input grows or the PTY is resized.
-  const surrounding = [lines.slice(0, start), lines.slice(end)].map((rows) =>
-    rows.filter((row) => row.trim()).map((row) => row.trimEnd())
-  )
-  return { lines, start, end, context: JSON.stringify(surrounding) }
+  // Codex redraws its logo, notices and hints around the box all the time: only the box counts.
+  return { lines, start, end }
 }
 
 // A wrapped word may lose its separating space. Never match a substring or a paste chip.
 function promptEcho(screen: string, expected: string) {
-  const box = promptBox(screen)
+  const box = promptBox(screen, expected)
   if (!box) {
     return
   }
@@ -79,8 +78,9 @@ export function codexSubmission(
         entered: boolean
         failed: boolean
         invalid: boolean
+        /** The person typed into the terminal while it stood there: only they may send it now. */
+        touched?: boolean
         bracketed: boolean
-        context?: string
         size?: [number, number]
       }
     | undefined
@@ -102,10 +102,11 @@ export function codexSubmission(
     restore()
     draft = undefined
   }
-  function fail(reason: string, invalid = true) {
+  function fail(reason: string, invalid = true, touched = false) {
     if (!draft) {
       return
     }
+    draft.touched ||= touched
     draft.invalid ||= invalid
     if (draft.failed) {
       return
@@ -149,13 +150,17 @@ export function codexSubmission(
     if (!box) {
       return
     }
-    if (draft.context !== undefined && draft.context !== box.context) {
-      if (!draft.entered) {
-        fail('screen changed during paste')
-      }
-      return
-    }
-    return JSON.stringify([screen, parser.cursor()])
+    return JSON.stringify([box.lines.slice(box.start, box.end), parser.cursor()])
+  }
+  /** Ours to send again: all of it typed, nobody typed into the terminal, the box shows exactly it. */
+  function ours() {
+    return (
+      !!draft &&
+      !draft.touched &&
+      draft.typed === draft.text &&
+      draft.bracketed === parser.paste() &&
+      !!promptEcho(parser.text(), draft.text)
+    )
   }
   function inspect() {
     if (!draft || draft.invalid) {
@@ -213,15 +218,18 @@ export function codexSubmission(
         entered: false,
         failed: false,
         invalid: false,
-        context: promptBox(parser.text())?.context,
         bracketed: parser.paste()
       }
       arm()
       if (!text.includes('\n') && !text.endsWith('\\') && Buffer.byteLength(text) <= 48) {
         draft.typed = text
+        // In one burst Codex reads the Enter as part of a paste and only adds a row.
         draft.entered = true
-        write({ data: `${text}\r` })
-        entered()
+        write({ data: text })
+        settle = setTimeout(() => {
+          write({ data: '\r' })
+          entered()
+        }, 300)
         return
       }
       const [cols, rows] = parser.size()
@@ -235,24 +243,24 @@ export function codexSubmission(
       paste()
     },
     retry() {
-      if (
-        !draft?.failed ||
-        draft.invalid ||
-        draft.typed !== draft.text ||
-        !proof() ||
-        (draft.snapshot && draft.snapshot !== proof())
-      ) {
+      // A changed screen since is no reason to give up: what counts is the box as it stands now.
+      if (!draft?.failed || !allowed() || !ours()) {
         throw new Error('Check the text in Terminal. Nothing was sent.')
       }
       draft.entered = false
       draft.failed = false
+      draft.invalid = false
       draft.snapshot = undefined
+      clearTimeout(timeout)
+      clearTimeout(settle)
       arm()
       inspect()
     },
     inspect,
     clear,
     fail,
+    /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
+    failed: () => (draft?.failed ? { ours: ours(), sent: draft.entered } : undefined),
     active: () => !!draft,
     dialog: () =>
       !!draft && !promptEcho(parser.text(), draft.typed) && !!terminalDialog(parser.text())

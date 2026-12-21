@@ -15,6 +15,11 @@ body:has(.welcome) #root:before {
   app-region: drag;
   user-select: none;
 }
+/* A dialog opened from the bar is not the bar: its words can be selected and copied. */
+:is(.chat > header, .am-team > .am-toolbar) :is(dialog, dialog *) {
+  app-region: no-drag;
+  user-select: text;
+}
 [data-slot],
 .drag,
 .window-grip,
@@ -35,6 +40,24 @@ dialog,
   & * {
     app-region: no-drag !important;
   }
+}
+/*
+ * The window's drag area is cut in whole device-independent pixels, but a control is painted on device pixels, so
+ * at 125 % scaling and above its outer row or column of pixels can fall just inside the bar and a press there
+ * would drag the window. A transparent no-drag halo reaches 2 px past the control's padding box (so at least 1 px
+ * past a 1 px border); the free bar between controls is far wider and keeps dragging.
+ */
+:where(.chat > header, .am-team > .am-toolbar, .am-list .am-title, .settings-page header, .caption)
+  :where(button, [role='button'], [role='tab'], .work-tab, .screen-toggle, a) {
+  position: relative;
+}
+:where(.chat > header, .am-team > .am-toolbar, .am-list .am-title, .settings-page header, .caption)
+  :where(button, [role='button'], [role='tab'], .work-tab, .screen-toggle, a)::after {
+  content: '';
+  position: absolute;
+  inset: -2px;
+  pointer-events: none;
+  app-region: no-drag;
 }
 body:has(.welcome) #root:before {
   content: '';

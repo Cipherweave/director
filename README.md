@@ -4,17 +4,39 @@ Director is a desktop app for working with Claude Code and Codex in separate tab
 
 ![Director showing a sample field guide project in Chat, with a team checklist and usage limits](docs/assets/director/workspace.png)
 
-## Download
+## Install on Windows
 
-The first release for Windows and Linux is coming soon. It will appear on the [Releases page](https://github.com/Cipherweave/director/releases).
+1. **Download** `Director-Setup-x64.exe` from the [Releases page](https://github.com/Cipherweave/director/releases/latest) and open it. If you see “Windows protected your PC”, read [the note below](#windows-protected-your-pc).
+2. **Connect your AI.** Open Director from the Start menu. If Claude Code is missing, choose **Install Claude Code**. If you are not signed in, choose **Sign in** and finish in your browser. Each runs in a tab you can watch. To use Codex instead, choose **Change program**.
+3. **Choose a folder you trust.** The program opens there. Try asking “What does this project do? Leave the files unchanged.”
 
-Windows will warn about an unknown publisher because the installer is unsigned.
+The first time, Claude Code asks for a colour theme and whether you trust the folder. Answer in **Terminal**. After that, **Terminal** and **Chat** show the same conversation.
 
-## Your first project
+### What it needs
 
-1. **Open Director.** On Windows, run the installer and open Director from the Start menu. On Linux, allow the AppImage to run as a program in its file properties, then open it.
-2. **Connect your AI.** Sign in to Claude Code or Codex in the program itself. If you need to install one, Director shows the command to run. Return to Director and choose **Check again**. If you already use these programs inside Ubuntu on Windows, turn on **Ubuntu (WSL)**. You can change this later under **Settings → Accounts → Use Ubuntu programs**.
-3. **Choose a folder you trust.** The terminal opens as soon as you choose the folder. Try asking “What does this project do? Leave the files unchanged.” Switch between **Terminal** and **Chat** to see the same conversation. If the program asks for permission, review the request in Terminal.
+- Windows 10 version 1809 or later, or Windows 11, on a 64-bit Intel or AMD computer. There is also a [Linux download](#linux).
+- Your own account for Claude Code or Codex. Claude Code needs a paid Claude plan or an Anthropic API account.
+- An internet connection. You do not need Ubuntu, WSL or administrator rights to install Director.
+
+### “Windows protected your PC”
+
+Windows shows this for any new app that is not signed with a paid certificate. Director is not signed. It does not mean that Windows found something harmful, and it does not prove that the file is safe either.
+
+1. Check that the file came from this repository’s Releases page.
+2. To be sure it is the same file, compare its checksum. Open PowerShell in your downloads folder, run `Get-FileHash .\Director-Setup-x64.exe`, and compare the result with `SHA256SUMS` on the release.
+3. Choose **More info**, then **Run anyway**.
+
+If you would rather not, you can [build Director yourself](config/agent-map/README.md).
+
+### Linux
+
+Download `Director-x64.AppImage`, allow it to run as a program in its file properties, then open it. Steps 2 and 3 are the same.
+
+### Claude or Codex inside Ubuntu on Windows
+
+If you already use these programs inside Ubuntu, choose **Change program** and turn on **Ubuntu (WSL)**. You can change this later under **Settings → Accounts → Use Ubuntu programs**.
+
+## Using it
 
 Use **+** to open a new Director or a plain terminal in another tab. Director shows usage limits automatically when the program makes them available. Open **Settings** to change your default folder, model, appearance or notifications.
 

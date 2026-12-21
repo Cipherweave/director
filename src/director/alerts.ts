@@ -1,8 +1,9 @@
+import { projectRoom } from './capacity'
 import { measure } from './usage'
 import { alarms } from '../shared/agent-map/resources'
 import type { View } from './shared'
 export async function sample(view: View, update: () => void) {
-  const data = await measure()
+  const data = await projectRoom(view, await measure())
   const director = view.board.nodes[0]
   if (director) {
     const now = Date.now()

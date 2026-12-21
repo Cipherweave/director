@@ -1,6 +1,6 @@
 import type { Frame } from './frame'
 import type { Event } from './provider'
-import { activity } from './activity'
+import { toolStart } from './activity'
 import { observe } from './usage'
 
 function failure(f: Frame) {
@@ -50,7 +50,7 @@ export function claudeFrame(
         })
       }
       if (part.type === 'tool_use') {
-        receive({ ...activity(part.name ?? 'tool', part.input), toolId: part.id })
+        receive(toolStart(part.name ?? 'tool', part.input, part.id))
       }
     }
   }

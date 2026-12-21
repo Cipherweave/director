@@ -1,5 +1,5 @@
 @import '../renderer/src/assets/main.css';
-@source '../renderer/src/components/ui/{button,input,textarea,tooltip,popover,switch}.tsx';
+@source '../renderer/src/components/ui/{button,input,textarea,tooltip,popover,switch,dialog}.tsx';
 @source '../renderer/src/components/pane-resize';
 @source '../renderer/src/components/agent-map';
 @source './*.tsx';

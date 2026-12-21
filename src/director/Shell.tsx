@@ -7,6 +7,10 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { bridge, send, command, report } from './client'
+import { followReading, pageHistory, resizeHistory } from './terminal-reading'
+import { terminalCopy } from './terminal-copy'
+import { followTheme } from './terminal-theme'
+import { keepPicture } from './LastScreen'
 import { FolderChoice, type Tab } from '../../design/agent-map/Tabs'
 import { Button } from '@/components/ui/button'
 export function TerminalIssue({ issue }: { issue: NonNullable<Chat['terminalIssue']> }) {
@@ -26,6 +30,7 @@ export function Shell({
   tab,
   active,
   font,
+  fit,
   recent,
   program
 }: {
@@ -33,13 +38,15 @@ export function Shell({
   tab: Tab
   active: boolean
   font: number
+  /** Counts up when another computer stopped sizing this terminal: its size is sent again. */
+  fit?: number
   recent: string[]
 }) {
   const [opening, setOpening] = useState(true)
   const [slow, setSlow] = useState(false)
   const el = useRef<HTMLDivElement>(null)
   const instance = useRef<Terminal | null>(null)
-  const fitter = useRef<FitAddon | null>(null)
+  const fitter = useRef<(() => void) | null>(null)
   const initialFont = useRef(font)
   const id = tab.id
   useEffect(() => {
@@ -50,12 +57,18 @@ export function Shell({
     setOpening(true)
     setSlow(false)
     const timer = setTimeout(() => setSlow(true), 10000)
+    let link = ''
+    // A link opens with a click, whether the program marked it or only printed its address;
+    // a right click offers Copy link.
+    const over = { hover: (_e: MouseEvent, url: string) => (link = url), leave: () => (link = '') }
+    const open = (_e: MouseEvent, url: string) => send('link', id, url)
     const term = new Terminal({
+      linkHandler: { activate: open, ...over },
       minimumContrastRatio: 4.5,
       cursorStyle: 'bar',
       cursorInactiveStyle: 'none',
       fontSize: initialFont.current,
-      scrollback: 10000,
+      scrollback: tab.terminal ? 10000 : 30000,
       fontFamily: getComputedStyle(document.body).getPropertyValue('--font-mono').trim(),
 
       cursorBlink: true,
@@ -63,16 +76,17 @@ export function Shell({
     })
     instance.current = term
     const fit = new FitAddon()
-    fitter.current = fit
+    fitter.current = resize
     term.loadAddon(fit)
-    term.loadAddon(
-      new WebLinksAddon((e, url) => {
-        if (e.ctrlKey || e.metaKey) {
-          send('link', id, url)
-        }
-      })
-    )
+    term.loadAddon(new WebLinksAddon(open, over))
     term.open(root)
+    const copy = terminalCopy(term, root, () => !!root.offsetParent)
+    const menu = (e: MouseEvent) => {
+      e.preventDefault()
+      e.stopPropagation()
+      void command({ action: 'menu', text: copy.text(), link, paste: true }).catch(report)
+    }
+    root.addEventListener('contextmenu', menu)
     let visible = false
     const parsed = term.onWriteParsed(() => {
       const buffer = term.buffer.active
@@ -91,6 +105,7 @@ export function Shell({
         }
       }
     })
+    const picture = !tab.terminal ? keepPicture(term, id) : undefined
     const insert = async (files: File[]) => {
       for (const file of files) {
         const text = bridge.path(file)
@@ -114,31 +129,53 @@ export function Shell({
     root.addEventListener('paste', files, true)
     root.addEventListener('dragover', (e) => e.preventDefault())
     root.addEventListener('drop', files, true)
-    const off = bridge.output((key, text) => {
-      if (key === id) {
+    let stopReading: (() => void) | undefined
+    const off = bridge.output((key, text, start) => {
+      if (key !== id) {
+        return
+      }
+      if (start) {
+        if (start.size && !root.clientWidth) {
+          term.resize(...start.size)
+        }
+        stopReading?.()
+        stopReading = followReading(term, start.agent)
+      }
+      if (text) {
         term.write(text)
       }
     })
     term.onData((text) => {
+      if (!terminalReply(text)) {
+        copy.typed()
+      }
       if (visible || terminalReply(text)) {
         send('input', id, text)
       }
     })
     term.onResize(({ cols, rows }) => {
-      void command({ action: 'size', id, x: cols, y: rows }).catch(report)
+      if (root.clientWidth) {
+        void command({ action: 'size', id, x: cols, y: rows }).catch(report)
+      }
     })
+    const agent = !tab.terminal
     term.attachCustomKeyEventHandler((e) => {
+      if (agent && pageHistory(term, e)) {
+        e.preventDefault()
+        return false
+      }
       if (e.ctrlKey && !e.altKey && (e.key === 'Tab' || /^[1-9]$/.test(e.key) || e.key === ',')) {
         return false
       }
-      if ((e.ctrlKey || e.metaKey) && e.type === 'keydown') {
-        if (e.key.toLowerCase() === 'c' && term.hasSelection()) {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.type === 'keydown') {
+        const key = e.key.toLowerCase()
+        // Ctrl+C copies a selection and interrupts the program when there is none;
+        // Ctrl+Shift+C always copies. Ctrl+V and Ctrl+Shift+V paste.
+        if (key === 'c' && copy.copy(e.shiftKey)) {
           e.preventDefault()
-          void navigator.clipboard.writeText(term.getSelection()).catch(report)
-          term.clearSelection()
           return false
         }
-        if (e.key.toLowerCase() === 'v' && e.shiftKey) {
+        if (key === 'v') {
           e.preventDefault()
           send('paste', id)
           return false
@@ -148,67 +185,49 @@ export function Shell({
     })
     function resize() {
       if (root?.clientWidth && root.clientHeight) {
-        fit.fit()
+        const size = fit.proposeDimensions()
+        if (size && Number.isFinite(size.cols) && Number.isFinite(size.rows)) {
+          resizeHistory(term, size.cols, size.rows)
+        }
       }
     }
     const observer = new ResizeObserver(resize)
     observer.observe(root)
-    function theme() {
-      const swatch = document.createElement('span')
-      root?.append(swatch)
-      function color(token: string) {
-        swatch.style.color = `var(--${token})`
-        return getComputedStyle(swatch).color
-      }
-      term.options.theme = {
-        background: color('background'),
-        foreground: color('foreground'),
-        cursor: color('primary'),
-        cursorAccent: color('background'),
-        selectionBackground: color('accent'),
-        black: color('muted-foreground'),
-        white: color('foreground'),
-        red: color('destructive'),
-        green: color('status-success'),
-        blue: color('unread'),
-        yellow: color('agent-working-text'),
-        magenta: color('ai-action-accent'),
-        cyan: color('chart-2'),
-        brightBlack: color('muted-foreground'),
-        brightWhite: color('foreground'),
-        brightRed: color('destructive'),
-        brightGreen: color('status-success'),
-        brightBlue: color('unread'),
-        brightYellow: color('agent-working-text'),
-        brightMagenta: color('ai-action-accent'),
-        brightCyan: color('chart-2')
-      }
-      swatch.remove()
-    }
-    const colors = new MutationObserver(theme)
-    colors.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })
-    theme()
+    const colors = followTheme(root, term)
     resize()
-    send('attach', id)
+    copy.replaying(true)
+    void command({ action: 'attach', id })
+      .catch(report)
+      .finally(() => term.write('', () => copy.replaying(false)))
     return () => {
+      copy.dispose()
+      picture?.()
       root.removeEventListener('paste', files, true)
       root.removeEventListener('drop', files, true)
       clearTimeout(timer)
       colors.disconnect()
       observer.disconnect()
       off()
+      stopReading?.()
       term.dispose()
       instance.current = null
+      fitter.current = null
     }
-  }, [id, tab.live])
+  }, [id, tab.live, tab.terminal])
   useEffect(() => {
     const t = instance.current
     if (t && active && !opening) {
       t.options.fontSize = font
       t.focus()
-      fitter.current?.fit()
+      fitter.current?.()
     }
   }, [active, font, tab.live, opening])
+  useEffect(() => {
+    const t = instance.current
+    if (t && fit) {
+      void command({ action: 'size', id, x: t.cols, y: t.rows }).catch(report)
+    }
+  }, [fit, id])
   return (
     <div className="plain-shell" hidden={!active}>
       {tab.live ? (

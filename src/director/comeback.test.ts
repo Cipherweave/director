@@ -1,0 +1,349 @@
+// The way through the app's own session code: what stood in the file is read, marked and opened.
+// Only the programs, the check of the helper, the free memory and the clock are stand-ins.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
+import { expectAll, inOrder, lookAgain } from './comeback'
+import { CONTINUE, resume } from './resume'
+import type { View } from './shared'
+
+beforeEach(() => {
+  vi.useFakeTimers()
+  process.env.APP_BUILD_STAMP = 'same'
+  Object.assign(fake, { starts: [], asked: [], helper: '', have: ['claude'] })
+})
+afterEach(() => vi.useRealTimers())
+
+describe('opening the app', () => {
+  it('brings a team at rest back and says nothing to anyone', async () => {
+    const view = reopened([
+      node('Director', null),
+      node('Garden', 'Director'),
+      node('Pond', 'Garden', { task: { state: 'handed in', at: 1 } })
+    ])
+    const { done } = await start([view])
+    // From the first picture on nobody is paused.
+    expect(view.board.nodes.map((n) => [n.state, n.line])).toEqual(
+      Array.from({ length: 3 }, () => ['Starting', 'Opening'])
+    )
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(await done).toBe(3)
+    expect(fake.starts.map((s) => [s.id, s.resume])).toEqual([
+      ['Director', 'chat-director'],
+      ['Garden', 'chat-garden'],
+      ['Pond', 'chat-pond']
+    ])
+    ;['Director', 'Garden', 'Pond'].forEach(prompt)
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(fake.asked).toEqual([])
+    expect(view.board.nodes.flatMap((n) => [n.queued, n.coming]).filter(Boolean)).toEqual([])
+    expect(view.setupNotice).toBeUndefined()
+  })
+
+  it.each(['claude', 'codex'] as const)(
+    'reopens a paused %s Director silently and leaves its paused team alone',
+    async (agent) => {
+      fake.have = [agent]
+      const held = { agent, state: 'Paused', held: true } as const
+      const view = reopened([
+        node('Luna', null, { ...held, messages: [{ from: 'You', text: '花を描く', at: 1 }] }),
+        node('Jardín', 'Luna', { ...held, kept: true }),
+        node('花', 'Jardín', { ...held, cut: true })
+      ])
+      const { done } = await start([view], async () => 'memory')
+      const director = by(view, 'Luna')
+      expect([director.state, director.held]).toEqual(['Starting', undefined])
+      await vi.advanceTimersByTimeAsync(60000)
+      expect(await done).toBe(1)
+      expect(fake.starts.map((s) => [s.id, s.resume, s.prompt])).toEqual([
+        ['Luna', 'chat-luna', '']
+      ])
+      prompt('Luna')
+      await vi.advanceTimersByTimeAsync(60000)
+      expect([director.state, director.ready, director.messages[0].text]).toEqual([
+        'Idle',
+        true,
+        '花を描く'
+      ])
+      expect(fake.asked).toEqual([])
+      expect(view.board.nodes.slice(1).map((n) => [n.state, n.held])).toEqual([
+        ['Paused', true],
+        ['Paused', true]
+      ])
+    }
+  )
+
+  it('reopens the Director through saved resource holds and legacy ending states', async () => {
+    const cases = [
+      { rest: { at: 1, why: 'memory' as const, words: 'Low memory' } },
+      { rest: { at: 1, why: 'limits' as const, words: 'Plan limit' } },
+      { interactive: false, state: 'Failed' as const },
+      { interactive: false, state: 'Done' as const }
+    ]
+    for (const saved of cases) {
+      fake.starts = []
+      const view = reopened([
+        node('Director', null, { state: 'Paused', held: true, ...saved }),
+        node('Garden', 'Director', { state: 'Paused', held: true })
+      ])
+      const { done } = await start([view])
+      await vi.advanceTimersByTimeAsync(10000)
+      expect(await done).toBe(1)
+      expect(fake.starts.map((s) => [s.id, s.resume, s.prompt])).toEqual([
+        ['Director', 'chat-director', '']
+      ])
+      expect(by(view, 'Director').rest).toBeUndefined()
+      expect([by(view, 'Garden').state, by(view, 'Garden').held]).toEqual(['Paused', true])
+      expect(fake.asked).toEqual([])
+    }
+  })
+
+  it('opens a manually stopped chat without a terminal or a new turn', async () => {
+    const view = reopened([
+      node('Root', null, { interactive: false, held: true, state: 'Stopped' })
+    ])
+    const { done } = await start([view])
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(await done).toBe(1)
+    expect(fake.starts.map((s) => [s.resume, s.prompt])).toEqual([['chat-root', '']])
+    expect([by(view, 'Root').state, by(view, 'Root').coming, fake.asked]).toEqual([
+      'Idle',
+      undefined,
+      []
+    ])
+  })
+
+  it('goes on once where work was cut off, and leaves what the person paused', async () => {
+    const view = reopened([
+      node('Director', null, { state: 'Working' }),
+      node('Garden', 'Director', { state: 'Waiting for you', question: true }),
+      node('Kitchen', 'Director', { state: 'Paused', held: true, cut: true }),
+      node('Cellar', 'Director', { archived: true }),
+      node('Attic', 'Director', { away: 5 })
+    ])
+    const { done } = await start([view])
+    await vi.advanceTimersByTimeAsync(60000)
+    await done
+    expect(fake.starts.map((s) => s.id)).toEqual(['Director', 'Garden', 'Attic'])
+    expect(fake.starts[2].resume).toBe('chat-attic')
+    prompt('Director')
+    prompt('Garden')
+    prompt('Attic')
+    expect(fake.asked).toEqual([`Director: ${CONTINUE}`, `Garden: ${CONTINUE}`])
+    const kitchen = by(view, 'Kitchen')
+    expect([kitchen.state, kitchen.line, kitchen.held]).toEqual(['Paused', '', true])
+  })
+
+  it('ended again while it still opens: the next start goes on, and only once', async () => {
+    const view = reopened([
+      node('Director', null, { state: 'Working' }),
+      node('Garden', 'Director', { state: 'Working' })
+    ])
+    await start([view])
+    await vi.advanceTimersByTimeAsync(100)
+    // The Director was launched and its words wait; the other one had not had its turn.
+    expect(fake.starts.map((s) => s.id)).toEqual(['Director'])
+    const next = reopened(view.board.nodes)
+    fake.starts = []
+    const { done } = await start([next])
+    await vi.advanceTimersByTimeAsync(60000)
+    await done
+    prompt('Director')
+    prompt('Garden')
+    expect(fake.asked).toEqual([`Director: ${CONTINUE}`, `Garden: ${CONTINUE}`])
+  })
+
+  it('keeps a saved continuation once through a paused Director and a failed start', async () => {
+    fake.have = []
+    const view = reopened([
+      node('Luna', null, {
+        state: 'Paused',
+        held: true,
+        cut: true,
+        outgoing: { from: 'Director app', text: CONTINUE }
+      })
+    ])
+    const { tabs, done } = await start([view])
+    expect(await done).toBe(0)
+    const n = by(view, 'Luna')
+    expect([n.state, n.line, n.cut]).toEqual([
+      'Paused',
+      'Claude was not found on this computer.',
+      true
+    ])
+    fake.have = ['claude']
+    expect(await lookAgain(view, n, tabs[0].host.preflight, () => undefined)).toBe(true)
+    resume(n, tabs[0].host)
+    expect(n.queued?.map((q) => q.text)).toEqual([CONTINUE])
+    prompt('Luna')
+    expect(fake.asked).toEqual([`Luna: ${CONTINUE}`])
+  })
+
+  it('one that stays blank for long is slow, not lost, and stands at its prompt later', async () => {
+    const view = reopened([node('Director', null)])
+    const { done } = await start([view])
+    await vi.advanceTimersByTimeAsync(10000)
+    await done
+    const n = by(view, 'Director')
+    fake.starts[0].receive({ screenState: 'timeout' })
+    expect([n.state, n.line, n.coming]).toEqual(['Starting', 'Slow to open', 'opens'])
+    prompt('Director')
+    expect([n.state, n.coming]).toEqual(['Idle', undefined])
+  })
+
+  it('keeps even an empty saved chat when its first reopen is rejected', async () => {
+    const view = reopened([node('Director', null, { messages: [] })], { draft: true })
+    const { done } = await start([view])
+    await vi.advanceTimersByTimeAsync(10000)
+    await done
+    fake.starts[0].receive({ failure: 'It exited with code 1.', rejected: true })
+    expect(fake.starts.map((s) => s.resume)).toEqual(['chat-director'])
+    expect(by(view, 'Director').conversation).toBe('chat-director')
+    expect(by(view, 'Director').state).toBe('Paused')
+  })
+
+  it.each(['claude', 'codex'] as const)(
+    'keeps a rejected %s chat and its queued work through another restart',
+    async (agent) => {
+      fake.have = [agent]
+      const view = reopened([node('Director', null, { agent, state: 'Working' })])
+      const { done, tabs } = await start([view], undefined, 'before-update')
+      await vi.advanceTimersByTimeAsync(10000)
+      await done
+      fake.starts[0].receive({ failure: 'It exited with code 1.', rejected: true })
+      const n = by(view, 'Director')
+      expect(n.conversation).toBe('chat-director')
+      expect(n.messages[0]).toMatchObject({ from: 'You', text: 'Hello' })
+      expect(n.queued?.map((q) => q.text)).toEqual([CONTINUE])
+      expect(fake.starts.map((s) => s.resume)).toEqual(['chat-director'])
+      expect(fake.asked).toEqual([])
+      const saved = reopened(view.board.nodes)
+      tabs[0].host.close(n)
+      const next = await start([saved])
+      await vi.advanceTimersByTimeAsync(60000)
+      await next.done
+      expect(fake.starts.map((s) => s.resume)).toEqual(['chat-director', 'chat-director'])
+      prompt('Director')
+      expect(fake.asked).toEqual([`Director: ${CONTINUE}`])
+      expect(by(saved, 'Director').conversation).toBe('chat-director')
+    }
+  )
+})
+
+it('one that ended at once keeps its unfinished work for the next try, and is told once', async () => {
+  const view = reopened([node('Director', null, { state: 'Working' })])
+  const { done, tabs } = await start([view])
+  await vi.advanceTimersByTimeAsync(10000)
+  await done
+  fake.starts[0].receive({ failure: 'Claude could not reach the internet.' })
+  const n = by(view, 'Director')
+  expect([n.state, n.line]).toEqual(['Paused', 'Claude could not reach the internet.'])
+  resume(n, tabs[0].host)
+  prompt('Director')
+  expect(fake.asked).toEqual([`Director: ${CONTINUE}`])
+})
+
+describe('the order', () => {
+  it('opens the shown Director without asking for room; the others wait for it', async () => {
+    const view = reopened([
+      node('Director', null),
+      node('Garden', 'Director', { state: 'Working' }),
+      node('Kitchen', 'Director')
+    ])
+    let why = 'memory'
+    const { done, tabs } = await start([view], async () => why)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(fake.starts.map((s) => s.id)).toEqual(['Director'])
+    expect(by(view, 'Garden').line).toBe('Waiting for free memory')
+    // The person writes to one that waits: it opens at once and is not opened a second time.
+    tabs[0].host.say(by(view, 'Kitchen'), 'Good morning')
+    // And pauses the other.
+    Object.assign(by(view, 'Garden'), { held: true, state: 'Paused' })
+    why = ''
+    await vi.advanceTimersByTimeAsync(30000)
+    await done
+    expect(fake.starts.map((s) => s.id)).toEqual(['Director', 'Kitchen'])
+  })
+  it('goes on without a reading of the computer after a while', async () => {
+    const view = reopened([node('Director', null), node('Garden', 'Director')])
+    const { done } = await start([view], async () => 'reading')
+    await vi.advanceTimersByTimeAsync(15000)
+    expect(fake.starts).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(await done).toBe(2)
+  })
+  it('shown tab first, then what is selected there, then by rank over all tabs', () => {
+    const one = reopened([
+      node('A', null, { held: true }),
+      node('A manager', 'Director'),
+      node('A helper', 'A manager')
+    ])
+    const two = reopened([node('B', null, { held: true }), node('B manager', 'Director')], {
+      selected: 'B manager'
+    })
+    const tabs = [one, two].map((view) => {
+      expectAllPaused(view)
+      return { view, host: {} as never }
+    })
+    expect(inOrder(tabs, two).map((x) => x.n.id)).toEqual([
+      'B',
+      'B manager',
+      'A',
+      'A manager',
+      'A helper'
+    ])
+  })
+  it('opens nothing more once the app closes', async () => {
+    const view = reopened([node('Director', null), node('Garden', 'Director')])
+    let over = false
+    const { done } = await start([view], undefined, undefined, () => over)
+    await vi.advanceTimersByTimeAsync(100)
+    over = true
+    await vi.advanceTimersByTimeAsync(30000)
+    expect([await done, fake.starts.length]).toEqual([1, 1])
+  })
+})
+
+describe('when it cannot open', () => {
+  it.each([
+    ['no program', { have: [] as string[] }, {}, 'Claude was not found on this computer.'],
+    ['no helper', { helper: 'It did not start.' }, {}, 'It did not start.'],
+    [
+      'no folder',
+      {},
+      { folder: '/tmp/no such folder' },
+      'The folder /tmp/no such folder is not there any more.'
+    ]
+  ])(
+    '%s: the plain reason, and Try again goes on with the work',
+    async (_n, broken, extra, why) => {
+      Object.assign(fake, broken)
+      const view = reopened([node('Director', null, { state: 'Working' })], extra)
+      const { done, tabs } = await start([view])
+      await vi.advanceTimersByTimeAsync(10000)
+      await done
+      const n = by(view, 'Director')
+      expect([n.state, n.line, n.coming, fake.starts.length]).toEqual(['Paused', why, undefined, 0])
+      const again = () => lookAgain(view, n, tabs[0].host.preflight, () => undefined)
+      expect([await again(), n.line]).toEqual([false, why])
+      // It is there again.
+      Object.assign(fake, { have: ['claude'], helper: '' })
+      view.folder = process.cwd()
+      expect([await again(), n.cut]).toEqual([true, true])
+    }
+  )
+})
+
+it('after an update it says how many came back', async () => {
+  process.env.APP_BUILD_STAMP = 'new'
+  const view = reopened([node('Director', null), node('Garden', 'Director')])
+  const { done } = await start([view], undefined, 'old')
+  await vi.advanceTimersByTimeAsync(30000)
+  await done
+  expect([view.setupNotice, view.build]).toEqual(['Updated. 2 agents continued.', 'new'])
+})
+
+function expectAllPaused(view: View) {
+  view.board.nodes.forEach((n) => (n.state = 'Paused'))
+  expectAll(view)
+}

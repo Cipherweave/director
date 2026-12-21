@@ -3,6 +3,19 @@ import { join } from 'node:path'
 import { resolveWindowsCmdShim } from '../packages/process-host/src/windows-cmd-shim-resolution'
 import type { Program } from './shared'
 
+export function nodeVersionPaths(home: string) {
+  const versions = join(home, '.nvm', 'versions', 'node')
+  try {
+    return fs
+      .readdirSync(versions)
+      .filter((name) => /^v\d+\.\d+\.\d+$/.test(name))
+      .sort((a, b) => b.localeCompare(a, 'en', { numeric: true }))
+      .map((name) => join(versions, name, 'bin'))
+  } catch {
+    return []
+  }
+}
+
 export function findProgram(
   agent: Program,
   paths: string[],

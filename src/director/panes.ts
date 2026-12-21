@@ -1,7 +1,27 @@
 import { useLayoutEffect } from 'react'
+import { getPrefs, setBig, subscribe } from './panel-prefs'
 
 const initial = { chat: 40, list: 33.333, strip: 0 }
 const limit = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+/** How far each line may move, in percent of the row; the pixel floors in place() and the grid keep every panel whole. */
+export const range = { chat: [15, 75], list: [15, 70] } as const
+/** What a panel set to large shows: the other panels give way to it, nothing else changes. */
+export function large(big: string, v: typeof initial, tall: number) {
+  const out = { ...v }
+  if (big === 'chat') {
+    out.chat = 70
+  } else if (big === 'map') {
+    out.chat = range.chat[0]
+    out.list = range.list[0]
+  } else if (big === 'list') {
+    out.chat = range.chat[0]
+    out.list = 70
+  } else if (big === 'sys' || big === 'limits') {
+    out.strip = tall
+    out.list = big === 'limits' ? 70 : range.list[0]
+  }
+  return out
+}
 export function usePanes() {
   useLayoutEffect(() => {
     const main = document.querySelector('main')!
@@ -22,7 +42,7 @@ export function usePanes() {
       if (t.width) {
         team.style.setProperty(
           '--list',
-          String(limit(v.list, 30600 / t.width, 100 - 37600 / t.width))
+          String(limit(shown().list, 30600 / t.width, 100 - 37600 / t.width))
         )
       }
       a.style.cssText = `left:${t.left}px;top:${t.top}px;height:${t.height}px`
@@ -30,14 +50,25 @@ export function usePanes() {
       c.style.cssText = `left:${t.left}px;top:${s.top}px;width:${t.width}px`
       team.style.setProperty('--sysh', `${sys.offsetHeight / (innerWidth >= 2300 ? 1.2 : 1)}px`)
     }
+    const shown = () => {
+      const big = getPrefs().big
+      return big ? large(big, v, Math.floor(team.clientHeight * 0.8)) : v
+    }
     function put() {
+      const e = shown()
       main.dataset.cut = ''
       team.dataset.cut = ''
-      main.style.setProperty('--chat', String(v.chat))
-
-      team.toggleAttribute('data-tall', !!v.strip)
-      team.style.setProperty('--strip', `${v.strip}px`)
+      main.style.setProperty('--chat', String(e.chat))
+      team.toggleAttribute('data-tall', !!e.strip)
+      team.style.setProperty('--strip', `${e.strip}px`)
       place()
+    }
+    // Moving a line while a panel is large keeps what is on the screen and ends "large".
+    function adopt() {
+      if (getPrefs().big) {
+        Object.assign(v, shown())
+        setBig('')
+      }
     }
     function handle(k: keyof typeof v, label: string) {
       const el = document.createElement('div')
@@ -50,11 +81,12 @@ export function usePanes() {
       el.setAttribute('aria-orientation', y ? 'horizontal' : 'vertical')
       document.body.append(el)
       function set(n: number) {
+        adopt()
         v[k] = y
           ? Math.round(limit(n, 48, team.clientHeight * 0.8))
           : k === 'chat'
-            ? limit(n, 22, 62)
-            : limit(n, 18, 60)
+            ? limit(n, ...range.chat)
+            : limit(n, ...range.list)
         put()
       }
       function save() {
@@ -89,6 +121,7 @@ export function usePanes() {
         save()
       }
       el.ondblclick = () => {
+        adopt()
         v[k] = initial[k]
         put()
         save()
@@ -106,8 +139,8 @@ export function usePanes() {
         e.preventDefault()
         set(
           y
-            ? (v.strip || sys.getBoundingClientRect().height) - way * 16
-            : v[k] + way * (k === 'chat' ? 1.5 : -1.5)
+            ? (shown().strip || sys.getBoundingClientRect().height) - way * 16
+            : shown()[k] + way * (k === 'chat' ? 1.5 : -1.5)
         )
         save()
       }
@@ -122,7 +155,9 @@ export function usePanes() {
       observer.observe(el)
     }
     addEventListener('resize', place)
+    const off = subscribe(put)
     return () => {
+      off()
       observer.disconnect()
       removeEventListener('resize', place)
       a.remove()

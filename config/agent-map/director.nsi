@@ -67,6 +67,19 @@ SetCompressor /SOLID zlib
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+Var Updating
+
+Function .onInstSuccess
+  StrCmp $Updating "1" 0 done
+  ClearErrors
+  ExecWait '"$PLUGINSDIR\close-for-update.exe" --reopen "$INSTDIR\app\${PRODUCT}.exe"' $0
+  IfErrors reopenFailed
+  StrCmp $0 0 done
+  reopenFailed:
+  MessageBox MB_OK "${PRODUCT} was updated. Open it from the Start menu." /SD IDOK
+  done:
+FunctionEnd
+
 Function .onInit
   StrCpy $INSTDIR "$LOCALAPPDATA\${PRODUCT}"
   ${IfNot} ${RunningX64}
@@ -86,16 +99,23 @@ Section
   ClearErrors
   ExecWait '"$PLUGINSDIR\close-for-update.exe" "$INSTDIR\app\${PRODUCT}.exe"' $0
   IfErrors busy
-  StrCmp $0 0 install
+  StrCmp $0 0 update
   busy:
   MessageBox MB_OK "${PRODUCT} could not finish closing. Your installation has not changed. Close ${PRODUCT} and try again." /SD IDOK
   Abort
+  update:
+  StrCpy $Updating "1"
   install:
   SetOutPath "$INSTDIR\app"
+  ClearErrors
   File /r "${OUT}\win-unpacked\*.*"
+  IfErrors 0 +3
+  MessageBox MB_OK "${PRODUCT} could not finish installing. Run the installer again." /SD IDOK
+  Abort
   FileOpen $0 "$INSTDIR\app\.director-install" w
   FileWrite $0 "${MARKER}"
   FileClose $0
+  ExecWait '"$INSTDIR\app\resources\app\bin\director.exe" --host updates record "${VERSION}" "$EXEPATH"' $0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfFileExists "$SMPROGRAMS\${PRODUCT}.lnk" 0 shortcut
   !insertmacro Shortcut

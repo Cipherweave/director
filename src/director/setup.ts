@@ -12,7 +12,12 @@ import {
 } from './runtime'
 import { migrateRoles } from '../shared/agent-map/roles'
 import { ubuntuShare } from './ubuntu'
+import { ubuntuInstalled } from './first-run'
 import { dev, slug } from './channel'
+import { separateNews } from './news'
+import { noteCutOff } from './cut-off'
+import { separateCutOff } from './cut-off-migration'
+import { restoreItemWork } from './item-state'
 import { effortFor, type View } from './shared'
 
 type Saved = View & { others?: View[]; order?: string[] }
@@ -117,16 +122,90 @@ export function firstStart(view: Saved, fresh: boolean) {
 }
 
 export async function restore(view: View) {
+  rest(view)
+  await find(view)
+}
+
+/** What was saved, as it stands while no program runs. Nothing here waits. */
+export function rest(view: View) {
   if (internalFolder(view.folder) && unused(view)) {
     view.folder = ''
     view.selected = undefined
     view.board.nodes = []
   }
+  view.available = []
+  for (const n of view.board.nodes) {
+    if (!n.observed && !n.archived) {
+      noteCutOff(view.board.nodes, n)
+    }
+  }
+  for (const n of view.board.nodes) {
+    if (n.retired || n.removed || (n.parent && !n.kept && n.state === 'Done')) {
+      n.archived = true
+      if (n.kept) {
+        n.removed = true
+        n.kept = false
+      }
+      n.deferred = n.first = n.outgoing = undefined
+    }
+    separateCutOff(n, view.board.nodes)
+    separateNews(n)
+    if (n.kept && !n.removed && !n.archived) {
+      n.away = undefined
+      if (n.state === 'Done') {
+        n.state = 'Idle'
+      }
+    }
+    n.retired = false
+    n.closing = false
+    n.tasks = 0
+    n.background = 0
+    n.restored = true
+    n.slot = undefined
+    n.startSide = undefined
+    if (!n.archived) {
+      if (n.observed) {
+        n.archived = true
+        continue
+      }
+      if (n.helper) {
+        n.state = 'Done'
+        n.line = 'Check ended'
+      } else if (n.task?.waits) {
+        n.state = n.held ? 'Paused' : 'Starting'
+      } else if (n.interactive || n.deferred) {
+        n.cut ||= !!n.question || ['Working', 'Waiting for you'].includes(n.state)
+        n.state = 'Paused'
+        n.line = n.rest?.words ?? ''
+        n.screen = undefined
+        n.ready = false
+      } else if (n.question || ['Working', 'Waiting for you', 'Starting'].includes(n.state)) {
+        n.cut = true
+        n.state = 'Paused'
+        n.line = ''
+      } else if (n.state === 'Stopped' && n.line === 'Session closed') {
+        n.state = 'Idle'
+        n.line = 'Ready'
+      }
+    }
+    n.pending = undefined
+    n.question = false
+  }
+  restoreItemWork(view.board)
+  view.selected =
+    view.board.nodes.find((n) => n.id === view.selected && !n.archived && !n.removed)?.id ??
+    view.board.nodes[0]?.id
+  view.plan = undefined
+}
+
+/** Its programs and its folder: with Ubuntu this can take a while. */
+export async function find(view: View) {
   view.roles = migrateRoles(view.roles)
   view.version = app.getVersion()
   view.windows = windows
   view.available = []
   view.error = undefined
+  view.ubuntu = await ubuntuInstalled()
   if (
     windows &&
     (process.env.ORCA_BACKGROUND_LAUNCH === '1' ||
@@ -139,7 +218,7 @@ export async function restore(view: View) {
   try {
     const auto = windows && view.wsl === undefined && !view.folder && !view.board.nodes.length
     await discover(view, view.wsl)
-    if (auto && !view.available.length) {
+    if (auto && view.ubuntu && !view.available.length) {
       const candidate = await discover({ ...view }, true).catch(() => undefined)
       if (candidate?.available.length) {
         Object.assign(view, candidate)
@@ -154,47 +233,6 @@ export async function restore(view: View) {
     }
     view.error = 'Check that Ubuntu can access this folder.'
   }
-  for (const n of view.board.nodes) {
-    n.retired = false
-    n.closing = false
-    n.tasks = 0
-    n.background = 0
-    n.restored = true
-    if (n.kept && !n.removed) {
-      const note =
-        'Previous background processes ended when the session closed. Check before restarting them.'
-      if (!n.notes?.includes(note)) {
-        ;(n.notes ??= []).push(note)
-      }
-    }
-    if (!n.archived) {
-      if (n.observed) {
-        n.archived = true
-        continue
-      }
-      if (n.helper) {
-        n.state = 'Done'
-        n.line = 'Check ended'
-      } else if (n.interactive) {
-        n.state = 'Paused'
-        n.line = 'Open Terminal to continue'
-        n.screen = undefined
-        n.ready = false
-      } else if (n.question || ['Working', 'Waiting for you', 'Starting'].includes(n.state)) {
-        n.state = 'Paused'
-        n.line = 'Closed while working'
-      } else if (n.state === 'Stopped' && n.line === 'Session closed') {
-        n.state = 'Idle'
-        n.line = 'Ready'
-      }
-    }
-    n.pending = undefined
-    n.question = false
-  }
-  view.selected =
-    view.board.nodes.find((n) => n.id === view.selected && !n.archived && !n.removed)?.id ??
-    view.board.nodes[0]?.id
-  view.plan = undefined
 }
 
 export async function chooseFolder(view: View, win: BrowserWindow, text: string) {

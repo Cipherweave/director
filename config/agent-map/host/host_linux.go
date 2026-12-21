@@ -8,9 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"path/filepath"
-	"sort"
-	"strconv"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -19,27 +17,26 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// execHost starts the Windows helper in this process's place. A test counts it instead.
+var execHost = syscall.Exec
+
 func connect(socket string) (io.ReadWriteCloser, error) {
+	if os.Getenv("DIRECTOR_RELAY") != "" {
+		c, err := dialRelay()
+		if err == nil {
+			return c, nil
+		}
+		relayFallback("call", err)
+	}
 	if host := os.Getenv("DIRECTOR_WINDOWS"); host != "" {
-		return nil, syscall.Exec(host, append([]string{host}, os.Args[1:]...), os.Environ())
+		// Each start of a Windows program is checked by the antivirus: only when no relay answered.
+		return nil, execHost(host, append([]string{host}, os.Args[1:]...), os.Environ())
 	}
 	return net.Dial("unix", socket)
 }
 
 // Only direct, unreaped children can be signalled. Orphans become ours through subreaping.
-func children(pid int) []int {
-	files, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", pid))
-	var ids []int
-	for _, name := range files {
-		b, _ := os.ReadFile(name)
-		for _, s := range strings.Fields(string(b)) {
-			if n, e := strconv.Atoi(s); e == nil && n > 1 {
-				ids = append(ids, n)
-			}
-		}
-	}
-	return ids
-}
+var untold int
 
 func reap(pid int) (live, exited bool) {
 	for {
@@ -50,6 +47,14 @@ func reap(pid int) (live, exited bool) {
 		}
 		if n <= 0 {
 			return n == 0, exited
+		}
+		if n == untold {
+			untold = 0
+			if status.Signaled() {
+				endedSignal(strings.TrimPrefix(unix.SignalName(status.Signal()), "SIG"))
+			} else {
+				endedCode(status.ExitStatus())
+			}
 		}
 		if n == pid {
 			if status.Exited() {
@@ -81,18 +86,86 @@ func stop() bool {
 	}
 }
 
+// claim takes this chat's byte of the lock file for as long as this helper lives: the kernel lets
+// go of it at the end, however that comes. False only when another program has the chat.
+func claim(path string, at int64, signals <-chan os.Signal) bool {
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "The chat could not be locked:", err)
+		return true
+	}
+	// Not closed and not inherited: the lock ends with this process, never with a child of it.
+	for limit := time.Now().Add(refuseAfter); ; {
+		err = unix.FcntlFlock(file.Fd(), unix.F_OFD_SETLK, &unix.Flock_t{Type: unix.F_WRLCK, Whence: io.SeekStart, Start: at, Len: 1})
+		if err == nil {
+			lock, lockAt = file, at
+			return true
+		}
+		if err != unix.EAGAIN && err != unix.EACCES && err != unix.EINTR {
+			fmt.Fprintln(os.Stderr, "The chat could not be locked:", err)
+			return true
+		}
+		if time.Now().After(limit) {
+			return false
+		}
+		select {
+		case <-signals:
+			os.Exit(1)
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+}
+
+// Kept here so that the file is never collected, which would close it.
+var lock *os.File
+var lockAt int64
+
+// moveLock follows the program into another conversation, so that one cannot be opened twice either.
+func moveLock(at int64) {
+	if lock == nil || at == lockAt {
+		return
+	}
+	set := func(kind int16, at int64) error {
+		return unix.FcntlFlock(lock.Fd(), unix.F_OFD_SETLK, &unix.Flock_t{Type: kind, Whence: io.SeekStart, Start: at, Len: 1})
+	}
+	if set(unix.F_WRLCK, at) == nil {
+		set(unix.F_UNLCK, lockAt)
+		lockAt = at
+	}
+}
+
 func run(mode string, args []string) bool {
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, syscall.SIGTERM, syscall.SIGHUP, syscall.SIGINT)
 	if unix.Prctl(unix.PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) != nil {
 		return false
 	}
-	if args[0] == "guest" {
+	guestSession := args[0] == "guest"
+	if guestSession {
 		if !guest(&args) {
 			return false
 		}
 	}
+	if mode == "interactive" {
+		args = alone(args)
+	}
+	if mode == "interactive" && guestSession {
+		// Hooks reach the app through this owner, not through a new Windows program each.
+		if r := openRelay(); r != nil {
+			defer r.end()
+		}
+	}
 	cmd := exec.Command(args[0], args[1:]...)
+	if chatting(mode) {
+		if path, at := chatLock(args); path != "" && !claim(path, at, signals) {
+			fmt.Fprintln(os.Stderr, refused)
+			os.Exit(refusedExit)
+		}
+		// The program must not outlive its owner, or the chat would look free while it runs.
+		// The kernel ties this to the starting thread, so that one is kept.
+		runtime.LockOSThread()
+		cmd.SysProcAttr = &syscall.SysProcAttr{Pdeathsig: syscall.SIGKILL}
+	}
 	var input, output *os.File
 	if mode == "pty" || (mode == "shell" || mode == "interactive") {
 		cols, rows := initialSize(mode)
@@ -122,13 +195,21 @@ func run(mode string, args []string) bool {
 		w.Close()
 	}
 	pid := cmd.Process.Pid
+	if chatting(mode) {
+		untold = pid
+		start, _ := born(pid)
+		started(pid, start)
+	}
 	if mode == "list" {
-		time.AfterFunc(8*time.Second, func() { signals <- syscall.SIGTERM })
+		// Only against one left behind: the app has its own patience, two minutes at most.
+		time.AfterFunc(130*time.Second, func() { signals <- syscall.SIGTERM })
 	}
 	go io.Copy(os.Stdout, output)
 	done := forward(input, mode, func(rows, cols uint16) error { return pty.Setsize(input, &pty.Winsize{Rows: rows, Cols: cols}) })
 	timer := time.NewTicker(400 * time.Millisecond)
-	last := -1
+	last := ""
+	seen, lines, ticks := map[int]uint64{}, map[int]string{}, 0
+	var tell teller
 	for {
 		select {
 		case <-signals:
@@ -141,122 +222,31 @@ func run(mode string, args []string) bool {
 				stop()
 				return false
 			}
-			if mode == "session" || mode == "interactive" {
+			if chatting(mode) {
 				n := len(children(os.Getpid())) - 1 + len(children(pid))
-				if n != last {
-					fmt.Fprintln(os.Stderr, n)
-					last = n
+				var jobs []job
+				ticks++
+				// Output files are read every two seconds; the list itself every check.
+				jobs, seen = scan(pid, seen, lines, ticks%5 == 0)
+				list := map[string]any{"tasks": n, "jobs": jobs}
+				b, _ := json.Marshal(list)
+				// Memory and processor every two seconds, also when nothing else changed: the app
+				// forgets a reading after a while.
+				if ticks%5 == 1 {
+					tell.look()
+				} else if string(b) == last {
+					continue
+				}
+				last = string(b)
+				for k, v := range tell.last {
+					list[k] = v
+				}
+				if b, err := json.Marshal(list); err == nil {
+					errLine(b)
 				}
 			}
 		}
 	}
 }
 
-func guest(args *[]string) bool {
-	a := *args
-	if len(a) < 2 {
-		return false
-	}
-	home := os.Getenv("HOME")
-	paths := []string{}
-	nvm, _ := filepath.Glob(filepath.Join(home, ".nvm/versions/node/*/bin"))
-	sort.Sort(sort.Reverse(sort.StringSlice(nvm)))
-	dirs := filepath.SplitList(os.Getenv("PATH") + ":" + home + "/.local/bin:" + home + "/.npm-global/bin:" + home + "/.codex/bin")
-	for _, dir := range append(dirs, nvm...) {
-		if !filepath.IsAbs(dir) || strings.HasPrefix(dir, "/mnt/") || foreign(dir) {
-			continue
-		}
-		real, err := filepath.EvalSymlinks(dir)
-		if err != nil || foreign(real) || strings.HasPrefix(real, "/mnt/") {
-			continue
-		}
-		ok := true
-		for _, name := range []string{"orca", "orca-dev", "orca-ide", "orca.exe"} {
-			if _, e := os.Stat(filepath.Join(dir, name)); e == nil {
-				ok = false
-			}
-		}
-		if ok {
-			paths = append(paths, dir)
-		}
-	}
-	for _, s := range os.Environ() {
-		key, _, _ := strings.Cut(s, "=")
-		if strings.HasPrefix(strings.ToUpper(key), "ORCA_") {
-			os.Unsetenv(key)
-		}
-	}
-	os.Setenv("PATH", strings.Join(paths, ":"))
-	os.Setenv("TERM", "xterm-256color")
-	os.Setenv("WSLENV", "DIRECTOR_CALLER/w:DIRECTOR_SOCKET/w")
-	exe, e := os.Executable()
-	if e != nil {
-		return false
-	}
-	os.Setenv("DIRECTOR_CLI", exe)
-	os.Setenv("PATH", filepath.Dir(exe)+":"+os.Getenv("PATH"))
-	find := func(name string) string {
-		p, e := exec.LookPath(name)
-		if e != nil {
-			return ""
-		}
-		real, e := filepath.EvalSymlinks(p)
-		if e != nil || foreign(real) {
-			return ""
-		}
-		return p
-	}
-	if a[1] == "discover" {
-		folder := os.Getenv("DIRECTOR_FOLDER")
-		info, err := os.Stat(folder)
-		if !filepath.IsAbs(folder) || err != nil || !info.IsDir() || os.Chdir(folder) != nil {
-			json.NewEncoder(os.Stdout).Encode(map[string]bool{"missing": true})
-			os.Exit(0)
-		}
-		json.NewEncoder(os.Stdout).Encode(map[string]string{"claude": find("claude"), "codex": find("codex"), "folder": folder, "home": home, "data": os.Getenv("DIRECTOR_DATA")})
-		os.Exit(0)
-	}
-	if a[1] == "ping" {
-		syscall.Exec(exe, []string{exe, "ping"}, os.Environ())
-		return false
-	}
-	if a[1] == "shell" {
-		shell := os.Getenv("SHELL")
-		if len(a) > 2 && (a[2] == "bash" || a[2] == "zsh" || a[2] == "sh") {
-			shell = "/bin/" + a[2]
-		}
-		if !filepath.IsAbs(shell) || foreign(shell) {
-			shell = "/bin/bash"
-		}
-		*args = []string{shell}
-		if os.Chdir(os.Getenv("DIRECTOR_FOLDER")) != nil {
-			return false
-		}
-		os.Setenv("PATH", strings.Join(paths, ":"))
-		os.Setenv("COLORTERM", "truecolor")
-		os.Unsetenv("WSLENV")
-		for _, e := range os.Environ() {
-			k, _, _ := strings.Cut(e, "=")
-			if strings.HasPrefix(k, "DIRECTOR_") {
-				os.Unsetenv(k)
-			}
-		}
-		return true
-	}
-	if a[1] != "codex" && a[1] != "claude" {
-		return false
-	}
-	a[1] = find(a[1])
-	*args = a[1:]
-	return a[1] != "" && os.Chdir(os.Getenv("DIRECTOR_FOLDER")) == nil
-}
-
-func foreign(path string) bool {
-	for _, part := range strings.Split(strings.ToLower(path), "/") {
-		switch part {
-		case "orca", ".orca", "orca-dev", "orca-ide", "orca ide", "orca-agent-map", "wsl-managed-cli":
-			return true
-		}
-	}
-	return false
-}
+func quiet(*exec.Cmd) {}

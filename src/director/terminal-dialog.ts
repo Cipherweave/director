@@ -11,6 +11,12 @@ const dialogs: [string, RegExp][] = [
     'sign in',
     /select (?:a )?login method|^(?:please )?(?:sign in|log in|authentication required)\b|paste (?:the )?(?:code|token) here/im
   ],
+  // Codex asks these before its first prompt. Its notice "Update available!" in a box is no question.
+  [
+    'hooks to trust',
+    /^[ \t]*hooks need review[ \t]*\r?\n(?:[^\n]*\n){0,8}[ \t]*[❯›]?[ \t]*1\. review hooks[ \t]*\r?\n[ \t]*[❯›]?[ \t]*2\. trust all and continue\b(?:[^\n]*\n){1,5}[ \t]*enter confirm\s*·\s*esc skip[ \t\r\n]*$/im
+  ],
+  ['update', /update available[\s\S]*^\s*[❯›]?\s*1\. update now\b/im],
   ['setup', /choose the text style|choose (?:a |your )?theme/i],
   [
     'update',
@@ -35,11 +41,40 @@ export function terminalDialog(screen: string) {
   return ''
 }
 
-// xterm sends device, focus and colour reports through the same channel as typing.
+/** The questions Codex asks before its first prompt, said for someone who never saw one. */
+export function startQuestion(reason: string) {
+  if (reason === 'hooks to trust') {
+    return 'Codex asks you to check commands it would run by itself. Director adds some, to follow its work; others may be there too. Press 1 to read them before you decide.'
+  }
+  // Director signs Claude in with `claude auth login`, which skips Claude's own first-run screens:
+  // a new person's first session opens on them.
+  // Claude's own trust question for the folder the person chose. Its first answer, already
+  // selected, is "No, exit": Enter alone closes Claude.
+  if (reason.startsWith('workspace trust')) {
+    return 'Claude asks whether it may work in this folder. Choose “Yes, I trust this folder” with the down arrow, then press Enter. “No, exit” closes Claude.'
+  }
+  if (reason === 'setup') {
+    return 'Claude asks how its text should look, only the first time. Press Enter to keep the usual look; Claude may ask one or two more first-time questions the same way.'
+  }
+  return reason === 'update'
+    ? 'Codex asks about an update. Press 1 to update or 2 to skip.'
+    : undefined
+}
+
+// xterm sends device, focus, colour and mouse reports through the same channel as typing.
 export function terminalReply(text: string) {
   const esc = String.fromCharCode(27)
   if (!text.startsWith(esc)) {
     return false
+  }
+  // The mouse over a program that follows it (Claude's full screen view): not typing either.
+  if (
+    text
+      .split(esc)
+      .slice(1)
+      .every((part) => /^\[<\d+;\d+;\d+[Mm]$/.test(part))
+  ) {
+    return true
   }
   const body = text.slice(1)
   if (
@@ -57,4 +92,52 @@ export function terminalReply(text: string) {
     !!end &&
     /^\](?:1[012]|4;\d+);rgb:[a-f\d]{1,4}\/[a-f\d]{1,4}\/[a-f\d]{1,4}$/i.test(body.slice(0, -end))
   )
+}
+
+/**
+ * The line both programs draw beside the prompt while a turn runs ("… esc to interrupt").
+ * Only the rows around the prompt count: the same words inside a reply are not a signal.
+ */
+export function busyLine(screen: string) {
+  const rows = screen.replaceAll('\u00a0', ' ').split('\n')
+  const prompt = rows.findLastIndex((row) => /^\s*(?:[│┃]\s*)?[❯›]/.test(row))
+  const near =
+    prompt === -1
+      ? rows.slice(-6)
+      : [...rows.slice(Math.max(0, prompt - 5), prompt), ...rows.slice(prompt + 1)]
+  return near.some((row) => /[(·•]\s*[^()]{0,80}\besc to interrupt\b/i.test(row))
+}
+
+/**
+ * Follows the busy line of one session. It must have been gone once since the last idle signal
+ * before it counts, so a reply that only quotes those words can never hold a session "working".
+ */
+export function busyWatch(text: () => string) {
+  let calm = false
+  return {
+    idle() {
+      calm = false
+    },
+    shown: () => busyLine(text()),
+    /** True when a turn nobody announced has begun. */
+    began(working: boolean) {
+      if (!busyLine(text())) {
+        calm = true
+        return false
+      }
+      return !working && calm
+    }
+  }
+}
+
+/** A message as it may be typed into a terminal: one text, no control characters. */
+export function typedLine(text: string, images: boolean) {
+  const line = text.replace(/\r\n?/g, '\n')
+  if (
+    (!line.trim() && !images) ||
+    [...line].some((c) => (c !== '\n' && c.charCodeAt(0) < 32) || c.charCodeAt(0) === 127)
+  ) {
+    throw new Error('Open Terminal to enter this message.')
+  }
+  return line
 }

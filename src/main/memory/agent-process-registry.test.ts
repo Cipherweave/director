@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   agentRegistrationMark,
+  chatProcess,
   hasAgentProcessRegistrations,
   listAgentProcessRoots,
   noteAgentProcessChat,
@@ -95,4 +96,21 @@ describe('agent process registry', () => {
     expect(hasAgentProcessRegistrations()).toBe(false)
     releaseProbe()
   })
+})
+
+it('transfers a verified private replacement without double counting or reviving it after close', () => {
+  const original = chatProcess(9001, 'manager')
+  const candidate = chatProcess(9002, 'candidate')
+  expect(listAgentProcessRoots()).toEqual([
+    { pid: 9001, agentSessionId: 'manager' },
+    { pid: 9002, agentSessionId: 'candidate' }
+  ])
+  const before = agentRegistrationMark()
+  candidate.identify('manager')
+  original.unlink()
+  expect(listAgentProcessRoots(before)).toEqual([])
+  expect(listAgentProcessRoots()).toEqual([{ pid: 9002, agentSessionId: 'manager' }])
+  candidate.unlink()
+  candidate.identify('other')
+  expect(listAgentProcessRoots()).toEqual([])
 })

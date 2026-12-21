@@ -33,7 +33,8 @@ export async function account(view: View, agent: Program) {
       .on('close', () => {
         if (agent === 'claude') {
           try {
-            const info = JSON.parse(output)
+            // The helper adds its own line after the answer when the program ends.
+            const info = JSON.parse(output.slice(output.indexOf('{'), output.lastIndexOf('}') + 1))
             if (typeof info.loggedIn === 'boolean') {
               return finish(info.loggedIn ? 'Signed in' : 'Signed out')
             }

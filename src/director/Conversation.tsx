@@ -1,94 +1,95 @@
-import { programNotice } from './program-notice'
+import { ChatLinks } from './ChatLinks'
+import { shown } from './writer'
 import { Outgoing } from './Outgoing'
 import { useChatScroll } from './useChatScroll'
-import { Attach, Files } from './Files'
+import { useSubPage } from './useSubPage'
+import { Attach, Files, uploads } from './Files'
 import { Slash, commands, runSlash, submitCommand } from './Slash'
-import { Answer } from './Markdown'
-import { statusText } from './connectors-data'
 import { SessionOptions } from './Start'
-import { Motion } from './Motion'
-import { useState, useEffect } from 'react'
-import {
-  ArrowLeft,
-  ArrowUp,
-  ChevronRight,
-  CircleCheck,
-  Check,
-  X,
-  CircleHelp,
-  CirclePause,
-  MessagesSquare,
-  Square
-} from 'lucide-react'
+import { Condition } from './Condition'
+import { Queued } from './Steps'
+import { WorkingSign } from './WorkingSign'
+import { useState, useEffect, useRef, type ReactNode } from 'react'
+import { ArrowDown, ArrowUp, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { ClaudeIcon, OpenAIIcon } from '@/components/status-bar/accounts/provider-icons'
 import { command, send, message } from './client'
-import { modelLabel, type Program, type Chat, type View } from './shared'
-export function Logo({ name }: { name: Program }) {
-  return name === 'claude' ? <ClaudeIcon size={16} /> : <OpenAIIcon size={16} />
-}
+import { modelLabel, type Chat, type View } from './shared'
+import { Logo, Messages } from './Messages'
+export { Logo }
+/** Files added to a message that is not sent yet: they stay when the view switches. */
+const attached = new Map<string, File[]>()
+export type Edit = (next: string | ((now: string) => string)) => void
+
 export function Conversation({
   view,
   node,
   draft,
   edit,
   pick,
-  terminal
+  terminal,
+  gear
 }: {
+  gear: ReactNode
   view: View
-  node?: Chat
+  node: Chat
   draft: string
-  edit: (s: string) => void
+  edit: Edit
   terminal: () => void
   pick: (id: string) => void
 }) {
-  const [allFiles, change] = useState<Record<string, File[]>>({})
-  const key = node?.id ?? ''
-  const files = allFiles[key] ?? []
-  const update = (next: File[]) => change((old) => ({ ...old, [key]: next }))
+  const key = node.id
+  const files = attached.get(key) ?? []
+  const [, redraw] = useState(0)
+  const update = (next: File[]) => {
+    attached.set(key, next)
+    redraw((n) => n + 1)
+  }
+  const box = useRef<HTMLTextAreaElement>(null)
+  const typed = useRef(0)
+  // Coming back to a half typed message goes on at its end.
+  useEffect(() => box.current?.setSelectionRange(1e6, 1e6), [node.id])
   const [error, fail] = useState('')
   const [continuing, resume] = useState('')
-  useEffect(() => fail(''), [node?.id, draft])
+  useEffect(() => fail(''), [node.id, draft])
   async function proceed(action: string) {
     resume(action)
     try {
-      await command({ action, id: node?.id })
+      await command({ action, id: node.id })
     } catch (e) {
       fail(message(e))
     } finally {
       resume('')
     }
   }
-  const list = useChatScroll(node, view.plan?.ready)
-  const plan = view.plan
-  const locked = node?.helper || node?.removed || node?.closing
-  const guarded = !!node?.interactive && !node.ready && node.state !== 'Idle'
-  const busy = node?.state === 'Working' || node?.question
+  const parent = view.board.nodes.find((n) => n.id === node.parent)
+  const sub = useSubPage(view.board.run, node, parent?.name ?? 'Director')
+  const { list, earlier, away, toEnd } = useChatScroll(view.board.run, node, view.plan?.ready, sub)
+  const mine = node.outgoing?.from === 'You'
+  const locked = node.archived || node.helper || node.removed || node.closing
+  const busy = node.state === 'Working' || node.question
   const icon = (
     <span className="maker">
-      <Logo name={node?.agent ?? 'claude'} />
+      <Logo name={node.agent} />
     </span>
   )
-  const model = modelLabel(node?.model ?? '')
-  if (!node) {
-    return null
-  }
+  const model = node.reported?.model || node.model
   const children = view.board.nodes.filter(
     (n) => n.parent === node.id && !n.archived && !n.helper && !n.kept
   )
   const waiting = children.find((n) => n.question || n.state === 'Waiting for you')
-  const parent = view.board.nodes.find((n) => n.id === node.parent)
   const working = node.state === 'Working' || node.line === 'Confirming handover'
-  const current = node.line === 'Confirming handover' ? 'Reloading' : node.line || 'Thinking'
-  const Status = node.question
-    ? CircleHelp
-    : ['Paused', 'Stopped', 'Failed'].includes(node.state)
-      ? CirclePause
-      : CircleCheck
-  const first = node.messages.findIndex((m) => m.from === node.name && !m.command && !m.tool)
+  // Words of other agents, of the program and of the app to an agent never show (writer.ts).
+  // A helper's page reads its own older parts: the history in front of it would show everything twice.
+  const before = sub.messages ? [] : earlier.filter((m) => shown(m, node.name))
+  const messages = [
+    ...before,
+    ...(sub.messages ?? node.messages).filter((m) => shown(m, node.name))
+  ]
+  // With something typed the round button sends it; Stop is there when the box is empty.
+  const stops = busy && !draft.trim() && !files.length
   const slash = draft.trimStart().startsWith('/')
   function choose(key: string) {
-    if (node?.interactive && key !== '/') {
+    if (node.interactive && key !== '/') {
       if (node.screen) {
         void submitCommand(node.screen, key, terminal)
           .then(() => edit(''))
@@ -110,215 +111,76 @@ export function Conversation({
     runSlash(key)
   }
   const post = async () => {
-    if ((!draft.trim() && !files.length) || busy) {
+    if (!draft.trim() && !files.length) {
       return
     }
-    if (slash) {
+    // A command opens its menu at the prompt; while it works it waits its turn like a message.
+    if (slash && (!node.interactive || node.ready)) {
+      if (files.length) {
+        fail('Remove attachments before sending a command.')
+        return
+      }
       choose(draft.trim())
       return
     }
+    toEnd()
+    // The box is free at once: what is typed while this one is on its way is the next message.
+    const [text, sent] = [draft, files]
+    update([])
+    edit('')
     try {
-      const uploads = await Promise.all(
-        files.map(async (f) => ({
-          name: f.name,
-          type: f.type,
-          bytes: new Uint8Array(await f.arrayBuffer())
-        }))
-      )
       await command({
         action: 'send',
-        files: uploads,
+        files: await uploads(sent),
         run: view.board.run,
         id: node.id,
-        text: draft
+        text
       })
-      update([])
-      edit('')
     } catch (error) {
+      update([...sent, ...(attached.get(key) ?? [])])
+      edit((now) => [text, now].filter(Boolean).join('\n'))
       fail(message(error))
     }
   }
-  const running = node.messages.findLastIndex((m) => m.result === 'running')
   return (
     <>
       <div className="scroll messages" ref={list} key={node.id}>
         <article>
-          {node.messages.map((m, i) => {
-            if (m.speed) {
-              return (
-                <div key={i} className="speed-card">
-                  <strong>Speed</strong>
-                  <span>{m.text}</span>
-                  <small>
-                    Kept the Director, selected and always on agents, and anyone working, waiting or
-                    with open work.
-                  </small>
-                  <details>
-                    <summary>Details</summary>
-                    {m.speed}
-                  </details>
-                </div>
-              )
-            }
-            if (m.tool) {
-              const row =
-                i === running ? (
-                  <Motion>{m.text}</Motion>
-                ) : (
-                  <span className="toolRow">
-                    {m.result === 'failed' ? (
-                      <X aria-label="Failed" />
-                    ) : m.result === 'done' ? (
-                      <Check aria-label="Finished" />
-                    ) : null}
-                    {m.text}
-                  </span>
-                )
-              return m.command ? (
-                <details key={i}>
-                  <summary>{row}</summary>
-                  <pre>{m.command}</pre>
-                </details>
-              ) : (
-                <div key={i} className="savedTool">
-                  {row}
-                </div>
-              )
-            }
-            const notice = m.from === 'You' && programNotice(m.text)
-            if (notice || m.from === 'Director app') {
-              return (
-                <div key={i} className="carry">
-                  <span>{notice || m.text}</span>
-                </div>
-              )
-            }
-            if (m.from === 'You') {
-              return (
-                <div className="user" key={i}>
-                  <Files files={m.files} />
-                  {m.text}
-                </div>
-              )
-            }
-            return (
-              <div key={i} className="pair">
-                <div className="author">
-                  {icon}
-                  <strong>{m.from}</strong>
-                  <small>
-                    {m.at
-                      ? new Date(m.at).toLocaleTimeString('en-US', {
-                          hour: 'numeric',
-                          minute: '2-digit'
-                        })
-                      : ''}
-                  </small>
-                </div>
-                <Answer text={m.text} partial={m.partial} />
-                {i === first && children.length > 0 && (
-                  <div className="events">
-                    {children.map((n) => (
-                      <button key={n.id} onClick={() => pick(n.id)}>
-                        <span className="maker">
-                          <Logo name={n.agent} />
-                        </span>
-                        {n.name}
-                        <span>{n.messages[0]?.text.slice(0, 54) ?? n.line}</span>
-                        <ChevronRight />
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
-            )
-          })}
-          {node.outgoing && <Outgoing key={node.id} node={node} terminal={terminal} />}
-          {working && !node.writing && running === -1 && (
-            <div className="thinking">
-              {icon}
-              <Motion>{current}</Motion>
-            </div>
-          )}{' '}
-          {waiting && (
-            <Button
-              className="question"
-              variant="outline"
-              size="sm"
-              onClick={() => pick(waiting.id)}
-            >
-              <MessagesSquare />
-              Open {waiting.name}
-              <ChevronRight />
-            </Button>
-          )}
-          {parent && (
-            <Button variant="outline" size="sm" onClick={() => pick(parent.id)}>
-              <ArrowLeft />
-              {parent.name}
-            </Button>
-          )}
-          {node.pending && (
-            <div>
-              <p>{node.pending}</p>
-              <Button onClick={() => send('answer', node.id, 'yes')}>Allow once</Button>
-              <Button variant="ghost" onClick={() => send('answer', node.id, 'no')}>
-                Decline
-              </Button>
-            </div>
-          )}
-          {plan?.ready && (
-            <div>
-              <p>
-                Release{' '}
-                {view.board.nodes
-                  .filter((n) => plan.eligible.includes(n.session!))
-                  .map((n) => n.name)
-                  .join(', ')}
-                ? Their chats stay saved.
-              </p>
-              <Button onClick={() => send('approve')}>Approve</Button>
-              <Button variant="ghost" onClick={() => send('cancel')}>
-                Decline
-              </Button>
-            </div>
-          )}
+          <Messages
+            node={node}
+            messages={messages}
+            earlier={before.length}
+            agents={children}
+            working={working}
+            pick={pick}
+          />
+          {mine && <Outgoing key={node.id} node={node} terminal={terminal} />}
+          <WorkingSign node={node} working={working} />
+          <ChatLinks node={node} parent={parent} waiting={waiting} view={view} pick={pick} />
         </article>
       </div>
+      {away && (
+        <div className="to-end">
+          <button
+            type="button"
+            aria-label={away === 'new' ? 'To the end, something new came' : 'To the end'}
+            title="To the end"
+            onClick={toEnd}
+          >
+            <ArrowDown />
+            {away === 'new' && <i />}
+          </button>
+        </div>
+      )}
       {!locked && (
         <footer>
           <div className="summary" aria-live="polite">
-            {!working && (!node.outgoing || node.question || node.state === 'Paused') && (
-              <>
-                <span className={`status ${node.state.split(' ')[0]}`}>
-                  <Status />
-                  {node.interactive && node.question ? node.line : node.state}
-                </span>
-                {node.reloadError ? (
-                  <span className="reload-error" role="alert" title={node.reloadError}>
-                    {node.reloadError}
-                  </span>
-                ) : (
-                  node.state !== 'Idle' &&
-                  !(node.interactive && node.question) && <span>{statusText(node)}</span>
-                )}
-              </>
-            )}
-            {node.state === 'Paused' && (
-              <Button size="sm" disabled={!!continuing} onClick={() => void proceed('continue')}>
-                {continuing === 'continue' ? <Motion>Continuing</Motion> : 'Continue'}
-              </Button>
-            )}
-            {view.paused && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={!!continuing}
-                onClick={() => void proceed('continueAll')}
-              >
-                {continuing === 'continueAll' ? <Motion>Continuing</Motion> : 'Continue all'}
-              </Button>
-            )}
+            <Condition
+              node={node}
+              quiet={working || (mine && !node.question && node.state !== 'Paused')}
+              opening={continuing === 'continue'}
+              open={() => void proceed('continue')}
+            />
           </div>
           {error && <div role="alert">{error}</div>}
           {view.blocked && (
@@ -335,29 +197,32 @@ export function Conversation({
               </button>
             </div>
           )}
+          <Queued
+            key={node.id}
+            node={node}
+            give={(text) => {
+              edit((now) => [text, now].filter(Boolean).join('\n'))
+              box.current?.focus()
+            }}
+          />
           <div className="composer" onDragOver={(e) => e.preventDefault()}>
             <Files files={files} remove={(i) => update(files.filter((_, j) => i !== j))} />
             {slash && !error && (
               <Slash interactive={node.interactive} text={draft.trim()} choose={choose} />
             )}
             <textarea
-              readOnly={guarded}
+              ref={box}
               autoFocus
               value={draft}
-              onChange={(e) => edit(e.target.value)}
-              placeholder={
-                guarded
-                  ? node.question
-                    ? 'The program is asking something: open Terminal'
-                    : node.state === 'Working'
-                      ? 'Working'
-                      : node.outgoing?.failed
-                        ? 'Open Terminal to check the message'
-                        : node.outgoing
-                          ? 'Sending…'
-                          : 'Checking the terminal prompt'
-                  : `Message ${node.name}`
-              }
+              onChange={(e) => {
+                edit(e.target.value)
+                // Nothing of the app goes in between while the person types.
+                if (Date.now() - typed.current > 3000) {
+                  typed.current = Date.now()
+                  send('typing', node.id)
+                }
+              }}
+              placeholder={`Message ${node.name}`}
               aria-label={`Message ${node.name}`}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && slash) {
@@ -371,24 +236,25 @@ export function Conversation({
               }}
             />
             <div className="bottom">
-              {!node.interactive && <Attach files={files} update={update} fail={fail} />}
+              {gear}
               {parent ? (
                 <>
                   {icon}
-                  {model}
+                  {model && modelLabel(model)}
                 </>
               ) : (
                 <SessionOptions view={view} node={node} />
               )}
               {parent && <span className="spacer" />}
+              <Attach files={files} update={update} fail={fail} />
               <Button
-                aria-label={busy ? 'Stop' : 'Send'}
+                aria-label={stops ? 'Stop' : 'Send'}
                 variant="composer-primary"
                 size="icon-round"
-                disabled={guarded || (!busy && !draft.trim() && !files.length)}
-                onClick={() => (busy ? send('stop', node.id) : void post())}
+                disabled={!stops && !draft.trim().replace(/^\/$/, '') && !files.length}
+                onClick={() => (stops ? send('stop', node.id) : void post())}
               >
-                {busy ? <Square /> : <ArrowUp />}
+                {stops ? <Square /> : <ArrowUp />}
               </Button>
             </div>
           </div>

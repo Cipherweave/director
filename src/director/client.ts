@@ -1,10 +1,11 @@
+import type { TerminalStart } from './terminal-grid'
 import type { View, Command } from './shared'
 export const bridge = (
   window as unknown as {
     director: {
       path: (file: File) => string
       command: <T = void>(c: Command) => Promise<T>
-      output: (cb: (id: string, text: string) => void) => () => void
+      output: (cb: (id: string, text: string, start?: TerminalStart) => void) => () => void
       maximized: (cb: (value: boolean) => void) => () => void
       subscribe: (cb: (v: View) => void) => () => void
     }

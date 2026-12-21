@@ -1,0 +1,66 @@
+.map-list > .map-finished {
+  display: block;
+  padding: 0;
+  cursor: default;
+}
+.map-list > .map-finished:hover {
+  background: none;
+}
+.map-fold {
+  width: 100%;
+  border: 0;
+  background: none;
+  color: var(--muted-foreground);
+  font: inherit;
+}
+.map-disclosure-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: calc(2 * var(--half));
+}
+.map-disclosure-icon > svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+}
+.map-fold[aria-expanded='true'] .map-disclosure-icon > svg {
+  transform: rotate(90deg);
+}
+.map-fold:focus-visible {
+  outline: 1.5px solid var(--ring);
+  outline-offset: -1.5px;
+}
+.map-finished-body {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.22s cubic-bezier(0.2, 0, 0, 1),
+    opacity 0.16s ease;
+}
+.map-finished-body[data-open='true'] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.map-finished-items {
+  min-height: 0;
+  overflow: clip;
+  color: var(--muted-foreground);
+}
+.map-finished-items > .map-row {
+  padding-inline-start: calc(var(--half) + var(--step));
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-disclosure-icon > svg,
+  .map-finished-body {
+    transition: none;
+  }
+}
+:root[data-reduced='true'] .map-disclosure-icon > svg,
+:root[data-reduced='true'] .map-finished-body,
+:root[data-reduced='true'] .map-list > .map-row {
+  transition: none;
+}

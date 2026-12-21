@@ -1,4 +1,5 @@
 import { Picker, modelRows } from './Picker'
+import { Folder } from 'lucide-react'
 import { useState } from 'react'
 import { FolderChoice, Pickers, leaf } from '../../design/agent-map/Tabs'
 import { effortFor, modelLabel, type Program, type View, type Chat } from './shared'
@@ -10,13 +11,17 @@ export function ModelList({
   agent,
   model,
   choose,
-  inherited
+  inherited,
+  label = 'Model',
+  session = false
 }: {
+  session?: boolean
   view: View
   agent?: Program
   model?: string
   choose: (a?: Program, m?: string) => void
   inherited?: string
+  label?: string
 }) {
   const a = useModels('claude', view.available.includes('claude'))
   const b = useModels('codex', view.available.includes('codex'))
@@ -33,7 +38,8 @@ export function ModelList({
   return (
     <>
       <Picker
-        label="Model"
+        label={label}
+        blank={session && !model}
         filter
         value={agent ? `${agent}:${model ?? ''}` : ''}
         rows={[
@@ -47,8 +53,12 @@ export function ModelList({
             return
           }
           edit(false)
-          const [name, id] = value.split(':')
-          choose((name as Program) || undefined, id)
+          if (!value) {
+            choose()
+            return
+          }
+          const separator = value.indexOf(':')
+          choose(value.slice(0, separator) as Program, value.slice(separator + 1))
         }}
       />
       {custom && (
@@ -70,13 +80,15 @@ export function ModelList({
   )
 }
 export function SessionOptions({ view, node }: { view: View; node: Chat }) {
-  function set(agent = node.agent, model = node.model, effort = node.effort) {
+  const model = node.reported?.model || node.model
+  const effort = node.reported?.effort || node.effort
+  function set(agent = node.agent, nextModel = model, nextEffort = effort) {
     void command({
       action: 'configure',
       run: view.board.run,
       agent,
-      model,
-      effort: effortFor(model, agent, effort)
+      model: nextModel,
+      effort: effortFor(nextModel, agent, nextEffort)
     }).catch(report)
   }
   return (
@@ -91,16 +103,20 @@ export function SessionOptions({ view, node }: { view: View; node: Chat }) {
             }
           />
         ) : (
-          <span title={view.folder}>{leaf(view.folder)}</span>
+          <span className="session-folder" title={view.folder}>
+            <Folder />
+            <span>{leaf(view.folder)}</span>
+          </span>
         )
       }
-      model={<ModelList view={view} agent={node.agent} model={node.model} choose={set} />}
+      model={<ModelList view={view} agent={node.agent} model={model} choose={set} session />}
       effort={
         <Effort
-          model={node.model}
+          model={model}
+          session
           agent={node.agent}
-          value={node.effort ?? ''}
-          set={(v) => set(node.agent, node.model, v)}
+          value={effort ?? ''}
+          set={(v) => set(node.agent, model, v)}
         />
       }
     />

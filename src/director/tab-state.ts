@@ -2,6 +2,7 @@ import { product } from './channel'
 import { root } from './runtime'
 import { currentLimits } from './usage'
 import type { View } from './shared'
+import { shown } from './writer'
 import { Notification } from 'electron'
 import type { Preferences } from './preferences'
 import type { Entry } from './workspace'
@@ -10,11 +11,12 @@ export function describe(e: Entry) {
   const nodes = board.nodes.filter((n) => !n.archived)
   const waiting = nodes.some((n) => n.question || n.state === 'Waiting for you')
   const count = nodes.filter((n) => e.host.active(n.id) || e.host.changing(n.id)).length
-  const working = nodes.some((n) => n.state === 'Working' || e.host.changing(n.id))
+  const reloading = nodes.some((n) => !!n.reloading)
+  const working = reloading || nodes.some((n) => n.state === 'Working' || e.host.changing(n.id))
   return {
     id: e.view.board.run,
     title: nodes[0]?.messages
-      .find((m) => m.from === 'You')
+      .find((m) => m.from === 'You' && shown(m, ''))
       ?.text.trim()
       .split(/\s+/)
       .slice(0, 6)
@@ -23,6 +25,7 @@ export function describe(e: Entry) {
     terminal,
     attention: nodes.some((n) => n.interactive && n.state === 'Waiting for you'),
     live: !!e.shell,
+    reloading,
     count,
     agent: nodes[0]?.agent,
     state: waiting ? 'Waiting for you' : working ? 'Working' : (nodes[0]?.state ?? 'Idle')
@@ -68,7 +71,6 @@ export function renderView(
   const v = entry.view
   return {
     ...v,
-    paused: list.some((e) => e.view.board.nodes.some((n) => !n.archived && n.state === 'Paused')),
     dataPath: root,
     screens: list.flatMap((e) => e.view.board.nodes.flatMap((n) => (n.screen ? [n.screen] : []))),
     tabs: list.map(describe),

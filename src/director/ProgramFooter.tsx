@@ -1,14 +1,29 @@
+import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { TerminalIssue } from './Shell'
 import { Motion } from './Motion'
+import { lasting } from './LastScreen'
 import { SessionOptions } from './Start'
 import { command, report, send } from './client'
 import type { Chat, View } from './shared'
-export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; chat: () => void }) {
+export function ProgramFooter({
+  view,
+  node,
+  chat,
+  gear
+}: {
+  gear: ReactNode
+  view: View
+  node: Chat
+  chat: () => void
+}) {
   return (
     <div className="program-footer">
       {node.mapUnavailable && <span role="status">Update Claude Code to see the map</span>}
-      {!node.screen && (
+      {node.question && node.line.startsWith('Codex asks') && (
+        <span role="status">{node.line}</span>
+      )}
+      {!node.screen && !lasting(view, node) && (
         <div className="shell-rest">
           {view.launchError ? (
             <>
@@ -38,24 +53,20 @@ export function ProgramFooter({ view, node, chat }: { view: View; node: Chat; ch
               {node.terminalIssue ? (
                 <TerminalIssue issue={node.terminalIssue} />
               ) : (
-                <span>{node.line}</span>
+                <span>{node.line || 'Paused'}</span>
               )}
-              <Button size="sm" onClick={() => send('continue', node.id)}>
-                {node.conversation ? 'Continue' : 'Retry'}
+              <Button size="sm" variant="outline" onClick={() => send('continue', node.id)}>
+                {node.line ? 'Try again' : 'Continue'}
               </Button>
             </>
           )}
         </div>
       )}
-      <div className="program-options">
+      <div className="bottom program-options">
+        {gear}
         {!node.parent && <SessionOptions node={node} view={view} />}
 
-        {view.paused && node.screen && (
-          <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
-            Continue all
-          </Button>
-        )}
-        {view.plan?.ready && (
+        {view.plan?.ready && !!view.plan.eligible.length && (
           <Button size="sm" onClick={chat}>
             Review in Chat
           </Button>

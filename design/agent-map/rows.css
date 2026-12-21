@@ -1,0 +1,404 @@
+/* The agent map: one column of rows of one height. A row sits at its place by a transform, so it
+   moves with a transition, never jumps, and is never drawn again because another one came. */
+:root {
+  --active: #2f9e57;
+  --asks: #b7730a;
+  --failed: #d1383c;
+}
+.dark {
+  --active: #3fb56c;
+  --asks: #e8ae3c;
+  --failed: #f0605f;
+}
+/* Loading: one spinner everywhere. It turns on its own layer, at one speed, and never pulses. */
+.spinner {
+  display: inline-block;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  border: 0;
+  color: var(--active);
+  animation: spinner 0.9s linear infinite;
+  will-change: transform;
+}
+.spinner > svg {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  overflow: visible;
+}
+@keyframes spinner {
+  to {
+    transform: rotate(360deg);
+  }
+}
+/* --px is one pixel of the screen (Rows.tsx). Everything a mark or a line stands on is a whole number
+   of them, and what has a middle an even one: else a dot is cut unevenly at 125, 150 or 175 %. */
+.map-rows {
+  container: map / inline-size;
+  --row: calc(2 * round(17px, var(--px, 1px)));
+  --step: round(22px, var(--px, 1px));
+  --half: round(8px, var(--px, 1px));
+  font-size: 13px;
+  line-height: 20px;
+}
+.map-list {
+  position: relative;
+  isolation: isolate;
+  /* The Tab key goes left, right, next row, whatever order the rows were made in. */
+  reading-flow: source-order;
+  height: calc(var(--rows) * var(--row));
+}
+.map-row {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--half);
+  height: var(--row);
+  padding: 0 4px 0 var(--half);
+  border-radius: 8px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.map-list > .map-row {
+  position: absolute;
+  top: 0;
+  container: cell / inline-size;
+  --y: calc(var(--at) * var(--row));
+  left: round(var(--x), var(--px, 1px));
+  transform: translateY(round(var(--y), var(--px, 1px)));
+}
+/* While a row comes or goes --show says how much of it is there; its line is drawn on its own. */
+.map-list > .map-row > :not(.map-branch) {
+  opacity: calc(var(--show, 1) * var(--dim, 1));
+}
+.map-row[data-leaving] {
+  pointer-events: none;
+}
+.map-row:hover {
+  background: color-mix(in srgb, var(--foreground) calc(5% * var(--show, 1)), transparent);
+}
+.map-row[data-current='true'] {
+  background: color-mix(in srgb, var(--foreground) calc(9% * var(--show, 1)), transparent);
+}
+.map-row:has(.map-open:focus-visible) {
+  outline: 1.5px solid var(--ring);
+  outline-offset: -1.5px;
+}
+.map-mark {
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: calc(2 * var(--half));
+  height: calc(2 * var(--half));
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+}
+.map-mark > svg {
+  width: 15px !important;
+  height: 15px !important;
+}
+/* Every mark is one size. Only its colour, and full or empty, says what it means. */
+.map-mark:not([data-mark='done'])::before {
+  content: '';
+  --fill: var(--active);
+  --r: round(5px, var(--px, 1px));
+  width: calc(2 * var(--r));
+  height: calc(2 * var(--r));
+  /* A gradient is the same both ways, the browser's rounded box is not. */
+  background: radial-gradient(
+    circle at center,
+    var(--fill) calc(var(--r) - var(--px, 1px) / 2),
+    transparent calc(var(--r) + var(--px, 1px) / 2)
+  );
+}
+.map-mark[data-mark='idle']::before {
+  --line: color-mix(in srgb, var(--foreground) 36%, var(--background));
+  --in: max(var(--px, 1px), round(down, 1.5px, var(--px, 1px)));
+  background: radial-gradient(
+    circle at center,
+    transparent calc(var(--r) - var(--in) - var(--px, 1px) / 2),
+    var(--line) calc(var(--r) - var(--in) + var(--px, 1px) / 2),
+    var(--line) calc(var(--r) - var(--px, 1px) / 2),
+    transparent calc(var(--r) + var(--px, 1px) / 2)
+  );
+}
+.map-mark[data-mark='paused']::before {
+  --fill: var(--muted-foreground);
+}
+.map-mark[data-mark='asks']::before {
+  --fill: var(--asks);
+}
+.map-mark[data-mark='failed']::before {
+  --fill: var(--failed);
+}
+.map-indent {
+  flex: none;
+  width: calc(var(--indent, 0) * var(--step));
+  margin-right: calc(-1 * var(--half));
+}
+.map-logo {
+  display: grid;
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.map-logo > :is(svg, img) {
+  width: 16px;
+  height: 16px;
+}
+.map-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+}
+.map-name,
+.map-model {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-name {
+  flex: 0 1 auto;
+  font-weight: 500;
+}
+.map-row[data-level='0'] .map-name {
+  font-weight: 600;
+}
+.map-model {
+  flex: 0 9999 auto;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.map-time {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.map-slot {
+  display: grid;
+  flex: none;
+  width: 24px;
+  height: 24px;
+}
+.map-more {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--muted-foreground);
+  cursor: pointer;
+  opacity: 0;
+}
+.map-more > svg {
+  width: 16px;
+  height: 16px;
+}
+.map-row:hover .map-more,
+.map-more:focus-visible {
+  opacity: 1;
+}
+.map-more:hover,
+.map-act:hover {
+  background: color-mix(in srgb, var(--foreground) 10%, transparent);
+  color: var(--foreground);
+}
+.map-acts {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 2px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.map-acts > span {
+  padding-right: 4px;
+}
+.map-act {
+  height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+.map-act[data-kind='go'] {
+  color: var(--failed);
+}
+.map-act:focus-visible,
+.map-more:focus-visible {
+  outline: 1.5px solid var(--ring);
+}
+.map-rename {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 26px;
+  margin: 0 4px 0 -7px;
+  padding: 0 6px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 30%, transparent);
+  border-radius: 6px;
+  background: var(--background);
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+/* A paused agent is dimmed as a whole, so the eye finds what works at once. */
+.map-row[data-mark='paused'] > :is(.map-logo, .map-open, .map-mark) {
+  --dim: 0.5;
+}
+.map-row[data-mode='undo'] > :is(.map-logo, .map-open, .map-mark) {
+  --dim: 0.35;
+}
+/* What an agent left running: the same row, quieter than the agents. */
+.map-task {
+  color: var(--muted-foreground);
+}
+.map-task .map-name {
+  font-weight: 400;
+}
+.map-hover {
+  position: fixed;
+  z-index: 60;
+  zoom: var(--z, 1);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  box-shadow: 0 6px 20px rgb(0 0 0 / 0.16);
+  font-size: 13px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  animation: map-hover 0.12s ease-out;
+}
+@keyframes map-hover {
+  from {
+    opacity: 0;
+  }
+}
+.map-hover > strong {
+  display: block;
+  font-weight: 600;
+}
+.map-hover > p {
+  margin: 4px 0 0;
+}
+.map-hover > p > span {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.map-hover > .map-hover-by {
+  margin-top: 8px;
+  color: var(--muted-foreground);
+  font-size: 12px;
+}
+.map-hover > .map-act {
+  margin: 6px 0 -2px -8px;
+}
+.map-hover > pre {
+  max-height: 160px;
+  margin: 8px 0 0;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+  user-select: text;
+}
+/* The item worked on now stands out, the open ones are normal, finished ones are quiet. */
+.am-team .am-list .am-task .am-text {
+  color: var(--foreground);
+  font-weight: 400;
+  opacity: 0.82;
+}
+.am-team .am-list .am-task[data-state='doing'] .am-text {
+  font-weight: 500;
+  opacity: 1;
+}
+.am-team .am-list .am-task[data-state='done'] .am-text {
+  color: var(--muted-foreground);
+  opacity: 1;
+}
+@container cell (max-width: 400px) {
+  .map-model {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+  .map-list > .map-row {
+    transition: none;
+  }
+}
+:root[data-reduced='true'] .spinner {
+  animation: none;
+}
+
+/* Every word can be selected with the mouse and copied, also where it stands in a button. The
+   button itself is no text: else a drag past the last letter drops the selection again. */
+.map-open,
+.am-team .am-list .am-area,
+.am-team .am-list .am-task {
+  user-select: none;
+}
+.map-name,
+.map-model,
+.map-time,
+.map-hover,
+.am-team .am-list .am-area strong,
+.am-team .am-list .am-task .am-text {
+  user-select: text;
+}
+/* The room behind a heading's last letter still counts as the heading, so a quick drag takes it all. */
+.am-team .am-list .am-area strong {
+  padding-right: 32px;
+  margin-right: -32px;
+}
+/* Map and checklist light each other up: the soft hover background, on both sides at once. Only
+   what the board says is worked on is lit; nothing moves, nothing else changes. */
+.map-list > .map-row {
+  transition: background-color 0.12s ease;
+}
+.map-row[data-lit] {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.am-team .am-task:before,
+.am-team .am-area:before {
+  transition-duration: 120ms;
+}
+.am-team .am-task[data-lit]:before,
+.am-team .am-area[data-lit]:before {
+  opacity: 0.055;
+}
+@media (prefers-reduced-motion: reduce) {
+  .map-list > .map-row {
+    transition: none;
+  }
+}

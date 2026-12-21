@@ -3,11 +3,14 @@ import { open, realpath } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { guestHome, terminalHome, windows, portable } from './runtime'
 import { ubuntuShare } from './ubuntu'
+import type { OnDelivery } from './news'
 import type { Chat } from './shared'
 import { observe } from './usage'
 import type { Event } from './provider'
+import { toolStart } from './activity'
 
 export type Hook = {
+  delivered?: OnDelivery
   hook_event_name: string
   session_id: string
   event_id?: string
@@ -17,40 +20,32 @@ export type Hook = {
   transcript_path?: string
   last_assistant_message?: string
   mcp_servers?: unknown
+  rate_limits?: Partial<
+    Record<'five_hour' | 'seven_day', { used_percentage: number; resets_at: number }>
+  >
   prompt?: string
+  prompt_omitted?: boolean
   agent_id?: string
   agent_type?: string
   source?: string
   model?: string
   tool_input?: Record<string, unknown>
+  /** The end of a command's output, capped by the helper; shown in its Chat row only. */
+  tool_output?: string
   context?: number
   notification_type?: string
+  /** StopFailure only: rate_limit, authentication_failed, billing_error. */
+  error?: string
+  /** MessageDisplay only: the next whole lines of an answer that is being written. */
+  message_id?: string
+  index?: number
+  final?: boolean
+  delta?: string
+  cut?: boolean
 }
-const channels = new Map<string, (f: Hook) => Promise<string | void>>()
-export function register(token: string, read: (f: Hook) => Promise<string | void>) {
-  let pending: Promise<string | void> = Promise.resolve()
-  channels.set(token, (frame) => {
-    pending = pending.then(() => read(frame)).catch(() => undefined)
-    return pending
-  })
-  return () => channels.delete(token)
-}
-export async function signal(token: string | undefined, raw: string) {
-  const channel = token && channels.get(token)
-  if (!channel) {
-    throw new Error('Session ended.')
-  }
-  const frame = JSON.parse(raw)
-  if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(frame.session_id)) {
-    return
-  }
-  const note = await channel(frame)
-  if (note) {
-    return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: note } }
-  }
-}
+export { register, signal } from './hook-channel'
 
-function basePath(claude: boolean, guest: boolean) {
+export function basePath(claude: boolean, guest: boolean) {
   const variable = claude ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
   const home = guest ? ubuntuShare(guestHome() ?? '/home') : terminalHome
   const override = !guest && process.env[portable ? variable : `ORCA_MAP_TERMINAL_${variable}`]
@@ -61,8 +56,12 @@ function basePath(claude: boolean, guest: boolean) {
 }
 
 // Only follow the provider's session-specific transcript, never scan a profile.
-export async function transcript(node: Chat, folder: string, f: Hook, submitted?: string) {
-  if (!f.transcript_path || !submitted) {
+export async function transcriptPath(
+  node: Chat,
+  folder: string,
+  f: Pick<Hook, 'session_id' | 'transcript_path'>
+) {
+  if (!f.transcript_path) {
     return
   }
   const claude = node.agent === 'claude'
@@ -76,6 +75,86 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
   const base = await realpath(basePath(claude, guest))
   const path = await realpath(file)
   if (!path.startsWith(base + sep) || basename(path) !== name) {
+    return
+  }
+  return path
+}
+
+export async function restoreHistory(node: Chat, folder: string, f: Hook) {
+  if (
+    node.agent !== 'claude' ||
+    node.swapped ||
+    node.history ||
+    node.messages.some((m) => m.from === 'You')
+  ) {
+    return
+  }
+  const path = await transcriptPath(node, folder, f)
+  if (!path || !f.transcript_path) {
+    return
+  }
+  const handle = await open(path, 'r')
+  try {
+    const stat = await handle.stat()
+    if (stat.isFile()) {
+      node.history = { session: f.session_id, path: f.transcript_path, end: stat.size }
+      node.transcriptCursor = { session: f.session_id, bytes: stat.size }
+    }
+  } finally {
+    await handle.close()
+  }
+}
+
+/** The model of the newest reply in this end of a transcript, if that reply is from this run. */
+export function replyModel(tail: string, since: number) {
+  const rows = tail.split('\n')
+  // The first piece may be the cut off end of a longer row.
+  for (let i = rows.length - 1; i > 0; i--) {
+    if (!/"type"\s*:\s*"assistant"/.test(rows[i])) {
+      continue
+    }
+    let row
+    try {
+      row = JSON.parse(rows[i])
+    } catch {
+      continue
+    }
+    const model = row?.message?.model
+    // Side conversations (sub agents) and the program's own filler rows say nothing about it.
+    if (row?.isSidechain || typeof model !== 'string' || !/^claude-[a-z0-9.-]+$/i.test(model)) {
+      continue
+    }
+    return Date.parse(row.timestamp) >= since ? model : undefined
+  }
+}
+
+/** The model that wrote the newest reply since `since`, from the session's own transcript. */
+export async function lastModel(node: Chat, folder: string, f: Hook, since: number) {
+  if (node.agent !== 'claude') {
+    return
+  }
+  const path = await transcriptPath(node, folder, f)
+  if (!path) {
+    return
+  }
+  const handle = await open(path, 'r')
+  try {
+    const { size } = await handle.stat()
+    const length = Math.min(size, 262144)
+    const { buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length)
+    return replyModel(buffer.toString('utf8'), since)
+  } finally {
+    await handle.close()
+  }
+}
+
+export async function transcript(node: Chat, folder: string, f: Hook, submitted?: string) {
+  if (!submitted) {
+    return
+  }
+  const claude = node.agent === 'claude'
+  const path = await transcriptPath(node, folder, f)
+  if (!path) {
     return
   }
   const handle = await open(path, 'r')
@@ -113,7 +192,7 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
       } catch {
         continue
       }
-      if (row.sessionId && row.sessionId !== f.session_id) {
+      if ((row.sessionId && row.sessionId !== f.session_id) || row.isSidechain) {
         continue
       }
       const content = row.message?.content
@@ -197,7 +276,31 @@ export function remember(node: Chat, f: Hook) {
 export function tool(f: Hook): Event {
   const name = f.tool_name || 'Tool'
   if (f.hook_event_name === 'PreToolUse') {
-    return { note: `Using ${name}`, toolId: f.tool_use_id, command: name }
+    // One title for the map and the Chat row ("Edit program.ts"); the command or file under it.
+    return toolStart(name, f.tool_input, f.tool_use_id)
   }
-  return { finished: f.tool_use_id || name, failed: f.hook_event_name === 'PostToolUseFailure' }
+  return {
+    finished: f.tool_use_id || name,
+    failed: f.hook_event_name === 'PostToolUseFailure',
+    output: typeof f.tool_output === 'string' ? f.tool_output.slice(-4000) : undefined
+  }
+}
+
+/** What a program's notice asks of the person; every other notice is a status report. */
+export const ASKS = new Set([
+  'permission_prompt',
+  'elicitation_dialog',
+  'elicitation_url_dialog',
+  'agent_needs_input'
+])
+
+/** The last words of a turn, when its transcript does not hold them yet. */
+export function unseenWords(f: Hook, reply?: { text: string }[]) {
+  const last = f.last_assistant_message
+  const same = (text: string) => text.trim() === last?.trim()
+  return last?.trim() &&
+    !reply?.some((p) => same(p.text)) &&
+    !same(reply?.map((p) => p.text).join('\n') ?? '')
+    ? last
+    : undefined
 }

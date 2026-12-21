@@ -1,0 +1,91 @@
+import type { Usage } from '../../shared/agent-map/resources'
+
+export function usage(free: number, total: number) {
+  return Number.isFinite(free) && Number.isFinite(total) && free >= 0 && free <= total && total > 0
+    ? { free, total }
+    : undefined
+}
+/**
+ * One long lived PowerShell that answers a line on stdin with one JSON reading.
+ * CPU is the counter Task Manager shows ("% Processor Utility" of all processors) and GPU the
+ * busiest adapter (per adapter: the busiest engine, each engine summed over every process).
+ * Both are averaged from the previous reading to this one, as Task Manager averages its interval.
+ */
+export const windowsCounters = `
+$ErrorActionPreference='Stop'
+$total=[double](Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize * 1024
+$disk=[IO.DriveInfo]::new('C')
+$pc=$null;$gc=$null;$last=$null;$cc=$null
+try{$cc=New-Object Diagnostics.PerformanceCounter('Memory','Compressed Page Size')}catch{}
+try{$pc=New-Object Diagnostics.PerformanceCounter('Processor Information','% Processor Utility','_Total');[void]$pc.NextValue()}catch{$pc=$null}
+try{$gc=New-Object Diagnostics.PerformanceCounterCategory('GPU Engine');$last=$gc.ReadCategory()['Utilization Percentage']}catch{$gc=$null}
+if($pc -or $gc){Start-Sleep -Milliseconds 1000}
+while ($null -ne [Console]::ReadLine()) {
+ try {
+ $mem=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
+ $free=[double]$mem.AvailableBytes
+ $compressed=$mem.CompressedPageSize
+ if($null -eq $compressed -and $cc){try{$compressed=$cc.RawValue}catch{$cc=$null}}
+ $standby=[double]$mem.StandbyCacheCoreBytes+[double]$mem.StandbyCacheNormalPriorityBytes+[double]$mem.StandbyCacheReserveBytes
+ $zero=[double]$mem.FreeAndZeroPageListBytes
+ $cpu=$null
+ if($pc){try{$cpu=[double]$pc.NextValue()}catch{}}
+ if($null -eq $cpu){$cpu=(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'").PercentProcessorUtility}
+ if($null -eq $cpu){$cpu=(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime}
+ $gpu=$null;$gpus=$null
+ if($gc){try{
+  $now=$gc.ReadCategory()['Utilization Percentage']
+  $eng=@{}
+  if($now -and $last){foreach($k in $now.Keys){
+   if($last.Contains($k) -and $k -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)_phys_(\\d+)_eng_(\\d+)_engtype_(.+)$'){
+    $e=$Matches[1]+'_'+$Matches[2]+'|'+$Matches[3]+'|'+$Matches[4]
+    $v=[double][Diagnostics.CounterSampleCalculator]::ComputeCounterValue($last[$k].Sample,$now[$k].Sample)
+    if($v -gt 0){$eng[$e]=[double]$eng[$e]+$v}elseif(-not $eng.ContainsKey($e)){$eng[$e]=0.0}
+   }
+  }}
+  $last=$now
+  $best=@{}
+  foreach($e in $eng.Keys){$a=$e.Split('|')[0];if(-not $best.ContainsKey($a) -or $eng[$e] -gt $best[$a]){$best[$a]=$eng[$e]}}
+  if($best.Count){$gpus=@($best.Values|Sort-Object -Descending|ForEach-Object{[math]::Min(100,[math]::Round($_,1))});$gpu=$gpus[0]}
+ }catch{}}
+ $rate=$null
+ try {
+   $io=Get-CimInstance Win32_PerfFormattedData_PerfDisk_LogicalDisk -Filter "Name='C:'"
+   if ($null -ne $io.DiskReadBytesPersec -and $null -ne $io.DiskWriteBytesPersec) {
+     $rate=([double]$io.DiskReadBytesPersec+[double]$io.DiskWriteBytesPersec)/1000000
+   }
+ } catch {}
+ [Console]::WriteLine((@{compressed=$compressed;diskMBps=$rate;standby=$standby;zero=$zero;free=$free;total=$total;cpu=$cpu;gpu=$gpu;gpus=$gpus;diskFree=$disk.AvailableFreeSpace;diskTotal=$disk.TotalSize}|ConvertTo-Json -Compress))
+ }catch{[Console]::WriteLine('{}')}
+}`
+export type Win = {
+  ram?: Usage
+  compressed?: number
+  standby?: number
+  zero?: number
+  disk?: Usage
+  diskMBps?: number
+  cpu?: number
+  gpu?: number
+  gpus?: number[]
+}
+const share = (v: unknown) =>
+  typeof v === 'number' && Number.isFinite(v) ? Math.max(0, Math.min(100, v)) : undefined
+/** One line of the Windows reader, as the readings the app shows. */
+export function windowsReading(line: string): Win {
+  const x = JSON.parse(line)
+  const gpus = (Array.isArray(x.gpus) ? x.gpus : x.gpus == null ? [] : [x.gpus])
+    .map(share)
+    .filter((v: number | undefined): v is number => v != null)
+  return {
+    compressed: Number.isSafeInteger(x.compressed) && x.compressed >= 0 ? x.compressed : undefined,
+    ram: x.free > 0 ? usage(x.free, x.total) : undefined,
+    standby: x.standby,
+    zero: x.zero,
+    disk: usage(x.diskFree, x.diskTotal),
+    diskMBps: Number.isFinite(x.diskMBps) && x.diskMBps >= 0 ? x.diskMBps : undefined,
+    cpu: share(x.cpu),
+    gpu: share(x.gpu),
+    gpus: gpus.length ? gpus : undefined
+  }
+}

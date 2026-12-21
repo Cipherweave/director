@@ -1,11 +1,11 @@
 import type { BrowserWindow } from 'electron'
 import { helperError } from './commands'
 import { checkStart, CapacityError } from './capacity'
-import { known, effortFor, type View, type Chat, type Plan, type Command } from './shared'
-import { measure } from './usage'
+import { effortFor, type View, type Chat, type Command } from './shared'
+import { optimizer } from './optimize'
+import { freshConversation } from './handover-data'
 import { makeChat, type sessions } from './sessions'
 
-const show = (n?: number) => (n == null ? 'unavailable' : `${n.toFixed(1)}%`)
 export function lifecycle(
   view: View,
   host: ReturnType<typeof sessions>,
@@ -19,14 +19,26 @@ export function lifecycle(
       return
     }
     const old = view.board.nodes[0]
-    if (!old || c.action !== 'warm') {
-      resumeId =
-        c.action === 'warm' &&
-        c.agent === 'claude' &&
-        c.text &&
-        /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.text)
-          ? c.text
-          : undefined
+    const wanted =
+      c.action === 'warm' &&
+      c.agent === 'claude' &&
+      c.text &&
+      /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.text)
+        ? c.text
+        : undefined
+    // A plain warm keeps the earlier choice; one that names a session always wins.
+    if (!old || c.action !== 'warm' || wanted) {
+      resumeId = wanted
+    }
+    if (old && wanted && old.conversation !== wanted) {
+      // Another conversation takes this tab: nothing of the earlier one may follow it, into
+      // the chat, the checklist or a later handover.
+      for (const x of view.board.nodes.slice(1)) {
+        host.close(x)
+      }
+      freshConversation(old)
+      view.board.nodes = [old]
+      view.board.areas = []
     }
     const pref = c.agent ? c : (old ?? view.preference)
     const agent =
@@ -34,7 +46,7 @@ export function lifecycle(
     if (!agent) {
       return
     }
-    const model = pref?.agent === agent ? (pref.model ?? '') : known[agent][0].id
+    const model = pref?.agent === agent ? (pref.model ?? '') : ''
     const director = old ?? makeChat('Director', agent, model)
     if (!old) {
       director.interactive = view.settings?.realTerminal !== false
@@ -61,22 +73,33 @@ export function lifecycle(
     preview()
     try {
       await host.preflight()
-      await checkStart(c.force || view.settings?.force)
+      const admitted = await checkStart(c.force || view.settings?.force, true, {
+        id: director.id,
+        agent,
+        model,
+        project: view.folder,
+        side: view.wsl ? 'ubuntu' : undefined
+      })
+      director.slot = admitted?.slot
+      director.startSide = admitted?.side
       if (win.isDestroyed()) {
+        host.close(director)
         return
       }
       if (director.conversation) {
         director.interactive = true
         view.draft = false
       }
-      host.launch(director, '', !!director.conversation)
+      host.launch(director, '', !!director.conversation, [], c.force)
     } catch (err) {
       view.draft = true
-      director.state = 'Failed'
       if (err instanceof CapacityError) {
+        // A refusal means nothing started: the pane offers "Start anyway", the row is not Failed.
+        director.state = 'Idle'
         view.blocked = err.message
         director.line = view.blocked
       } else {
+        director.state = 'Failed'
         view.launchError =
           err instanceof Error && err.message === helperError
             ? helperError
@@ -138,7 +161,11 @@ export function lifecycle(
   function sweep() {
     host.team.tick()
     for (const n of view.board.nodes) {
-      if (view.plan && !view.plan.done && view.plan.eligible.includes(n.session!)) {
+      if (
+        view.plan &&
+        !view.plan.done &&
+        ((!view.plan.ready && !view.plan.outcome) || view.plan.eligible.includes(n.session!))
+      ) {
         continue
       }
       if (eligible(n, 60000)) {
@@ -146,114 +173,10 @@ export function lifecycle(
       }
     }
   }
-  const current = (plan: Plan) => view.plan === plan && !plan.done
-  function setStep(plan: Plan, step: string) {
-    plan.step = step
-    const speed = view.board.nodes.find((n) => n.id === plan.id)
-    if (speed) {
-      speed.line = step
-      if (plan.done) {
-        speed.state = 'Done'
-        speed.end = Date.now()
-      }
-    }
-    update()
-  }
-  function stop() {
-    const plan = view.plan
-    if (!plan || plan.done) {
-      return
-    }
-    plan.done = true
-    plan.ready = false
-    setStep(plan, 'Speed stopped')
-  }
-  async function finish(plan: Plan, released: number) {
-    await new Promise((r) => setTimeout(r, 2200))
-    if (!current(plan)) {
-      return
-    }
-    const after = await measure()
-    if (!current(plan) || !plan.before) {
-      return
-    }
-    const before = plan.before.memory
-    const memory = after.memory
-    const comparable = before && memory && before.total === memory.total
-    const freed = comparable ? (memory.free - before.free) / 1073741824 : 0
-    const details = [
-      memory ? `${(memory.free / 1073741824).toFixed(1)} GB available` : '',
-      after.disk ? `${(after.disk.free / 1073741824).toFixed(1)} GB disk space free` : '',
-      after.cpu != null ? `CPU ${show(after.cpu)}` : ''
-    ]
-      .filter(Boolean)
-      .join(' · ')
-    const result =
-      released === 0
-        ? 'Nothing to free. No finished agents available.'
-        : [
-            freed >= 0.05 ? `Freed ${freed.toFixed(1)} GB. ` : '',
-            `Closed ${released} finished ${released === 1 ? 'agent' : 'agents'}.`
-          ].join('')
-    plan.done = true
-    view.board.nodes[0].messages.push({
-      from: 'Speed',
-      text: result,
-      speed: details || 'No readings available',
-      at: Date.now()
-    })
-    setStep(plan, 'Check complete')
-  }
-  async function optimize() {
-    if (view.plan && !view.plan.done) {
-      return
-    }
-    const director = view.board.nodes[0]
-    const speed = makeChat('Speed', director.agent, 'Local', director)
-    speed.state = 'Working'
-    speed.line = 'Checking resources'
-    speed.helper = 'Speed'
-    view.board.nodes.push(speed)
-    const plan: Plan = { id: speed.id, step: speed.line, ready: false, eligible: [] }
-    view.plan = plan
-    update()
-    const data = await measure()
-    if (!current(plan)) {
-      return
-    }
-    plan.before = data
-    plan.eligible = view.board.nodes
-      .filter((n) => eligible(n, 0) && host.active(n.id))
-      .map((n) => n.session!)
-    if (plan.eligible.length) {
-      plan.ready = true
-      setStep(plan, 'Waiting for approval in Director chat')
-    } else {
-      setStep(plan, 'No finished sessions to release. Measuring again')
-      await finish(plan, 0)
-    }
-  }
-  async function approve() {
-    const plan = view.plan
-    if (!plan?.ready || plan.done) {
-      return
-    }
-    plan.ready = false
-    const nodes = view.board.nodes.filter(
-      (n) => plan.eligible.includes(n.session!) && eligible(n, 0) && host.active(n.id)
-    )
-    for (const n of nodes) {
-      retire(n)
-    }
-    setStep(plan, 'Measuring the change')
-    await finish(plan, nodes.length)
-  }
   return {
     prepare,
     sweep,
-    stop,
-    approve,
-    optimize,
+    ...optimizer(view, host, update, eligible),
     select: (id: string) => {
       view.selected = id
     }

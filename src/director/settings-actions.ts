@@ -4,9 +4,21 @@ import { shell, type BrowserWindow } from 'electron'
 import { discover, root } from './runtime'
 import { roleFits } from '../shared/agent-map/roles'
 import { chooseFolder } from './setup'
-import { validSettings, type Preferences } from './preferences'
+import { folderFits, validSettings, type Preferences, type Preset } from './preferences'
 import type { Command } from './shared'
 import type { Entry } from './workspace'
+function withSystemFolders(preset: Preset, view: Entry['view']) {
+  if (
+    view.windows &&
+    preset.ubuntuFolder === undefined &&
+    preset.folder &&
+    folderFits(preset.folder, true, true)
+  ) {
+    return { ...preset, ubuntuFolder: preset.folder }
+  }
+  return { ...preset }
+}
+
 export async function editSettings(
   c: Command,
   e: Entry,
@@ -14,6 +26,7 @@ export async function editSettings(
   settings: Preferences,
   win: BrowserWindow
 ) {
+  const field = e.view.wsl ? 'ubuntuFolder' : 'folder'
   switch (c.action) {
     case 'settings': {
       const next = c.settings
@@ -21,12 +34,21 @@ export async function editSettings(
         throw new Error('Choose a valid setting.')
       }
       for (const k of ['director', 'manager', 'helper'] as const) {
-        const folder = next[k].folder
-        if (folder && folder !== settings[k].folder) {
+        const before = withSystemFolders(settings[k], e.view)
+        const folder = next[k][field] ?? before[field]
+        const preset = {
+          ...next[k],
+          folder: before.folder,
+          ubuntuFolder: before.ubuntuFolder
+        }
+        if (folder && folder !== before[field]) {
           const temp = { ...e.view, board: { run: '', nodes: [], areas: [] } }
           await chooseFolder(temp, win, folder)
-          next[k].folder = temp.folder
+          preset[field] = temp.folder
+        } else {
+          preset[field] = folder
         }
+        next[k] = preset
       }
       configureSignals(next)
       settings = next
@@ -44,7 +66,7 @@ export async function editSettings(
       const temp = { ...e.view, folder: '', board: { run: '', nodes: [], areas: [] } }
       await chooseFolder(temp, win, '')
       if (temp.folder) {
-        settings[k] = { ...settings[k], folder: temp.folder }
+        settings[k] = { ...withSystemFolders(settings[k], e.view), [field]: temp.folder }
       }
       break
     }

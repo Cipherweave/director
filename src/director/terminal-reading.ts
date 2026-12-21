@@ -1,0 +1,186 @@
+import type { Terminal } from '@xterm/xterm'
+import type { Terminal as Headless } from '@xterm/headless'
+
+type Screen = Terminal | Headless
+
+export function resizeHistory(term: Screen, cols: number, rows: number) {
+  if (term.cols === cols && term.rows === rows) {
+    return
+  }
+  const buffer = term.buffer.normal
+  // xterm counts wrapped rows against scrollback. Reserve space before narrowing, with a hard cap.
+  if (cols < term.cols) {
+    const needed = Math.min(50000, buffer.length * Math.ceil(term.cols / cols))
+    if (needed > (term.options.scrollback ?? 0)) {
+      term.options.scrollback = needed
+    }
+  }
+  const reading = term.buffer.active.type === 'normal' && buffer.viewportY < buffer.baseY
+  let line = buffer.viewportY
+  while (reading && line > 0 && buffer.getLine(line)?.isWrapped) {
+    line--
+  }
+  const marker = reading ? term.registerMarker(line - buffer.baseY - buffer.cursorY) : undefined
+  try {
+    term.resize(cols, rows)
+    if (marker && !marker.isDisposed) {
+      const target = Math.min(marker.line, buffer.baseY)
+      term.scrollToLine(target)
+      // xterm applies the first delta to the old scrollbar position when the height changes.
+      if (buffer.viewportY !== target) {
+        term.scrollToLine(target)
+      }
+    }
+  } finally {
+    marker?.dispose()
+  }
+}
+
+type Key = Pick<KeyboardEvent, 'key' | 'type'> &
+  Partial<Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>>
+export function pageHistory(term: Screen, e: Key) {
+  const { key } = e
+  if (e.type !== 'keydown' || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) {
+    return false
+  }
+  const buffer = term.buffer.active
+  if (
+    (key !== 'PageUp' && key !== 'PageDown') ||
+    buffer.type !== 'normal' ||
+    !buffer.baseY ||
+    term.modes.mouseTrackingMode !== 'none'
+  ) {
+    return false
+  }
+  term.scrollPages(key === 'PageUp' ? -1 : 1)
+  return true
+}
+
+// Keep a position, never terminal text. A fresh session may print a different history.
+function fingerprint(term: Screen, row: number) {
+  const buffer = term.buffer.normal
+  let value = 0
+  let count = 0
+  for (let i = row; i < buffer.length && count < 3; i++) {
+    const wrap = buffer.getLine(i + 1)?.isWrapped
+    const line = buffer.getLine(i)?.translateToString(!wrap) ?? ''
+    for (let j = 0; j < line.length; j++) {
+      value = (Math.imul(value, 31) + line.charCodeAt(j)) | 0
+    }
+    if (!wrap) {
+      count++
+      value = Math.imul(value, 31)
+    }
+  }
+  return value
+}
+
+export type Place = { row: number; mark: number; cols: number; line: number }
+
+export function readingPlace(term: Screen): Place | undefined {
+  const buffer = term.buffer.active
+  if (buffer.type === 'normal' && buffer.viewportY < buffer.baseY) {
+    let row = buffer.viewportY
+    while (row > 0 && buffer.getLine(row)?.isWrapped) {
+      row--
+    }
+    let line = 0
+    for (let i = 1; i <= row; i++) {
+      if (!buffer.getLine(i)?.isWrapped) {
+        line++
+      }
+    }
+    return { row: buffer.viewportY, cols: term.cols, line, mark: fingerprint(term, row) }
+  }
+}
+
+export function resumeReading(term: Screen, place: Place) {
+  const { type, baseY, viewportY } = term.buffer.active
+  if (type !== 'normal' || viewportY !== baseY) {
+    return
+  }
+  const buffer = term.buffer.active
+  let row = place.row
+  if (place.cols !== term.cols) {
+    // A replay at a different width can occupy a different number of screen rows.
+    row = 0
+    for (let line = 0; row < baseY && line < place.line;) {
+      if (!buffer.getLine(++row)?.isWrapped) {
+        line++
+      }
+    }
+  }
+  if (baseY <= row) {
+    return 'pending'
+  }
+  let first = row
+  while (first > 0 && buffer.getLine(first)?.isWrapped) {
+    first--
+  }
+  if (place.mark && fingerprint(term, first) === place.mark) {
+    term.scrollToLine(row)
+  }
+}
+
+const key = 'terminal-places'
+function places(): Map<string, Place> {
+  try {
+    return new Map(JSON.parse(localStorage.getItem(key) || '[]'))
+  } catch {
+    return new Map()
+  }
+}
+
+export function followReading(term: Terminal, agent: string) {
+  let pending = places().get(agent)
+  let away = !!pending
+  const render = term.onRender(() => {
+    if (pending && resumeReading(term, pending) !== 'pending') {
+      pending = undefined
+    }
+  })
+  let timer: ReturnType<typeof setTimeout> | undefined
+  function save() {
+    timer = undefined
+    if (term.buffer.active.type !== 'normal') {
+      return
+    }
+    const place = readingPlace(term)
+    if (!place && (!away || pending)) {
+      return
+    }
+    pending = undefined
+    away = !!place
+    const saved = places()
+    saved.delete(agent)
+    if (place) {
+      saved.set(agent, place)
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify([...saved].slice(-128)))
+    } catch {
+      // Scrolling still works when storage is unavailable.
+    }
+  }
+  const scroll = term.onScroll(() => {
+    if (
+      term.buffer.active.type === 'normal' &&
+      (away || term.buffer.active.viewportY < term.buffer.active.baseY)
+    ) {
+      timer ??= setTimeout(save, 150)
+    }
+  })
+  const flush = () => {
+    if (timer) {
+      clearTimeout(timer)
+      save()
+    }
+  }
+  window.addEventListener('pagehide', flush)
+  return () => {
+    window.removeEventListener('pagehide', flush)
+    flush()
+    render.dispose()
+    scroll.dispose()
+  }
+}

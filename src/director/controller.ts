@@ -1,15 +1,23 @@
+import { historyPage } from './history'
+import { subPage } from './sub-transcript'
 import { effortFor } from './shared'
-import { preview as imagePreview } from './upload'
+import { preview as imagePreview, saveUploads } from './upload'
 import { account } from './accounts'
-import { clipboard, type BrowserWindow } from 'electron'
-import { join } from 'node:path'
-import { writeFileSync } from 'node:fs'
-import { installation, type View, type Command } from './shared'
-import { root, sessions } from './sessions'
+import type { BrowserWindow } from 'electron'
+import { recordSample } from './sample-record'
+import type { View, Command } from './shared'
+import { sessions } from './sessions'
 import { catalog, validateModel } from './catalog'
+import { open } from './starts'
 import { lifecycle } from './lifecycle'
+import { holdQueued, rewrite, unqueue } from './queue'
+import { sleepers, wake } from './resume'
+import { noteCutOff } from './cut-off'
+import { attachChat } from './attach'
+import { helpersText, reloadGate, workingHelpers } from './reload-wait'
 import { chooseFolder, about } from './setup'
 import { discover, portable } from './runtime'
+import { lookAgain } from './comeback'
 import type { automaticLimits } from './quota'
 
 export function controller(
@@ -21,44 +29,59 @@ export function controller(
 ) {
   const host = sessions(view, update, preview, limits)
   const jobs = lifecycle(view, host, update, preview, win)
+  const gate = reloadGate(
+    view,
+    (n, stop) => host.reload(n, undefined, stop),
+    (n) => !host.active(n.id) || host.changing(n.id),
+    update
+  )
+  host.reloadBy((n) => gate.request(n))
 
   const checking = !portable && process.argv.includes('--director-live-check')
   async function act(c: Command) {
     const n = view.board.nodes.find((x) => x.id === c.id)
     const text = c.text?.trim() ?? ''
-    if ((n?.closing || n?.removed) && c.action !== 'select') {
+    if (n?.archived && !['select', 'history'].includes(c.action)) {
+      throw new Error('This chat is read only.')
+    }
+    if ((n?.closing || n?.removed) && !['select', 'remove'].includes(c.action)) {
       throw new Error('Closing this Manager.')
     }
     if ((c.action === 'configure' || c.action === 'manager') && c.agent && c.model) {
       await validateModel(view, c.agent, c.model)
     }
     switch (c.action) {
+      case 'history':
+        if (n?.helper === 'Provider') {
+          return subPage(n, view, c)
+        }
+        return n ? historyPage(n, n.folder || view.folder, c.before) : undefined
       case 'account':
         return c.agent ? account(view, c.agent) : undefined
       case 'models':
         return c.agent ? catalog(view, c.agent) : []
       case 'limits':
-        return c.agent ? host.limits.request(c.agent) : undefined
-      case 'install':
-        if (c.agent) {
-          await clipboard.writeText(installation(view)[c.agent])
-        }
-        return
+        return c.agent ? host.limits.request(c.agent, true) : undefined
       case 'manager': {
         await host.preflight()
         return host.team.start(view.board.nodes[0], c)
       }
+      case 'attachChat':
+        await host.preflight()
+        await attachChat(view, host.launch, c.name, c.text, c.force)
+        break
       case 'remove':
-        return n ? host.team.remove(n) : undefined
+        // The map asked already when it was working.
+        return n ? host.team.control.end(n, true) : undefined
+      case 'rename':
+        return n ? host.team.control.rename(n, text) : undefined
+      case 'recall':
+        // Older remote clients can still select a previously folded manager.
+        break
       case 'sample': {
         const data = await host.sample()
         if (checking) {
-          const { at, windows, wsl, memory, disk, gpu, cpu } = data
-          writeFileSync(
-            join(root, 'counters.json'),
-            JSON.stringify({ at, windows, wsl, memory, disk, gpu, cpu }),
-            { mode: 0o600 }
-          )
+          await recordSample(data)
         }
         return data
       }
@@ -97,6 +120,11 @@ export function controller(
           effort: effortFor(c.model ?? '', c.agent, c.effort)
         }
         if (first && !view.draft) {
+          // A new model means a new session: the same rule as Reload, helpers are never cut off.
+          const helpers = workingHelpers(view.board.nodes, first).length
+          if (helpers) {
+            throw new Error(`${helpersText(helpers)}. Change the model when they finish.`)
+          }
           host.reload(first, options)
           return
         }
@@ -128,15 +156,19 @@ export function controller(
         break
       case 'stop':
         if (n) {
+          noteCutOff(view.board.nodes, n)
           host.close(n)
-          n.state = n.interactive ? 'Paused' : 'Stopped'
-          n.line = 'Stopped'
+          n.state = n.interactive || n.deferred ? 'Paused' : 'Stopped'
+          n.line = ''
+          n.held = true
         }
         break
       case 'preview': {
         const file = view.board.nodes
-          .flatMap((x) => x.messages)
-          .flatMap((m) => m.files ?? [])
+          .flatMap((x) => [
+            ...(x.outgoing?.files ?? []),
+            ...x.messages.flatMap((m) => m.files ?? [])
+          ])
           .find((f) => f.key === text && f.type.startsWith('image/'))
         if (file) {
           return imagePreview(file)
@@ -149,7 +181,7 @@ export function controller(
           n.screen === c.text &&
           !n.question &&
           !n.ready &&
-          n.state === 'Connection lost'
+          (n.state === 'Connection lost' || (n.coming === 'opens' && !!n.terminalIssue))
         if (!n || !stalled()) {
           return
         }
@@ -176,7 +208,8 @@ export function controller(
         break
       }
       case 'send':
-        if (text.startsWith('/')) {
+        // At the prompt a command goes through the menu; while it works it waits like a message.
+        if (text.startsWith('/') && (!n?.interactive || n.ready)) {
           throw new Error('Use the command menu in Chat.')
         }
         if (n && (text || c.files?.length)) {
@@ -187,9 +220,36 @@ export function controller(
               throw new Error(view.launchError ?? view.blocked)
             }
           }
-          host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', c.files)
+          const files = await saveUploads(n.session ?? n.id, c.files)
+          host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', files)
+          // Telling an agent anything wakes what the app paused under it.
+          wake(sleepers(view.board.nodes, n), host, update)
         }
         break
+      case 'typing':
+        if (n) {
+          n.typedAt = Date.now()
+        }
+        return
+      case 'unqueue':
+        if (n && unqueue(n, Number(text))) {
+          update()
+        }
+        break
+      case 'holdQueue':
+        if (n) {
+          holdQueued(n, Number(c.name), text === 'yes')
+          host.deliver(n)
+        }
+        break
+      case 'requeue': {
+        const kept = !!n && !!text && rewrite(n, Number(c.name), text)
+        if (n) {
+          host.deliver(n)
+        }
+        update()
+        return { kept }
+      }
       case 'answer':
         if (n) {
           host.answer(n, text === 'yes')
@@ -200,42 +260,29 @@ export function controller(
           if (view.draft && !n.parent) {
             await jobs.prepare(c)
           } else {
-            host.reload(n)
+            // Waits for working helpers unless the person chose to stop them ('now').
+            const result = gate.request(n, text)
+            update()
+            return result
           }
         }
         break
       case 'optimize':
-        if (view.board.nodes.length) {
-          await jobs.optimize()
-        }
-        break
+        return jobs.optimize()
       case 'cancel':
         jobs.stop()
         break
+      case 'optimizeSettings':
+        return jobs.settings(c)
+      case 'trimUbuntu':
+      case 'removeUpdates':
       case 'approve':
-        await jobs.approve()
-        break
-      case 'continue':
-      case 'continueAll': {
-        const pending = view.board.nodes.filter(
-          (x) => x.state === 'Paused' && !x.archived && (c.action === 'continueAll' || x === n)
-        )
-        if (pending.length) {
-          await host.preflight()
-          for (const x of pending) {
-            if (x.state === 'Paused' && view.board.nodes.includes(x)) {
-              if (x.interactive) {
-                host.launch(x, '', true)
-                x.restored = false
-                update()
-                continue
-              }
-              host.say(
-                x,
-                'Continue the work interrupted when Director closed. Check current progress before repeating any step.'
-              )
-            }
-          }
+        return jobs.approve(c)
+      case 'continue': {
+        // One Continue wakes the agent and everything under it that the app paused.
+        const pending = n ? sleepers(view.board.nodes, n) : []
+        if (n && pending.length && (await lookAgain(view, n, host.preflight, update))) {
+          wake(pending, host, update)
         }
         return
       }
@@ -243,11 +290,13 @@ export function controller(
     update()
   }
   function stop() {
+    open.delete(view)
     jobs.stop()
+    host.reconnect.drop()
     for (const n of view.board.nodes) {
       host.close(n)
       n.restored = true
     }
   }
-  return { view, host, jobs, act, stop }
+  return { view, host, jobs: { ...jobs, sweep: () => (jobs.sweep(), gate.tick()) }, act, stop }
 }

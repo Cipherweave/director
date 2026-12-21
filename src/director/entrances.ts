@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 
 export function useEntrances() {
   useLayoutEffect(() => {
-    const selector = '.messages article > *, .am-content, .am-area, .am-task'
+    const selector = '.messages article > *, .am-area, .am-task'
     const seen = new WeakSet<Element>()
     const root = document.querySelector('main')!
     const observer = new MutationObserver((records) => {
@@ -18,7 +18,7 @@ export function useEntrances() {
             : Array.from(added.querySelectorAll(selector))
           for (const row of rows) {
             const pane = row.closest('.messages,.am-list,.am-team')
-            if (!pane || seen.has(row)) {
+            if (records.length > 20 || !pane || seen.has(row) || row.matches('.thinking')) {
               continue
             }
             seen.add(row)

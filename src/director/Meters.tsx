@@ -14,6 +14,7 @@ export function Gauge({
   extra = '',
   info,
   history,
+  activity,
   more,
   retry
 }: {
@@ -21,6 +22,7 @@ export function Gauge({
   value?: number
   extra?: string
   info?: string
+  activity?: boolean
   history?: { at: number; v?: number }[]
   more?: string
   retry?: () => void
@@ -38,11 +40,14 @@ export function Gauge({
   }, [])
   const v = value ?? 0
   const bars = history?.slice(-Math.max(1, Math.floor((width + 2) / 5)) - 1)
+  const scale = activity ? Math.max(1, ...(bars ?? []).map((p) => p.v ?? 0)) : 100
+  const rate = bars?.at(-1)?.v
+  const reading = activity && rate != null ? `${rate.toFixed(1)} MB/s read + write` : ''
   return (
     <div
       className="sys-t"
       role="group"
-      title={info}
+      title={[info, reading, more].filter(Boolean).join(' · ')}
       style={color(v >= 90 ? 'max' : v >= 75 ? 'hi' : 'ok')}
     >
       <div className="sys-g">
@@ -75,10 +80,14 @@ export function Gauge({
           <small>{value == null && retry ? <button onClick={retry}>Retry</button> : extra}</small>
         </p>
         {bars ? (
-          <svg ref={svg} className="sys-s">
+          <svg
+            ref={svg}
+            className="sys-s"
+            aria-label={activity ? reading || 'Disk activity unavailable' : undefined}
+          >
             <g>
               {bars.map(({ v, at }, i) => {
-                const h = Math.max(2, Math.round((v ?? 0) * 0.24))
+                const h = Math.max(2, Math.round(((v ?? 0) / scale) * 24))
                 return (
                   v != null && (
                     <rect
@@ -91,7 +100,8 @@ export function Gauge({
                       className={i === bars.length - 1 ? 'now' : ''}
                     >
                       <title>
-                        {Math.round(v)}% · {new Date(at).toLocaleTimeString()}
+                        {activity ? `${v.toFixed(1)} MB/s read + write` : `${Math.round(v)}%`} ·{' '}
+                        {new Date(at).toLocaleTimeString()}
                       </title>
                     </rect>
                   )
@@ -108,6 +118,8 @@ export function Gauge({
     </div>
   )
 }
+/** What is used of a limit, the way the programs' own usage screens say it. */
+export const used = (left: number) => +Math.max(0, Math.min(100, 100 - left)).toFixed(1)
 function when(time: number) {
   return new Date(time).toLocaleString(undefined, {
     weekday: 'short',
@@ -125,6 +137,9 @@ export function Limits({ view, limits, now }: { view: View; limits: Limit[]; now
         const latest = limits.filter((l) => l.account === name)
         const rows = (fresh[0]?.at ?? 0) >= (latest[0]?.at ?? 0) ? fresh : latest
         const time = rows[0]?.at
+        // With numbers on the screen only a signed out program still needs a word.
+        const note =
+          rows.length && !status?.error?.startsWith('Sign in') ? undefined : status?.error
         const minutes = time ? Math.max(0, Math.floor((now - time) / 60000)) : 0
         return (
           <div key={name} aria-busy={!!status?.busy}>
@@ -138,22 +153,22 @@ export function Limits({ view, limits, now }: { view: View; limits: Limit[]; now
               <TooltipContent side="top" collisionPadding={12}>
                 {time
                   ? `As of ${minutes ? `${minutes} min ago` : 'just now'}`
-                  : (status?.error ?? 'Reading limits')}
+                  : (note ?? 'Reading limits')}
               </TooltipContent>
             </Tooltip>
-            {status?.error && <small className="report">{status.error}</small>}
-            {!rows.length && !status?.error && (
+            {note && <small className="report">{note}</small>}
+            {!rows.length && !note && (
               <div aria-label="Reading limits" role="status">
                 <div className="sys-m placeholderBar" />
                 <div className="sys-m placeholderBar" />
               </div>
             )}
-            {rows.map((l) => (
+            {rows.map((l, i) => (
               <div className="sys-r" key={l.window}>
                 <p>
                   <span>{l.window}</span>
                   <span>
-                    <b>{+l.left.toFixed(1)}%</b> ·{' '}
+                    <b>{used(l.left)}% used</b> ·{' '}
                     <span>
                       {l.resetLabel || l.reset
                         ? `resets ${l.resetLabel || when(l.reset!)}`
@@ -164,13 +179,14 @@ export function Limits({ view, limits, now }: { view: View; limits: Limit[]; now
                 <div className="sys-m">
                   <i
                     style={{
-                      width: `${l.left}%`,
+                      // The bar fills as the limit is used: calm, amber from 75%, red from 90%.
+                      width: `${100 - l.left}%`,
                       ...color(
                         l.stale
                           ? 'muted-foreground'
-                          : l.left < 10
+                          : 100 - l.left >= 90
                             ? 'max'
-                            : l.left < 25
+                            : 100 - l.left >= 75
                               ? 'hi'
                               : 'ok'
                       )
@@ -181,6 +197,9 @@ export function Limits({ view, limits, now }: { view: View; limits: Limit[]; now
                 {l.stale && (
                   <small>
                     {l.at ? `${Math.max(0, Math.floor((now - l.at) / 60000))} min old` : 'Stale'}
+                    {status?.failed && i === rows.findIndex((r) => r.stale)
+                      ? ' · Could not refresh, trying again'
+                      : ''}
                   </small>
                 )}
               </div>

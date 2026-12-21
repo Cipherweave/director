@@ -1,0 +1,165 @@
+/* The one sign of work, at the end of the conversation. Its place is kept while nothing runs. */
+.chat .messages .working-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: max(28px, 1.75em);
+  margin: 4px 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+  transition: opacity 0.15s ease 0.15s;
+}
+.chat .messages .working-line[data-leaving] {
+  opacity: 0;
+}
+/* Every dot moves on its own layer only (transform), so it stays smooth while text comes in. */
+.work-mark {
+  /* 20 units wide: 20 px, and more where the text is bigger than 16 px. */
+  --u: max(1px, 0.0625em);
+  --loop: 1.333s;
+  position: relative;
+  flex: none;
+  width: calc(20 * var(--u));
+  height: calc(20 * var(--u));
+  /* Its middle under the marks of the steps, its words under their titles. */
+  margin-inline: calc((1em - 20 * var(--u)) / 2);
+  color: #d97757;
+}
+.work-mark > i {
+  --x: calc(-7 * var(--u));
+  position: absolute;
+  inset: calc(7 * var(--u));
+  border-radius: 50%;
+  background: currentColor;
+}
+.work-mark > i:last-child {
+  --x: calc(7 * var(--u));
+}
+.work-mark > i:first-child,
+.work-mark > i:last-child {
+  transform: translateX(var(--x));
+}
+.work-mark > i:nth-child(2) {
+  transform: scale(0.55);
+}
+:root[data-reduced='false'] .work-mark {
+  animation: workBeat var(--loop) infinite;
+}
+:root[data-reduced='false'] .work-mark[data-rolls] {
+  --loop: 1.8s;
+  animation-name: workRoll;
+}
+:root[data-reduced='false'] .work-mark > i {
+  --beat: workSide;
+  --in: none;
+  --out: none;
+  /* The last one wins: coming apart and together start or end where the beat stands just then. */
+  animation:
+    var(--beat) var(--loop) ease-in-out infinite,
+    var(--in) 0.45s cubic-bezier(0.3, 0.7, 0.2, 1),
+    var(--out) 0.25s ease-in forwards;
+}
+:root[data-reduced='false'] .work-mark > i:nth-child(2) {
+  --beat: workMiddle;
+}
+:root[data-reduced='false'] .work-mark[data-first] > i {
+  --in: workIn;
+}
+:root[data-reduced='false'] .working-line[data-leaving] .work-mark > i {
+  --out: workOut;
+}
+@keyframes workOut {
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes workIn {
+  from {
+    transform: translateX(0);
+  }
+}
+@keyframes workBeat {
+  to {
+    transform: none;
+  }
+}
+@keyframes workRoll {
+  0%,
+  12% {
+    transform: rotate(0);
+  }
+  88%,
+  100% {
+    transform: rotate(180deg);
+  }
+}
+@keyframes workSide {
+  0%,
+  12%,
+  88%,
+  100% {
+    transform: translateX(var(--x));
+  }
+  40%,
+  60% {
+    transform: translateX(calc(var(--x) * 0.8)) scale(0.62);
+  }
+}
+@keyframes workMiddle {
+  0%,
+  12%,
+  88%,
+  100% {
+    transform: scale(0.55);
+  }
+  40%,
+  60% {
+    transform: scale(1);
+  }
+}
+.chat .working-words {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+:root[data-reduced='false'] .chat .working-words {
+  --ink: var(--muted-foreground);
+  --shine: var(--foreground);
+  animation:
+    workFade 0.25s ease-in-out,
+    workSweep 3s linear infinite;
+  background-image: linear-gradient(120deg, var(--ink) 37.5%, var(--shine) 50%, var(--ink) 62.5%);
+  background-size: 400% 100%;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+:root[data-reduced='false']:not(.dark) .chat .working-words {
+  --shine: color-mix(in srgb, var(--muted-foreground) 30%, white);
+}
+@keyframes workFade {
+  from {
+    opacity: 0;
+  }
+}
+/* Still for a moment, one sweep, still again. */
+@keyframes workSweep {
+  0%,
+  15% {
+    background-position: 83.333% center;
+    animation-timing-function: cubic-bezier(0.714, 0.121, 0.211, 0.888);
+  }
+  85%,
+  100% {
+    background-position: 16.667% center;
+  }
+}
+.chat .working-time {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.8;
+}
+.chat .working-time::before {
+  content: '·';
+  margin-right: 8px;
+}

@@ -1,4 +1,4 @@
-/* 2F (Ali 12-17 16:15): equal header lines, indent, hover, limits and computer */
+/* 2F (12-17 16:15): equal header lines, indent, hover, limits and computer */
 main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:border-box!important;height:48px!important;min-height:48px!important;padding-top:0!important;padding-bottom:0!important;border-bottom:1px solid var(--border)}
 .am-team .am-toolbar,.am-team .am-title,.sys-h{font-size:14px!important}
 @media(min-width:2300px){.am-list .am-title{height:40px!important;min-height:40px!important;border-bottom-width:.8334px;font-size:11.667px!important}}
@@ -10,14 +10,6 @@ main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:bo
 .am-task:before{left:40px}
 .am-task:hover:before,.am-area:hover:before{opacity:.055}
 /* hover on an agent: one calm surface with room around the mark, the two lines and the arrow */
-.am-team .am-node[data-slot],.am-team .am-node[data-slot]:hover,.am-team .am-node[data-slot][data-current=true]:hover{background:none!important;box-shadow:none!important}
-.am-team .am-head{position:relative;isolation:isolate}
-.am-team .am-head:before{content:"";position:absolute;z-index:-1;inset:-7px -24px -7px -26px;border-radius:10px;background:var(--foreground);opacity:0;transition:opacity 140ms ease;pointer-events:none}
-.am-team .am-head:hover:before{opacity:.055}
-.am-team .am-head:has(.am-node:focus-visible):before{opacity:.07;outline:1.5px solid var(--ring)}
-.am-team .am-node[data-slot]:focus-visible{outline:none;box-shadow:none!important}
-.am-team .am-head strong{transition:color 140ms ease}.am-team .am-head:hover strong{color:var(--foreground)!important}
-.am-team .am-head:hover .am-dot,.am-team .am-head:hover .am-ring{box-shadow:none}.am-team .am-head:hover .am-mark svg{background:none}
 /* limits and computer */
 .sys{--ok:#2f9e57;--hi:#d99a1b;--max:#e0484b;--soft:color-mix(in srgb,var(--foreground) 10%,transparent);container-type:inline-size;background:var(--background);color:var(--foreground);font:12.5px/18px Geist,sans-serif;font-variant-numeric:tabular-nums}
 .dark .sys{--ok:#3fb56c;--hi:#e8ae3c;--max:#f0605f}
@@ -60,11 +52,8 @@ main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:bo
 @media(min-width:1100px) and (max-height:860px){.sys{max-height:70%}.sys-h{height:38px!important;min-height:38px!important}.sys-go{height:26px}.sys-b{padding:8px 16px 10px}.sys-note{margin-bottom:8px}.sys-note small{display:none!important}.sys-l{gap:10px 28px}.sys-r{margin-top:5px}.sys-r p{margin-bottom:2px}.sys-p{margin-bottom:2px}}
 .am-task:before{right:0}
 /* one unbroken line from a manager to its first helper */
-.am-branch>.am-content:has(+.am-children):before{display:none}
-.am-children>.am-branch:first-child:before{top:-48px}
-.am-children>.am-branch:first-child:last-child:before{height:52px}
 
-/* Ali 16:50: Computer runs along the bottom of the map, Limits under the checklist; one strip, the column line goes straight through */
+/* 16:50: Computer runs along the bottom of the map, Limits under the checklist; one strip, the column line goes straight through */
 .sys{container-type:normal;display:block}.sys-a,.sys-c{container-type:inline-size;min-width:0}
 @media(min-width:1100px){
 .sys{position:relative!important;right:auto;bottom:auto;width:auto;max-height:52%!important;flex:none;display:grid;grid-template-columns:66.667% 33.333%;border-left:0;overflow:auto}
@@ -76,44 +65,23 @@ main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:bo
 @media(min-width:1100px) and (max-width:1500px){.sys-c .sys-l{grid-template-columns:1fr}}
 
 /* no line inside a mark: lines start under it, marks sit on top, and keep their clear ring on hover too */
-.am-team .am-head{z-index:1}
-.am-root:has(+.am-columns):before{top:32px}
-.am-children>.am-branch:first-child:before{top:-40px}
-.am-children>.am-branch:first-child:last-child:before{height:44px}
-.am-team .am-head:hover .am-dot,.am-team .am-head:hover .am-ring{box-shadow:0 0 0 3px color-mix(in srgb,var(--foreground) 5.5%,var(--background))}
-.am-team .am-ring{box-shadow:0 0 0 3px var(--background)}
-.am-team .am-head:hover .am-mark svg{background:color-mix(in srgb,var(--foreground) 5.5%,var(--background))}
 .sys-s{overflow:hidden}
 
 /* 2G: agents come, go and get swapped */
-.am-team .am-node[data-slot]{position:relative}
-.am-team .am-node>.am-mark{left:-20px;top:3px}.am-team .am-root .am-node>.am-mark{left:-28px}
-.am-slot{display:grid;min-width:0}.am-slot>span{grid-area:1/1;min-width:0;display:block}
-.am-slot[data-swap]{overflow:clip;overflow-clip-margin:2px}
-.am-slot .am-old,.tabslot .am-old{pointer-events:none}
-[data-swap=magazine]>.am-old{animation:mag-out 340ms cubic-bezier(.55,0,.85,.35) both}
-[data-swap=magazine]>.am-new{animation:mag-in 460ms cubic-bezier(.2,.75,.25,1) 440ms both}
-[data-swap=slide]>.am-old{animation:sl-out 200ms cubic-bezier(.4,0,1,1) both}
-[data-swap=slide]>.am-new{animation:sl-in 300ms cubic-bezier(.2,0,0,1) 160ms both}
-@keyframes mag-out{0%{transform:none}16%{transform:translateY(-3px)}85%{opacity:1}100%{transform:translateY(112%);opacity:0}}
-@keyframes mag-in{0%{transform:translateY(112%);opacity:0}12%{opacity:1}62%{transform:translateY(-4px)}82%{transform:translateY(1px)}100%{transform:none;opacity:1}}
-@keyframes sl-out{to{transform:translateX(-14px);opacity:0}}@keyframes sl-in{from{transform:translateX(14px);opacity:0}to{transform:none;opacity:1}}
+
+
+
 /* the click when it seats: the dot jumps once, a ring leaves it, the line under it lights up */
-.am-mark[data-seat=true]{animation:seat 420ms cubic-bezier(.2,0,0,1) 700ms both}
-.am-mark[data-seat=true]:after{content:"";position:absolute;inset:4px;border-radius:50%;border:1px solid var(--foreground);opacity:0;animation:seat-ring 620ms cubic-bezier(.2,0,0,1) 720ms forwards}
-@keyframes seat{0%{transform:none}35%{transform:scale(1.5)}100%{transform:none}}
-@keyframes seat-ring{0%{transform:none;opacity:.8}100%{transform:scale(2.6);opacity:0}}
-.am-tree:has(.am-mark[data-seat=true]) .am-root:before,.am-tree:has(.am-mark[data-seat=true]) .am-columns:before,.am-tree:has(.am-mark[data-seat=true]) .am-columns:after,.am-tree:has(.am-mark[data-seat=true]) .am-columns>div>.am-branch:before{animation:lit 900ms ease-out 760ms both}
-@keyframes lit{25%{filter:brightness(2.4)}100%{filter:none}}
+
+
+
 /* leaving: the words go first, then the line draws back, then the gap closes */
-.am-branch[data-leaving]>.am-content{animation:sl-fade 200ms ease both}
-.am-branch[data-leaving]>.am-arc path{stroke-dasharray:1;animation:am-undraw 240ms cubic-bezier(.4,0,1,1) 100ms both}
-@keyframes sl-fade{to{opacity:0}}@keyframes am-undraw{from{stroke-dashoffset:0}to{stroke-dashoffset:1}}
+
 .tab{overflow:hidden}.tabslot{display:grid;overflow:clip;overflow-clip-margin:4px}.tabslot>span{grid-area:1/1;display:inline-flex;align-items:center;gap:inherit;column-gap:.5rem}
-header .reload{margin-left:.5rem}.reload[data-on=true]{opacity:1!important}.reload[data-on=true] svg{animation:turn 1s linear infinite}@keyframes turn{to{transform:rotate(360deg)}}
+header .reload{margin-left:.5rem}.reload[data-on=true]{opacity:1!important}
 .carry{display:flex;align-items:center;gap:12px;margin:1.25rem 0;color:var(--muted-foreground);font-size:.75rem;animation:am-in 320ms both}.carry:before,.carry:after{content:"";flex:1;border-top:1px solid var(--border)}
 .pair.note{animation:am-in 320ms cubic-bezier(.2,0,0,1) both}
-@media(prefers-reduced-motion:reduce){.am-old{display:none!important}.am-slot *,.tabslot *,.reload svg,.carry,.pair.note{animation:none!important}}
+@media(prefers-reduced-motion:reduce){.tabslot *,.reload svg,.carry,.pair.note{animation:none!important}}
 header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 12.5px/1 Geist,sans-serif;gap:6px}header .reload svg{width:14px;height:14px}
 @media(min-width:2300px){header .reload[data-slot]{height:32px;padding:0 13px;font-size:14px;border-radius:8px}header .reload svg{width:16px;height:16px}}
 
@@ -135,7 +103,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 .am-detail p{margin:0 0 10px}.am-detail .am-meta{color:var(--muted-foreground);font-size:12px;margin:2px 0 10px 24px}
 .am-detail h4{margin:0 0 1px;font-size:12px;font-weight:500;color:var(--muted-foreground)}
 .am-detail footer{display:flex;align-items:center;margin:4px -8px 0;padding:6px 0 0;border-top:1px solid var(--border)}.am-detail footer svg{width:14px;height:14px}
-.am-detail .am-box{display:grid;place-items:center;position:relative;width:16px;height:16px;flex:none}.am-detail .am-build{position:absolute;inset:0;color:var(--muted-foreground)}.am-detail .am-build rect{animation:am-stack 2s cubic-bezier(.2,0,0,1) infinite both}
+.am-detail .am-box{display:grid;place-items:center;position:relative;width:16px;height:16px;flex:none}
 .am-detail .am-text{display:inline}
 @media(min-width:2300px){.am-detail{zoom:1.12;--z:1.12}}
 @media(prefers-reduced-motion:reduce){.am-detail{animation:none!important}.am-detail rect{animation:none!important}}
@@ -144,11 +112,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 @container(min-width:800px){.sys-grid{grid-template-columns:1fr 1fr;gap:12px 32px}}
 .sys-c .sys-l{grid-template-columns:1fr!important}
 /* finished teams close, the rest glides; in the end only the Director stays */
-.am-columns{gap:0!important;transition:padding-top 360ms cubic-bezier(.2,0,0,1)}
-.am-columns>div{flex:1 1 0!important;transition:flex-grow 420ms cubic-bezier(.2,0,0,1),margin-left 420ms cubic-bezier(.2,0,0,1)}
-.am-columns>div:empty{flex-grow:.0001!important}.am-columns[data-pair=true]>div+div{margin-left:28px}
-.am-root[data-alone=true]:before,.am-branch:has(+.am-branch[data-leaving]:last-child):before{animation:line-up 420ms cubic-bezier(.4,0,.2,1) 120ms both}
-@keyframes line-up{from{clip-path:inset(0 0 0 0)}to{clip-path:inset(0 0 calc(100% - 4px) 0)}}
+
 .am-team .am-task .am-text{flex:0 1 auto}
 .am-detail footer button[data-slot]{height:28px!important;padding:0 8px!important;font:500 12.5px/1 Geist,sans-serif!important;border-radius:7px!important}
 
@@ -167,9 +131,8 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 .am-area.am-sub:before{right:0}.am-task>small{padding-left:6px}
 
 /* an area that is not being worked on keeps its mark, quiet, so the names line up */
-.am-area .am-idle{width:16px;height:16px;color:var(--muted-foreground);opacity:.32}
 
-/* Ali 18:35: stretch the panes. Three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
+/* 18:35: stretch the panes. Three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
 .drag{position:fixed;z-index:60;touch-action:none;background:transparent}
 .drag:after{content:"";position:absolute;background:var(--foreground);opacity:0;transition:opacity 120ms ease}
 .drag.x{width:9px;margin-left:-4px;cursor:col-resize}.drag.x:after{left:4px;top:0;bottom:0;width:1px}
@@ -186,19 +149,11 @@ main[data-cut]{grid-template-columns:minmax(0,calc(var(--chat)*1%)) minmax(0,1fr
 }
 @media(max-width:1099px){.drag{display:none}}
 
-/* Ali 18:50: the line between chat and map is the same line as every other one (it was the page colour showing through a gap, nearly white in light) */
+/* 18:50: the line between chat and map is the same line as every other one (it was the page colour showing through a gap, nearly white in light) */
 main{gap:0!important}main>aside{border-left:1px solid var(--border)}
 @media(max-width:1099px){main>aside{border-left:0;border-top:1px solid var(--border)}}
 
-/* Ali 18:55: managers started by hand stay on until removed */
-.am-team .am-kept{color:var(--muted-foreground);font-size:11.5px;font-weight:400;white-space:nowrap}
-.am-team .am-kept:before{content:"";display:inline-block;width:5px;height:5px;border-radius:50%;margin-right:5px;vertical-align:1.5px;background:currentColor;opacity:.7}
-.am-team .am-head .am-remove[data-slot]{position:absolute;right:0;top:26px;z-index:2;height:20px!important;width:auto!important;min-width:0!important;white-space:nowrap;overflow:visible!important;padding:0!important;border-radius:4px!important;background:none!important;box-shadow:none!important;font:400 11.5px/20px Geist,sans-serif!important;color:var(--muted-foreground);opacity:0;transition:opacity 120ms ease,color 120ms ease}
-.am-team .am-head .am-remove[data-slot]:before,.am-team .am-head .am-remove[data-slot]:after{display:none!important}
-.am-team .am-head:hover .am-remove,.am-team .am-head:focus-within .am-remove,.am-team .am-remove[aria-expanded=true],.am-team .am-node[data-current=true]~.am-remove{opacity:1}
-.am-team .am-head .am-remove[data-slot]:hover,.am-team .am-head .am-remove[aria-expanded=true]{color:var(--foreground);background:none!important;text-decoration:underline;text-underline-offset:3px;text-decoration-color:color-mix(in srgb,var(--foreground) 40%,transparent)}
-.am-ask{display:flex;align-items:center;gap:4px;padding:2px 0 6px 0;font-size:12px;color:var(--muted-foreground)}.am-ask span{flex:1;min-width:0}
-.am-team .am-ask button[data-slot]{height:24px!important;padding:0 8px!important;font:500 12px/1 Geist,sans-serif!important}.am-team .am-ask .am-go{color:var(--destructive,#dc2626)}
+/* 18:55: managers started by hand stay on until removed */
 .am-team .am-add[data-slot]{gap:4px}.am-team .am-add svg{width:14px;height:14px}
 .am-new-manager{width:min(320px,calc(100vw - 16px))!important;left:auto!important;display:grid;gap:10px;padding:14px 16px 12px!important}
 .am-new-manager>strong{font-size:14px}
@@ -245,3 +200,20 @@ main{gap:0!important}main>aside{border-left:1px solid var(--border)}
 .terminal-mode .am-scroll,.terminal-mode .am-toolbar{opacity:.6;pointer-events:none}
 .terminal-note{position:absolute;left:0;right:0;top:60px;z-index:4;text-align:center;color:var(--muted-foreground);pointer-events:none;font-size:var(--text-sm)}
 .am-team{position:relative}
+
+/* Done by subject: a closed row per subject; its heading stays at the top while its items scroll */
+.am-done[data-settled=true]>.am-fold[data-open=true]>div{overflow:visible}
+.am-done .am-subject{position:relative;overflow:visible}
+.am-team .am-area.am-subject-head[data-slot]{position:sticky;top:48px;z-index:1;width:100%;max-width:100%;box-sizing:border-box;height:30px;padding-left:24px!important;background:var(--background);isolation:isolate}
+@media(min-width:2300px){.am-team .am-area.am-subject-head[data-slot]{top:40px}}
+.am-subject-head:before{left:16px;right:0}
+.am-team .am-subject-head strong{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600;color:var(--foreground)}
+.am-subject-head small{margin-left:auto;flex:none;padding-left:8px;font-variant-numeric:tabular-nums;color:var(--muted-foreground)}
+.am-subject-head .am-new-tag+small{margin-left:0}.am-subject-head .am-new-tag{margin-left:auto}
+.am-subject-head .am-when{font-weight:400}
+.am-subject-items{padding:0 0 4px 12px}
+.am-day{padding:8px 0 2px 36px;font:500 11px/16px Geist,sans-serif;letter-spacing:.02em;color:var(--muted-foreground);user-select:none}
+.am-team .am-more[data-slot]{height:28px;margin:2px 0 0 36px;padding:0 8px!important;font:500 12px/1 Geist,sans-serif;color:var(--muted-foreground)}
+@media(prefers-reduced-motion:reduce){.am-done .am-fold{transition:none}}
+.am-done .am-fold{grid-template-columns:minmax(0,1fr)}.am-done .am-fold>div{min-width:0}
+.am-team .am-list .am-subject-head strong{padding-right:0;margin-right:0}

@@ -1,19 +1,23 @@
-import { claudeContext } from './native'
+import { sessionArgs, sessionHooks } from './session-hooks'
+import { lifetime } from './program-lifetime'
+import { claudeContext } from './claude-context'
 import { servers } from './connectors-data'
 import { program } from './program'
+import type { Turns } from './hooks'
 import { claudeFrame } from './claude'
-import type { Frame } from './frame'
+import type { Frame, Event } from './frame'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { launchProgram, providerPath, portable, stopProgram } from './runtime'
 import { jobRows, reportJob } from '../main/memory/map-computer'
-import { registerAgentProcess, noteAgentProcessChat } from '../main/memory/agent-process-registry'
+import { chatProcess } from '../main/memory/agent-process-registry'
 import { codexActivity } from './activity'
 import { observe } from './usage'
 import { content } from './upload'
+import { sendQueue } from './send-queue'
+import { codexApproval, codexThreadPermissions } from './codex-review'
+import { claudeMcpConfig, codexMcpConfig } from './director-mcp'
 import type { Stored, Chat } from './shared'
-
-import type { Event } from './frame'
 export type { Event } from './frame'
 export function provider(
   folder: string,
@@ -22,32 +26,29 @@ export function provider(
   receive: (e: Event) => void,
   resume?: string,
   role?: string,
-  initial: Stored[] = []
+  initial: Stored[] = [],
+  turns?: Turns,
+  autoReview = true
 ) {
   if (node.interactive) {
-    return program(folder, node, prompt, receive, resume, role)
+    return program(folder, node, prompt, receive, resume, role, turns, autoReview)
   }
+  const permissions = codexThreadPermissions(autoReview)
   let seeking = !!resume
   const token = randomUUID()
   const claude = node.agent === 'claude'
-  const args = claude
-    ? [
-        '-p',
-        ...(resume ? ['--resume', resume] : []),
-        '--verbose',
-        '--include-partial-messages',
-        '--input-format',
-        'stream-json',
-        '--output-format',
-        'stream-json',
-        '--permission-prompt-tool',
-        'stdio',
-        ...(node.model ? ['--model', node.model] : []),
-        ...(node.effort ? ['--effort', node.effort] : [])
-      ]
-    : ['app-server', '--listen', 'stdio://']
+  const args = [
+    ...sessionArgs(node, folder, resume, !!turns),
+    ...(claude ? claudeMcpConfig(folder) : codexMcpConfig(folder))
+  ]
   const child = launchProgram(folder, node.agent, args, 'session', token)
+  let thread = ''
   let closed = false
+  const off = sessionHooks(token, node, turns, () => thread || resume, {
+    folder,
+    changed: () => !closed && receive({ handed: true }),
+    receive
+  })
   const status = portable ? child.stderr : child.stdio[3]
   if (status && 'read' in status) {
     createInterface({ input: status }).on('line', (line) => {
@@ -60,19 +61,15 @@ export function provider(
       }
     })
   }
-  const finished = new Promise<boolean>((resolve) => {
-    child.once('exit', (code) => resolve(code === 0))
-    child.once('error', () => resolve(false))
-  })
-  const unlink = child.pid ? registerAgentProcess(child.pid) : () => {}
-  if (child.pid) {
-    noteAgentProcessChat(child.pid, node.id)
-  }
+  const life = lifetime(child, stop, 3800)
+  const tracking = chatProcess(child.pid ?? 0, node.id)
+  const unlink = tracking.unlink
   function stop() {
     if (closed) {
       return
     }
     closed = true
+    off?.()
     unlink()
     if (child.pid) {
       jobRows.delete(child.pid)
@@ -86,23 +83,27 @@ export function provider(
   }
   let queued = ''
   let pending = initial
-  let thread = '',
-    id = 2
+  let id = 2
   const notify = (method: string, params: unknown) => send({ method, params, id: ++id })
-  function ask(text: string, files: Stored[] = []) {
+  const ask = sendQueue(sendContent, receive, () => closed)
+  async function sendContent(text: string, files: Stored[] = []) {
     if (claude) {
       send({
         type: 'user',
-        message: { role: 'user', content: content(text, files, folder, true) },
+        message: { role: 'user', content: await content(text, files, folder, true) },
         parent_tool_use_id: null,
         session_id: ''
       })
     } else if (thread) {
-      notify('turn/start', {
-        threadId: thread,
-        input: content(text, files, folder, false),
-        ...(node.effort ? { effort: node.effort } : {})
-      })
+      const input = await content(text, files, folder, false)
+      if (!closed) {
+        notify('turn/start', {
+          threadId: thread,
+          input,
+          ...(node.effort ? { effort: node.effort } : {})
+        })
+        receive({ submitted: true })
+      }
     } else {
       queued = text
       pending = files
@@ -126,6 +127,10 @@ export function provider(
   const startup = new Map<string, string>()
   const context = claudeContext()
   function handle(f: Frame) {
+    if (claude && seeking && f.session_id && f.session_id !== resume) {
+      receive({ rejected: true })
+      return
+    }
     if (
       claude
         ? ['user', 'assistant', 'system', 'result'].includes(f.type ?? '')
@@ -164,13 +169,14 @@ export function provider(
       ) {
         seeking = false
         if (f.session_id || f.model) {
+          thread ||= f.session_id || ''
           receive({ conversation: f.session_id, model: f.model })
         }
       }
       claudeFrame(f, receive, send)
       return
     }
-    if (seeking && f.id === 2 && f.error) {
+    if (seeking && f.id === 2 && f.error && !/approval|permission|sandbox/i.test(f.error.message)) {
       receive({ rejected: true })
       return
     }
@@ -188,10 +194,22 @@ export function provider(
         params: {
           ...(resume ? { threadId: resume } : {}),
           cwd: providerPath(folder),
+          ...permissions,
           ...(node.model ? { model: node.model } : {})
         }
       })
     } else if (f.id === 2 && !f.method && typeof f.result === 'object' && f.result?.thread) {
+      const reviewer = f.result.approvalsReviewer ?? 'user'
+      if (
+        reviewer !== permissions.approvalsReviewer &&
+        !(autoReview && reviewer === 'guardian_subagent')
+      ) {
+        receive({
+          failure:
+            'Codex could not use the review setting. Check your Codex version and permissions.'
+        })
+        return
+      }
       thread = f.result.thread.id
       if (resume && thread !== resume) {
         receive({ rejected: true })
@@ -232,20 +250,7 @@ export function provider(
           : { failure: 'Turn stopped or failed.' }
       )
     }
-    if (f.method && f.id != null) {
-      if (
-        ['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(
-          f.method
-        )
-      ) {
-        receive({
-          question: JSON.stringify(f.params),
-          answer: (ok) => send({ id: f.id, result: { decision: ok ? 'accept' : 'decline' } })
-        })
-      } else {
-        send({ id: f.id, error: { code: -32601, message: 'Unsupported request' } })
-      }
-    }
+    codexApproval(f, receive, send)
   }
   function failed() {
     if (!closed) {
@@ -289,9 +294,7 @@ export function provider(
     ask,
     stop,
     readLimits,
-    finish: async () => {
-      stop()
-      return Promise.race([finished, new Promise<boolean>((r) => setTimeout(() => r(false), 3800))])
-    }
+    identify: tracking.identify,
+    ...life
   }
 }

@@ -1,0 +1,152 @@
+.share-panel {
+  width: min(520px, calc(100vw - 48px));
+}
+.share-panel :is(p, small) {
+  display: block;
+  margin: 6px 0 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+.share-panel p[role='alert'],
+.share-panel small[role='alert'] {
+  color: var(--destructive);
+}
+.share-panel b {
+  color: var(--foreground);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+.share-panel label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 14px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.share-panel :is(input:not([type='checkbox']), select) {
+  width: 100%;
+  min-width: 0;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+.share-panel form > input {
+  margin-top: 14px;
+}
+.share-link {
+  display: flex;
+  gap: 8px;
+}
+.share-link input {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+}
+.share-panel .share-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: var(--foreground);
+}
+.share-panel > .screen-toggle {
+  width: fit-content;
+  margin-top: 14px;
+}
+.share-panel .line {
+  align-items: center;
+  justify-content: space-between;
+}
+.share-head {
+  display: block;
+  margin-top: 18px;
+  font-size: var(--text-sm);
+}
+.share-device {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: var(--text-sm);
+}
+.share-device small {
+  flex: 1;
+  margin: 0;
+}
+.remote-mark {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+  white-space: nowrap;
+}
+.remote-mark b {
+  flex: none;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--muted);
+  color: var(--muted-foreground);
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 500;
+}
+.remote-state {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+.remote-state:not(.remote-banner) {
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+.remote-state b {
+  color: var(--foreground);
+  font-family: var(--font-mono);
+}
+.remote-banner {
+  flex: none;
+  flex-direction: row;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: var(--text-xs);
+}
+/* Where the tab strip is narrow the monitor icon of the tab and its tooltip carry the mark alone. */
+@media (max-width: 1800px) {
+  .remote-word {
+    display: none;
+  }
+}
+.remote-delay {
+  flex: none;
+  color: var(--muted-foreground);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.chat > .remote-delay {
+  display: none;
+}
+.share-firewall {
+  margin-top: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.share-panel .share-firewall p {
+  margin: 0;
+  color: var(--foreground);
+}
+.share-panel .share-firewall .line {
+  margin-top: 10px;
+  justify-content: flex-end;
+  gap: 8px;
+}

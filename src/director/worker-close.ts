@@ -1,17 +1,53 @@
-import { releaseSlot } from './capacity'
 import { add, type Chat, type View } from './shared'
 import { releaseChildren, retire } from './native'
+import { keepHandedIn, toRead } from './answer'
 import type { provider } from './provider'
-import type { flags } from './commands'
+import { letGo } from './claims'
+import { removeCopy } from './copies'
+import { boards } from './starts'
+/** Its copy goes once everything in it is in the project; until then it stays, and why is said. */
+export async function dropCopy(
+  view: View,
+  n: Chat,
+  tell?: (n: Chat, text: string) => void,
+  after = 1500
+) {
+  const copy = n.task?.copy
+  if (!copy || copy.joined) {
+    return
+  }
+  // The row leaves the map first.
+  await new Promise((done) => setTimeout(done, after))
+  const { removed, why } = await removeCopy(boards(), n).catch((e: unknown) => ({
+    removed: false,
+    why: [e instanceof Error ? e.message : 'git gave no answer']
+  }))
+  if (removed) {
+    copy.joined = Date.now()
+  } else if (n.archived) {
+    tell?.(
+      n,
+      `left its work in ${copy.folder}, branch ${copy.branch}: ${why.join('; ')}. Join that branch into your project; the copy is removed by itself then.`
+    )
+  }
+}
 export function closers(
   view: View,
   clients: Map<string, ReturnType<typeof provider>>,
   update: () => void,
   close: (n: Chat) => void,
-  changing: (id: string) => boolean
+  changing: (id: string) => boolean,
+  tell?: (n: Chat, text: string) => void
 ) {
-  async function finish(n: Chat, reason: string, automatic = false) {
-    if (n.kept || !n.parent || n.archived || n.closing || n.retired || n.helper || changing(n.id)) {
+  async function finish(n: Chat, reason: string, automatic = false, force = false) {
+    if (
+      n.kept ||
+      !n.parent ||
+      n.archived ||
+      n.retired ||
+      n.helper ||
+      (!force && (n.closing || changing(n.id)))
+    ) {
       throw new Error(
         'Choose an active helper for worker-stop. Use manager-remove for an always on Manager.'
       )
@@ -21,13 +57,12 @@ export function closers(
     }
     n.closing = true
     const client = clients.get(n.id)
-    if (client && !(await client.finish())) {
+    if (client && !(await client.finish()) && !force) {
       n.closing = false
       n.line = 'Could not verify closure'
       update()
       throw new Error('Could not verify that the helper stopped.')
     }
-    releaseSlot(n.slot)
     close(n)
     releaseChildren(view, n, update)
     n.tasks = 0
@@ -35,37 +70,21 @@ export function closers(
     n.state = automatic ? 'Done' : 'Stopped'
     n.line = 'Closed'
     const parent = view.board.nodes.find((p) => p.id === n.parent)
-    const result = n.messages.findLast((m) => m.from === n.name && !m.tool)?.text
-    if (parent) {
-      add(parent, automatic ? result || 'Finished' : `Closed. ${reason}`, n.name)
+    const result = n.task?.result ?? n.messages.findLast((m) => m.from === n.name && !m.tool)?.text
+    if (!automatic && parent) {
+      add(parent, `Closed. ${reason}`, n.name)
     }
+    letGo(n)
     retire(view, n, update)
+    void dropCopy(view, n, tell)
     update()
     return { closed: n.id, reason, result }
   }
-  function stop(actor: Chat, arg: ReturnType<typeof flags>) {
-    const id = arg('id', false),
-      name = arg('name', false)
-    const rows = view.board.nodes.filter(
-      (x) =>
-        x.parent &&
-        !x.kept &&
-        !x.archived &&
-        !x.retired &&
-        (x.parent === actor.id || !actor.parent) &&
-        (id ? x.id === id : x.name === name)
-    )
-    if (rows.length !== 1) {
-      throw new Error(
-        'Use worker-stop --id ID --reason "Finished" for one of your helpers. Use manager-remove --name for a Manager.'
-      )
-    }
-    if (rows[0].observed) {
-      throw new Error(
-        'Use the program’s own stop tool for its native task. worker-stop controls Director helpers.'
-      )
-    }
-    return finish(rows[0], arg('reason', false) || 'Stopped by owner')
+  /** At once, not when its program is closed: the parent may go on with it now. */
+  function handed(n: Chat, report: string) {
+    keepHandedIn(n, report)
+    toRead(n)
+    update()
   }
-  return { stop, finish }
+  return { finish, handed }
 }

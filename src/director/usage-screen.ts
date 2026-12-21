@@ -1,6 +1,40 @@
 import { Terminal } from '@xterm/headless'
 
 const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
+export function resetTime(row: string, now: number) {
+  return reset(/^resets\s/i.test(row) ? row : `Resets ${row}`, now) ?? clock(row, now)
+}
+function clock(row: string, now: number) {
+  const m = row.match(/^(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([A-Za-z_+\-/0-9]+)\)/i)
+  if (!m || +m[1] < 1 || +m[1] > 12) {
+    return null
+  }
+  try {
+    const f = new Intl.DateTimeFormat('en-US', {
+      timeZone: m[4],
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23'
+    })
+    const want = ((+m[1] % 12) + (m[3].toLowerCase() === 'pm' ? 12 : 0)) * 60 + +(m[2] ?? 0)
+    const at = Math.floor(now / 60000) * 60000
+    for (let i = 1; i <= 1440; i++) {
+      const t = at + i * 60000
+      const p = Object.fromEntries(
+        f.formatToParts(t).map(({ type, value }) => [type, Number(value)])
+      )
+      if (p.hour * 60 + p.minute === want) {
+        return {
+          resetsAt: t,
+          resetDescription: `${m[1]}${m[2] ? `:${m[2]}` : ''} ${m[3].toUpperCase()}`
+        }
+      }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
 function reset(row: string, now: number) {
   const match = row.match(
     /Resets\s+([A-Z][a-z]{2})\s+(\d{1,2}),\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)\s*\(([A-Za-z_+\-/0-9]+)\)/i
@@ -114,6 +148,21 @@ export function usageScreen() {
         term.buffer.active.getLine(term.buffer.active.baseY + i)?.translateToString(true)
       ).join('\n')
     },
+    /** The same rows without what nobody typed: faint hints and the cursor's own cell. */
+    solid() {
+      const cell = term.buffer.active.getNullCell()
+      return Array.from({ length: term.rows }, (_, y) => {
+        const line = term.buffer.active.getLine(term.buffer.active.baseY + y)
+        let row = ''
+        for (let x = 0; line && x < term.cols; x++) {
+          line.getCell(x, cell)
+          if (cell.getWidth()) {
+            row += cell.isDim() || cell.isInverse() ? ' ' : cell.getChars() || ' '
+          }
+        }
+        return row.trimEnd()
+      }).join('\n')
+    },
     dispose() {
       term.dispose()
     }
@@ -174,4 +223,36 @@ export function idlePrompt(screen: string) {
     footer.length === 1 &&
     !/esc to interrupt/i.test(footer[0])
   )
+}
+
+function claudeBanner(screen: string) {
+  const text = screen.replaceAll('\u00a0', ' ')
+  const banner = text.match(
+    /^[ ▐▛█▜]*Claude Code v[\d.]+\s*\n[ ▝▜█▀]*(Haiku|Sonnet|Opus|Fable) (\d+(?:\.\d+)?)(?: with (low|medium|high|xhigh|max) effort)? · /im
+  )
+  const effort = (
+    banner?.[3] ??
+    text.match(/^ *● +(low|medium|high|xhigh|max) +· +\/effort\s*\n *─{8,}\s*\n *❯/im)?.[1]
+  )?.toLowerCase()
+  if (banner) {
+    const model = `claude-${banner[1].toLowerCase()}-${banner[2].replace('.', '-')}`
+    return effort ? { model, effort } : { model }
+  }
+  return effort ? { effort } : undefined
+}
+
+export function observeBanner(
+  agent: string,
+  receive: (e: { reported: NonNullable<ReturnType<typeof claudeBanner>> }) => void
+) {
+  let seen = false
+  return (parser: ReturnType<typeof usageScreen>) => {
+    if (!seen && agent === 'claude') {
+      const reported = claudeBanner(parser.text())
+      if (reported) {
+        seen = true
+        receive({ reported })
+      }
+    }
+  }
 }

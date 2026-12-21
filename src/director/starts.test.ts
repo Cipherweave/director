@@ -1,0 +1,272 @@
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import type * as Copies from './copies'
+
+const full = vi.hoisted(() => ({ why: '', asked: 0 }))
+vi.mock('./capacity', () => {
+  class CapacityError extends Error {}
+  return {
+    CapacityError,
+    releaseSlot: () => undefined,
+    checkStart: async () => {
+      full.asked++
+      if (full.why) {
+        throw new CapacityError(full.why)
+      }
+      return { memory: 1, slot: 1 }
+    }
+  }
+})
+const looks = vi.hoisted(() => ({ project: 0 }))
+vi.mock('./copies', async (actual) => {
+  const real = await actual<typeof Copies>()
+  return {
+    ...real,
+    project: (...args: Parameters<typeof real.project>) => {
+      looks.project++
+      return real.project(...args)
+    }
+  }
+})
+import { beforeEdit } from './edits'
+import { handIn } from './task'
+import { dropCopy } from './worker-close'
+import { open, waiting } from './starts'
+import { workers } from './workers'
+import { flags } from './commands'
+import type { Hook } from './program-events'
+import type { Chat, View } from './shared'
+
+let folder = ''
+const git = (at: string, ...args: string[]) =>
+  execFileSync('git', ['-C', at, '-c', 'user.name=t', '-c', 'user.email=t@t', ...args]).toString()
+beforeEach(() => {
+  folder = realpathSync(mkdtempSync(join(tmpdir(), 'starts-')))
+  full.why = ''
+  full.asked = 0
+})
+afterEach(() => {
+  open.clear()
+  vi.useRealTimers()
+  rmSync(folder, { recursive: true, force: true })
+})
+
+function setup(settings = {}, project = 'project') {
+  const node = (id: string, parent: string | null, depth: number, more = {}) =>
+    ({
+      id,
+      parent,
+      name: id,
+      agent: 'claude',
+      model: '',
+      state: 'Idle',
+      line: '',
+      start: 0,
+      depth,
+      messages: [],
+      ...more
+    }) as unknown as Chat
+  const boss = node('Web', 'Director', 1, { kept: true, interactive: true })
+  const view = {
+    available: ['claude'],
+    folder: join(folder, project),
+    dataPath: join(folder, 'data'),
+    settings,
+    board: { run: 'r', nodes: [node('Director', null, 0), boss], areas: [] }
+  } as unknown as View
+  execFileSync('mkdir', ['-p', view.folder])
+  const launched: string[] = []
+  const clients = new Map([['Web', { token: 'Web', finish: async () => true }]])
+  const told: string[] = []
+  const team = workers(
+    view,
+    () => undefined,
+    clients as never,
+    (n, text) => {
+      launched.push(`${n.name}: ${text}`)
+      n.state = 'Working'
+    },
+    () => ({ queued: false }),
+    () => undefined,
+    () => false,
+    () => undefined,
+    {
+      tell: (n: Chat, t: string) => void told.push(`${n.name} ${t}`),
+      ask: () => undefined,
+      tick: () => undefined
+    }
+  )
+  const start = (name: string, ...more: string[]) =>
+    team.route(
+      boss,
+      'worker-start',
+      flags(['--task-title', name, '--spec', `do ${name}`, ...more])
+    ) as Promise<{ waiting?: string }>
+  const of = (name: string) => view.board.nodes.find((n) => n.name === name)!
+  return { view, team, start, launched, told, of }
+}
+const edit = (file: string) =>
+  ({
+    hook_event_name: 'PreToolUse',
+    session_id: '',
+    tool_name: 'Edit',
+    tool_input: { file_path: file }
+  }) as Hook
+/** Lets the queue take its next look. */
+async function later(team: ReturnType<typeof setup>['team'], ms = 11000) {
+  vi.setSystemTime(Date.now() + ms)
+  team.tick()
+  await new Promise((done) => setImmediate(done))
+  await new Promise((done) => setTimeout(done, 60))
+}
+const clock = () => vi.useFakeTimers({ toFake: ['Date'] })
+
+it('no room: it waits in the order it came, and starts by itself', async () => {
+  clock()
+  const s = setup()
+  full.why = 'Memory is full.'
+  expect((await s.start('One', '--reads', 'yes')).waiting).toBe(
+    'Waiting for room, 1 of 1. Memory is full.'
+  )
+  expect((await s.start('Two', '--reads', 'yes')).waiting).toMatch(/2 of 2/)
+  expect(s.launched).toEqual([])
+  full.why = ''
+  await later(s.team)
+  expect(s.launched).toHaveLength(1)
+  expect(s.launched[0]).toMatch(/^One: do One\n\nWhen it is finished/)
+  await later(s.team)
+  expect(s.launched).toHaveLength(2)
+  expect(waiting(s.view)).toEqual([])
+})
+
+it('only told, or off: a start without room is refused as before', async () => {
+  const s = setup({ team: 'tell' })
+  full.why = 'Memory is full.'
+  await expect(s.start('One', '--reads', 'yes')).rejects.toThrow('Memory is full.')
+  expect(s.view.board.nodes).toHaveLength(2)
+})
+
+it('without git one writer per file: the second waits until the first hands in', async () => {
+  clock()
+  const s = setup()
+  writeFileSync(join(s.view.folder, 'Budget.xlsx'), 'x')
+  await s.start('Ana', '--files', 'Budget.xlsx')
+  expect((await s.start('Ben', '--files', 'Budget.xlsx')).waiting).toMatch(
+    /^Waiting: Budget.xlsx is with Ana since/
+  )
+  expect((await s.start('Cleo', '--files', 'Notes.docx')).waiting).toBeUndefined()
+  expect((await s.start('Dan', '--reads', 'yes')).waiting).toBeUndefined()
+  handIn(s.view.board, s.of('Ana'), 'done')
+  await later(s.team)
+  expect(s.launched.map((l) => l.split(':')[0])).toEqual(['Ana', 'Cleo', 'Dan', 'Ben'])
+})
+
+it('an edit of a taken file is held with words, a free one joins the list', async () => {
+  const s = setup()
+  await s.start('Ana', '--files', 'a.txt')
+  await s.start('Ben', '--files', 'b.txt')
+  const ben = s.of('Ben')
+  expect(await beforeEdit(s.view, ben, edit(join(s.view.folder, 'a.txt')))).toEqual({
+    deny: expect.stringMatching(/^a.txt is with Ana since .*Do another part or ask your manager/)
+  })
+  expect(await beforeEdit(s.view, ben, edit('c.txt'))).toBeUndefined()
+  expect(ben.task!.files!.map((f) => f.path.split('/').at(-1))).toEqual(['b.txt', 'c.txt'])
+})
+
+it('words for one that waits go in with its task', async () => {
+  const s = setup()
+  full.why = 'Full.'
+  await s.start('One', '--reads', 'yes')
+  const { toTask } = await import('./starts')
+  expect(toTask(s.of('One'), 'and be quick', 'You')).toBe(true)
+  expect(s.of('One').task!.wish!.spec).toMatch(/and be quick$/)
+})
+
+it('a git project: own copy and branch, gone only when joined', async () => {
+  const s = setup()
+  const at = s.view.folder
+  git(at, 'init', '-q', '-b', 'main')
+  writeFileSync(join(at, 'a.txt'), '1')
+  git(at, 'add', '.')
+  git(at, 'commit', '-qm', 'one')
+  await s.start('Ana')
+  await s.start('Ben')
+  const [ana, ben] = [s.of('Ana'), s.of('Ben')]
+  expect(s.launched[0]).toContain('You work in your own copy of the project')
+  expect(ana.folder).not.toBe(ben.folder)
+  // Its own copy is free, the project's folder is not its place.
+  expect(await beforeEdit(s.view, ana, edit(join(ana.folder!, 'a.txt')))).toBeUndefined()
+  expect(await beforeEdit(s.view, ana, edit(join(at, 'a.txt')))).toEqual({
+    deny: expect.stringContaining('Change it in your copy')
+  })
+  writeFileSync(join(ana.folder!, 'a.txt'), '2')
+  git(ana.folder!, 'commit', '-qam', 'two')
+  ana.archived = true
+  await dropCopy(s.view, ana, (n, t) => void s.told.push(t), 0)
+  expect(existsSync(ana.folder!)).toBe(true)
+  expect(s.told[0]).toMatch(/1 commit not joined/)
+  git(at, 'merge', '-q', ana.task!.copy!.branch)
+  await dropCopy(s.view, ana, undefined, 0)
+  expect(existsSync(ana.folder!)).toBe(false)
+  expect(git(at, 'show', 'HEAD:a.txt')).toBe('2')
+})
+
+it('two tabs sweeping together admit only the oldest waiting task', async () => {
+  clock()
+  const a = setup()
+  const b = setup({}, 'other')
+  full.why = 'Memory is full.'
+  await b.start('Old', '--reads', 'yes')
+  vi.setSystemTime(Date.now() + 50)
+  await a.start('New', '--reads', 'yes')
+  full.why = ''
+  vi.setSystemTime(Date.now() + 60000)
+  a.team.tick()
+  b.team.tick()
+  await new Promise((done) => setImmediate(done))
+  expect([a.launched.length, b.launched.length]).toEqual([0, 1])
+  await later(a.team)
+  expect([a.launched.length, b.launched.length]).toEqual([1, 1])
+})
+
+it('a waiting helper does not look at its git project at every round, and again before it starts', async () => {
+  clock()
+  // Past the spacing after the starts of the tests before.
+  vi.setSystemTime(Date.now() + 600000)
+  const s = setup()
+  const at = s.view.folder
+  git(at, 'init', '-q', '-b', 'main')
+  writeFileSync(join(at, 'a.txt'), '1')
+  git(at, 'add', '.')
+  git(at, 'commit', '-qm', 'one')
+  looks.project = 0
+  full.why = 'Memory is full.'
+  expect((await s.start('Ana')).waiting).toMatch(/^Waiting for room/)
+  expect(looks.project).toBe(1)
+  await later(s.team)
+  await vi.waitFor(() => expect(full.asked).toBe(2))
+  expect(looks.project).toBe(1)
+  // A commit while it waits: the look just before the start sees it, so it waits one round more.
+  writeFileSync(join(at, 'a.txt'), '2')
+  git(at, 'commit', '-qam', 'two')
+  full.why = ''
+  await later(s.team)
+  await vi.waitFor(() => expect(looks.project).toBe(2))
+  expect(s.launched).toEqual([])
+  // The next round, once this one is over, starts it with the folder as it is now.
+  await vi.waitFor(
+    async () => {
+      if (looks.project < 3) {
+        await later(s.team, 3500)
+      }
+      expect(s.launched).toHaveLength(1)
+    },
+    { timeout: 15_000, interval: 100 }
+  )
+  expect(looks.project).toBe(3)
+  const ana = s.of('Ana')
+  expect(git(ana.folder!, 'rev-parse', 'HEAD')).toBe(git(at, 'rev-parse', 'HEAD'))
+})

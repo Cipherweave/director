@@ -1,9 +1,9 @@
-import { LoaderCircle } from 'lucide-react'
+import { Spinner } from '../../design/agent-map/Spinner'
 
 export function Motion({ children }: { children: string }) {
   return (
     <span className="progressWords" role="status">
-      <LoaderCircle aria-hidden="true" />
+      <Spinner />
       <span>{children}</span>
     </span>
   )

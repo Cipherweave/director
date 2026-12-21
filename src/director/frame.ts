@@ -9,6 +9,11 @@ export type Frame = {
   mcp_servers?: unknown
   session_id?: string
   task_id?: string
+  task_type?: string
+  agent?: string
+  parent_tool_use_id?: string
+  summary?: string
+  parent_task_id?: string
   description?: string
   status?: string
   request_id?: string
@@ -34,7 +39,14 @@ export type Frame = {
     tokenUsage?: { last?: { totalTokens?: number }; modelContextWindow?: number }
   } & Parameters<typeof observe>[1]
   error?: { message: string }
-  result?: { reasoningEffort?: string; model?: string; thread?: { id: string } } | string
+  result?:
+    | {
+        approvalsReviewer?: string
+        reasoningEffort?: string
+        model?: string
+        thread?: { id: string }
+      }
+    | string
   is_error?: boolean
   model?: string
   message?: {
@@ -53,10 +65,27 @@ export type Frame = {
 } & Parameters<typeof observe>[1]
 
 export type Event = {
+  submitted?: boolean
   native?: Frame
   connectors?: Chat['connectors']
+  reported?: Chat['reported']
   conversation?: string
   user?: string
+  /** A turn began with words the person did not type: another agent's, or the program's own. */
+  woken?: boolean
+  /** A command of the program itself ran: it is done and no turn came of it. */
+  local?: boolean
+  /** The last words of a turn that has just ended, from the program itself. */
+  ended?: { answer?: string }
+  /** Why a turn ended without its work: the plan's limit, a sign in. */
+  trouble?: string
+  /** A message that was typed but never went in, for the first or the second time. */
+  lost?: 'once' | 'again'
+  /** Messages were just handed to a working agent: the window shows them as sent. */
+  handed?: boolean
+  /** The program began an empty conversation of its own (/clear). */
+  cleared?: boolean
+  compacted?: boolean
   screenState?:
     | 'timeout'
     | 'opening'
@@ -68,19 +97,32 @@ export type Event = {
     | 'missing'
     | 'blocked'
     | 'idle'
+  /** What the program asks before it starts, in plain words for the person. */
+  asks?: string
   rejected?: boolean
+  /** The terminal host died at once with nothing shown: the start may be tried once more. */
+  restart?: boolean
   delta?: string
+  stepCommand?: string
+  /** Claude's terminal: the delta is all that can be shown so far of this one message. */
+  grow?: { id: string; final: boolean }
   toolId?: string
   finished?: string
   failed?: boolean
   beforeTool?: string
   say?: string
   note?: string
+  /** What a step is doing, in words for the line above the composer. */
+  doing?: string
   command?: string
+  /** The end of a finished step's output. */
+  output?: string
   effort?: string
   tasks?: number
   done?: boolean
   failure?: string
+  /** With a failure: the connection broke without a word, or the program was killed. */
+  gone?: 'silent' | 'killed'
   question?: string
   answer?: (ok: boolean) => void
   context?: number

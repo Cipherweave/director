@@ -1,10 +1,22 @@
+import { programOf } from './program-options'
+import { attachManager, shortModel } from '../shared/agent-map/layers'
 import { closers } from './worker-close'
+import { controls, managerNamed } from './control'
 import { effortFor } from './shared'
 import { randomUUID } from 'node:crypto'
-import { checkStart } from './capacity'
-import { add, type Chat, type Command, type Program, type View } from './shared'
+import { ASK, HAND_IN, settleTasks } from './task'
+import { firstTasks } from './first-task'
+import { presetFolder } from './preferences'
+import type { notices } from './notices'
+import { enter, leave, open, startQueue, type Entered } from './starts'
+import { add, tell, type Chat, type Command, type Program, type Stored, type View } from './shared'
+import { itemFor } from './item-given'
+import { timers } from './timers'
+import { remover } from './worker-remove'
+import { queueNews } from './news'
+import { quoted } from './quoted'
 import type { provider } from './provider'
-import { schedule, type flags } from './commands'
+import type { flags } from './commands'
 
 export function makeChat(name: string, agent: Program, model: string, parent?: Chat): Chat {
   return {
@@ -25,10 +37,18 @@ export function workers(
   view: View,
   update: () => void,
   clients: Map<string, ReturnType<typeof provider>>,
-  launch: (node: Chat, text: string) => void,
-  say: (node: Chat, text: string, from?: string) => void,
+  launch: (
+    node: Chat,
+    text: string,
+    returning?: boolean,
+    files?: Stored[],
+    force?: boolean
+  ) => void,
+  say: (node: Chat, text: string, from?: string) => { queued: boolean },
   close: (n: Chat) => void,
-  changing: (id: string) => boolean
+  changing: (id: string) => boolean,
+  reload: (n: Chat) => unknown,
+  report: ReturnType<typeof notices>
 ) {
   const crew = (manager: Chat) =>
     view.board.nodes.filter((n) => n.parent === manager.id && !n.archived)
@@ -37,17 +57,53 @@ export function workers(
       (sum, n) => sum + (clients.has(n.id) ? 1 : 0) + (n.tasks ?? 0),
       (manager.wake ? 1 : 0) + (manager.tasks ?? 0)
     )
-  function announce(text: string) {
+  /** The person reads the short line; what an agent was told stands only in the Director's notes. */
+  function announce(text: string, task = '') {
     const director = view.board.nodes[0]
-    add(director, text, 'Director app')
-    ;(director.notes ??= []).push(text)
+    tell(director, text)
+    ;(director.notes ??= []).push(`${text} ${task}`.trim())
   }
-  const end = closers(view, clients, update, close, changing)
-  let starting = false
-  async function start(actor: Chat, request: Command, token?: string) {
-    if (starting) {
-      throw new Error('Another launch is in progress. Retry shortly.')
+  const end = closers(view, clients, update, close, changing, report.tell)
+  open.add(view)
+  let turn: Promise<unknown> = Promise.resolve()
+  /** One start after the other: several in one step each get their own answer. */
+  function start(...args: Parameters<typeof begin>) {
+    const next = turn.then(() => begin(...args))
+    turn = next.catch(() => undefined)
+    return next
+  }
+  function run(n: Chat, { data, told }: Entered, said: { text: string; from: string }) {
+    const spec = [n.task?.wish?.spec ?? n.first?.text ?? said.text, ...told].join('\n\n')
+    n.slot = data?.slot
+    n.startSide = data?.side
+    n.start = Date.now()
+    if (n.task) {
+      n.task.at = n.start
     }
+    if (n.interactive) {
+      n.outgoing = said
+    } else {
+      add(n, said.text, said.from)
+    }
+    if (!data?.memory) {
+      add(n, 'Started without a memory reading.', 'Director app')
+    }
+    n.first = n.interactive ? { text: spec, at: Date.now() } : undefined
+    launch(n, spec)
+  }
+  const queue = startQueue(
+    view,
+    {
+      start: (n, got) => run(n, got, n.task!.wish!),
+      failed: (n, why) => {
+        Object.assign(n, { state: 'Failed', line: why })
+        report.tell(n, `could not start. ${quoted(why)}`)
+        update()
+      }
+    },
+    update
+  )
+  async function begin(actor: Chat, request: Command, token?: string, boss = actor) {
     if (!actor || actor.depth >= 2 || actor.closing || actor.archived) {
       throw new Error('Only active Directors and Managers can start workers.')
     }
@@ -74,134 +130,103 @@ export function workers(
     ) {
       throw new Error('Choose another name or message the existing Manager.')
     }
-    starting = true
-    try {
-      const data = await checkStart(view.settings?.force || (manual && request.force), manual)
+    const here = () => {
       if (
         !view.board.nodes.includes(actor) ||
+        !view.board.nodes.includes(boss) ||
+        boss.closing ||
+        boss.archived ||
+        boss.retired ||
         actor.closing ||
         actor.archived ||
+        actor.retired ||
         changing(actor.id) ||
         (!manual && clients.get(actor.id)?.token !== token)
       ) {
         throw new Error('Session changed.')
       }
-      const director = view.board.nodes[0]
-      const inherit =
-        agent === director.agent ? director : agent === actor.agent ? actor : undefined
-      const worker = makeChat(name.trim(), agent, model?.trim() || inherit?.model || '', actor)
-      if (!manual && !inherit && !model?.trim()) {
-        throw new Error('Specify --model when changing providers.')
-      }
-      worker.effort = effortFor(worker.model, agent, effort || inherit?.effort || director.effort)
-      worker.folder =
-        (keep ? view.settings?.manager : view.settings?.helper)?.folder ||
-        actor.folder ||
-        view.folder
-      worker.interactive = view.settings?.realTerminal !== false
-      worker.slot = data?.at
-      worker.kept = keep
-      const from = manual ? 'You' : actor.name
-      if (worker.interactive) {
-        worker.outgoing = { text, from }
-      } else {
-        add(worker, text, from)
-      }
-      if (!data?.memory) {
-        add(worker, 'Started without a memory reading.', 'Director app')
-      }
-      launch(worker, text)
-      view.board.nodes.push(worker)
-      const area = view.board.areas.find((a) => a.name === worker.name && !a.manager)
-      if (area && worker.depth === 1) {
-        area.manager = worker.id
-      }
-      if (keep) {
-        if (!area) {
-          view.board.areas.push({
-            id: randomUUID(),
-            manager: worker.id,
-            name: worker.name,
-            checks: []
-          })
-        }
-        announce(`${worker.name} is always on. ${text}`)
-      }
-      update()
-      return { dispatchId: worker.id, resources: data?.summary ?? 'Memory unavailable' }
-    } finally {
-      starting = false
     }
-  }
-  async function remove(manager: Chat) {
-    if (!manager.kept || manager.archived || manager.closing) {
-      throw new Error('Select an always on Manager.')
+    here()
+    const give = keep ? undefined : itemFor(view.board, boss, { ...request, title: name })
+    const director = view.board.nodes[0]
+    const inherit = agent === director.agent ? director : agent === actor.agent ? actor : undefined
+    const selected = manual && model !== undefined ? model.trim() : model?.trim() || inherit?.model
+    const worker = makeChat(name.trim(), agent, selected ?? '', boss)
+    if (!manual && !inherit && !model?.trim()) {
+      throw new Error('Specify --model when changing providers.')
     }
-    const group = [...crew(manager), manager]
-    if (group.some((n) => changing(n.id))) {
-      throw new Error('Wait for Reload to finish.')
+    worker.effort = effortFor(worker.model, agent, effort || inherit?.effort || director.effort)
+    worker.folder =
+      presetFolder(keep ? view.settings?.manager : view.settings?.helper, view.windows, view.wsl) ||
+      actor.folder ||
+      view.folder
+    worker.interactive = view.settings?.realTerminal !== false
+    worker.kept = keep
+    const from = manual ? 'You' : actor.name
+    if (keep) {
+      worker.first = { text, at: Date.now() }
+    } else {
+      const { changes: files, reads } = request
+      const spec = `${text}\n\nWhen it is finished: ${HAND_IN}`
+      worker.task = { state: 'open', at: worker.start, wish: { spec, text, from, files, reads } }
     }
-    const total = count(manager)
-    for (const n of group) {
-      n.closing = true
-    }
-    manager.line = `Stopping ${total} background task${total === 1 ? '' : 's'}`
-    update()
-    const stop = async (n: Chat) => {
-      const client = clients.get(n.id)
-      if (client && !(await client.finish())) {
-        throw new Error(`Could not verify that ${n.name} stopped. Manager kept.`)
-      }
-      close(n)
-      n.tasks = 0
-      n.state = 'Stopped'
-    }
+    const force = manual && (request.force || view.settings?.force)
+    const got = await enter(view, worker, { manual, force, by: [actor, boss] })
     try {
-      for (const helper of group.slice(0, -1)) {
-        await stop(helper)
-      }
-      manager.wake = undefined
-      await stop(manager)
-    } catch {
-      for (const n of group) {
-        n.closing = false
-      }
-      manager.line = 'Could not confirm that the Manager stopped.'
-      add(manager, manager.line, 'Director app')
-      update()
-      throw new Error(manager.line)
+      here()
+    } catch (e) {
+      await leave(worker, got)
+      throw e
     }
-    for (const n of group) {
-      n.retired = true
+    if (got) {
+      run(worker, got, { text, from })
+    }
+    view.board.nodes.push(worker)
+    give?.(worker)
+    // A manager named like a checklist section is that section's manager, never a second one.
+    const area =
+      worker.depth === 1 ? attachManager(view.board.areas, view.board.nodes, worker) : undefined
+    if (keep) {
+      if (!area) {
+        view.board.areas.push({
+          id: randomUUID(),
+          manager: worker.id,
+          name: worker.name,
+          checks: []
+        })
+      }
+      announce(`${worker.name} is always on.`, text)
     }
     update()
-    await new Promise((resolve) => setTimeout(resolve, 580))
-    for (const n of group) {
-      n.archived = true
-      n.closing = false
-      n.retired = false
-      n.kept = false
-      n.removed = true
+    return {
+      dispatchId: worker.id,
+      name: worker.name,
+      model: shortModel(worker.model) || `${agent}’s own default`,
+      ...(worker.effort ? { effort: worker.effort } : {}),
+      ...(got ? got.told.length && { note: got.told.join(' ') } : { waiting: worker.line }),
+      ...(got && { resources: got.data?.summary ?? 'Memory unavailable' })
     }
-    view.board.areas = view.board.areas.filter(
-      (area) => area.manager !== manager.id || area.checks.length
-    )
-    for (const area of view.board.areas) {
-      if (area.manager === manager.id) {
-        area.manager = undefined
-      }
-    }
-    announce(`${manager.name} removed.`)
-    update()
-    return { removed: manager.id }
   }
+  const remove = remover(view, clients, { update, close, changing, announce, crew, count })
+  const team = controls(view, {
+    clients,
+    update,
+    launch,
+    say,
+    close,
+    changing,
+    remove,
+    finish: end.finish,
+    reload
+  })
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
-    if (op === 'worker-stop') {
-      return end.stop(actor, arg)
-    }
     if (op === 'worker-start' || op === 'manager-start') {
+      if (arg('under', false) && (actor.parent || op === 'manager-start')) {
+        throw new Error('Only the Director can start a helper, not a manager, under a manager.')
+      }
       const preset = op === 'manager-start' ? view.settings?.manager : view.settings?.helper
-      const agent = arg('agent', false) || preset?.agent || actor.agent
+      const agent =
+        arg('agent', false) || programOf(arg('model', false) ?? '') || preset?.agent || actor.agent
       if (agent !== 'claude' && agent !== 'codex') {
         throw new Error('Choose claude or codex.')
       }
@@ -213,76 +238,62 @@ export function workers(
           text: arg('spec'),
           agent,
           model: arg('model', false) || (preset?.agent === agent ? preset.model : ''),
-          effort: arg('effort', false) || preset?.effort
+          effort: arg('effort', false) || preset?.effort,
+          item: arg('item', false),
+          changes: arg('files', false),
+          reads: arg('reads', false) === 'yes',
+          add: arg('add', false)
         },
-        clients.get(actor.id)?.token
+        clients.get(actor.id)?.token,
+        arg('under', false) ? managerNamed(view, arg('under')) : actor
       )
     }
-    if (actor.parent) {
-      throw new Error('Only the Director manages the team.')
-    }
-    const name = arg('name')
-    const target = view.board.nodes.find(
-      (n) => n.kept && n.name === name && !n.archived && !n.closing
-    )
-    if (!target) {
-      throw new Error('Use manager-start for a new Manager or worker-stop --id for a helper.')
-    }
-    if (op === 'manager-remove') {
-      const message = actor.messages
-        .findLast((m) => m.from === 'You')
-        ?.text.trim()
-        .toLowerCase()
-      if (
-        !message ||
-        !['remove', 'remove manager', 'please remove', 'please remove manager'].some(
-          (action) => message.replace(/[.!]$/, '') === `${action} ${name.toLowerCase()}`
-        )
-      ) {
-        throw new Error(`Ask the person to say "Remove ${name}" or use Remove on the map.`)
-      }
-      return remove(target)
-    }
-    if (op !== 'manager-message') {
-      throw new Error('Unknown operation.')
-    }
-    const text = arg('spec')
-    if (schedule(target, text, arg)) {
-      update()
-    } else {
-      say(target, text, 'Director')
-    }
-    return { manager: target.id }
+    return team.route(actor, op, arg)
   }
   function tick() {
-    for (const n of view.board.nodes) {
-      if (
-        (n.interactive && !n.ready) ||
-        n.restored ||
-        n.state === 'Paused' ||
-        !n.kept ||
-        n.closing ||
-        !n.wake ||
-        n.wake.at > Date.now() ||
-        n.state === 'Working' ||
-        n.question ||
-        changing(n.id)
-      ) {
-        continue
-      }
-      const { text, left, interval } = n.wake
-      n.wake =
-        left && left > 1 && interval
-          ? { text, left: left - 1, interval, at: Date.now() + interval }
-          : undefined
-      try {
-        say(n, text, 'Timer')
-      } catch {
-        n.wake = undefined
-        add(n, 'Could not continue this task, try again.', 'Director app')
+    report.tick(Date.now())
+    void queue(Date.now())
+    firstTasks(view.board.nodes, Date.now(), {
+      tell: report.tell,
+      again: (n, text) => {
+        const { outgoing } = n
+        close(n)
+        n.outgoing = outgoing && { ...outgoing, failed: undefined }
+        tell(n, 'Its program did not take the task. Started once more.')
+        launch(n, text)
         update()
       }
-    }
+    })
+    settleTasks(view, Date.now(), {
+      close: (n) => {
+        const plan = view.plan
+        if (
+          plan &&
+          !plan.done &&
+          ((!plan.ready && !plan.outcome) || plan.eligible.includes(n.session!))
+        ) {
+          return
+        }
+        void end.finish(n, 'Completed', true).catch(() => update())
+      },
+      ask: (n) => report.ask(n, ASK)
+    })
+    timers(view, changing, say, update)
   }
-  return { start, route, remove, count, tick, finish: end.finish }
+  /** App notices wait for a running turn's hook, including while its prompt is idle. */
+  const hear = (n: Chat, text: string) => {
+    queueNews(n, text)
+    update()
+  }
+  return {
+    start,
+    route,
+    count,
+    tick,
+    tell: report.tell,
+    hear,
+    handed: end.handed,
+    finish: end.finish,
+    control: team
+  }
 }

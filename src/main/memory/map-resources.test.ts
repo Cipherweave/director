@@ -5,17 +5,17 @@ import type { ProviderRateLimits } from '../../shared/agent-usage/rate-limits/ra
 const gib = 1024 ** 3
 const host = { at: 1, memory: { total: 10 * gib, free: 9 * gib }, cpu: 0, limits: [], agents: [] }
 describe('worker capacity', () => {
-  it('reserves headroom and prices a heavy process tree', () => {
-    expect(assess(host).room).toBe(6)
-    expect(
-      assess({ ...host, agents: [{ name: 'Test', memory: 4 * gib, cpu: 1, processes: [] }] }).room
-    ).toBe(1)
+  it('counts only what is free above the reserve', () => {
+    // 10 GB: 2.5 GB stay free, 6.5 GB at 500 MB each.
+    expect(assess(host).room).toBe(13)
+    expect(assess({ ...host, memory: { total: 10 * gib, free: 4 * gib } }).room).toBe(3)
+    expect(assess({ ...host, memory: { total: 10 * gib, free: 2.9 * gib } }).room).toBe(0)
     expect(assess({ ...host, cpu: 98 }).room).toBe(0)
     expect(assess({ ...host, memory: undefined }).room).toBe(0)
     expect(
       assess({
         ...host,
-        limits: [{ account: 'X', window: 'Today', left: 0, reset: null, at: 1, stale: false }]
+        limits: [{ account: 'Claude', window: 'Today', left: 0, reset: null, at: 1, stale: false }]
       }).room
     ).toBe(0)
   })

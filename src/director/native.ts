@@ -1,8 +1,12 @@
 import type { Chat, View } from './shared'
+import { sessionHelpers } from './reload-wait'
+import { observedParent, observedWithin } from './observed-parent'
 import type { Frame } from './frame'
 import { makeChat } from './workers'
-import { step } from './activity'
 import { observedWork } from './usage'
+import { attachManager, resolveModel, sameName } from '../shared/agent-map/layers'
+import { activity, step } from './activity'
+import { HAND_IN, taskTitle, UNNAMED } from './observed'
 
 type Data = Record<string, unknown>
 const object = (v: unknown): Data => (v && typeof v === 'object' ? (v as Data) : {})
@@ -17,7 +21,8 @@ export function retire(view: View, n: Chat, update: () => void) {
   observedWork.delete(n.id)
   n.retired = true
   n.end = Date.now()
-  if (view.selected === n.id) {
+  // The page of a sub agent stays open for who is reading it.
+  if (view.selected === n.id && n.helper !== 'Provider') {
     view.selected = n.parent ?? view.board.nodes[0]?.id
   }
   setTimeout(() => {
@@ -27,8 +32,8 @@ export function retire(view: View, n: Chat, update: () => void) {
   }, 580)
 }
 export function releaseChildren(view: View, n: Chat, update: () => void) {
-  for (const x of view.board.nodes) {
-    if (x.parent === n.id && x.observed && !x.archived) {
+  for (const x of sessionHelpers(view.board.nodes, n)) {
+    if (!x.archived) {
       x.state = 'Stopped'
       retire(view, x, update)
     }
@@ -40,8 +45,26 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
   const f = object(frame)
   const p = object(f.params)
   const item = object(p.item)
-  const own = (key: string) => board.nodes.find((x) => x.parent === node.id && x.observed === key)
-  function task(key: string, name: string, status: string, detail: string, model = '', alias = '') {
+  // A row this session reported: its own helper, or a helper of one of its helpers.
+  const within = (x: Chat) => observedWithin(board.nodes, x, node)
+  const own = (key: string) =>
+    key ? board.nodes.find((x) => x.observed === key && within(x)) : undefined
+  // kind: a sub agent of the same program, another AI program it started, or a plain process.
+  function task(
+    key: string,
+    name: string,
+    status: string,
+    detail: string,
+    model = '',
+    alias = '',
+    under = '',
+    kind: 'agent' | 'worker' | 'process' = frame.method?.startsWith('process/') ||
+    item.type === 'commandExecution'
+      ? 'process'
+      : 'agent',
+    agent?: Chat['agent'],
+    seen: { command?: string; output?: string } = {}
+  ) {
     if (!key) {
       return
     }
@@ -50,25 +73,55 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       if (ended.test(status)) {
         return
       }
-      x = makeChat(step(name) || 'Background task', node.agent, model, node)
-      x.helper = 'Provider'
+      const host = own(under) ?? node
+      // A sub agent that names no model runs the model of whoever started it. Another program
+      // or a plain process does not: with no model named, the row shows none.
+      const inherited = host.reported?.model || host.model
+      x = makeChat(
+        step(name) || (kind === 'agent' ? UNNAMED : 'Background task'),
+        agent ?? node.agent,
+        kind === 'agent' ? resolveModel(model, inherited) : model,
+        host
+      )
+      x.helper = kind === 'agent' ? 'Provider' : kind === 'worker' ? 'Worker' : 'Process'
       x.observed = key
+      x.transcript = kind === 'agent' ? node.transcript : undefined
       x.state = 'Working'
       x.line = step(detail) || 'Working'
       board.nodes.push(x)
+      if (x.depth === 1 && kind === 'agent') {
+        attachManager(board.areas, board.nodes, x)
+      }
       observedWork.add(x.id)
     }
     if (x.retired || x.archived) {
       return
     }
+    observedParent(board.nodes, x, own(under))
+    if (
+      kind === 'agent' &&
+      name &&
+      name !== UNNAMED &&
+      (x.name === UNNAMED || frame.subtype === 'task_started')
+    ) {
+      x.name = step(name)
+    }
     if (alias && key !== alias) {
       x.observed = key
     }
-    if (model) {
-      x.model = model
+    if (model && !/^inherit$/i.test(model)) {
+      x.model = kind === 'agent' ? resolveModel(model, x.model) : model
     }
     if (detail) {
       x.line = step(detail)
+      if (kind === 'agent' && x.line !== 'Starting' && x.line !== x.steps?.at(-1)) {
+        x.steps = [...(x.steps ?? []).slice(-99), x.line]
+      }
+    }
+    x.command = seen.command || x.command
+    if (seen.output && seen.output !== x.output) {
+      x.output = seen.output
+      x.heard = Date.now()
     }
     if (ended.test(status)) {
       x.state = /completed|done/i.test(status)
@@ -81,7 +134,11 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
   }
   function todos(rows: Data[], replace = true) {
     const id = `todos-${node.id}`
-    let area = board.areas.find((x) => x.id === id)
+    // The program's own list goes under the section this agent already manages (same name),
+    // never into a second section of that name.
+    let area =
+      board.areas.find((x) => x.id === id) ??
+      board.areas.find((x) => x.manager === node.id && sameName(x.name, node.name))
     if (!area) {
       if (!rows.length) {
         return
@@ -89,9 +146,10 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       area = { name: node.name, manager: node.id, id, checks: [] }
       board.areas.push(area)
     }
-    const previous = area.checks
+    const mine = (x: { id: string }) => x.id.startsWith(`${id}-`)
+    const previous = area.checks.filter(mine)
     if (replace) {
-      area.checks = []
+      area.checks = area.checks.filter((x) => !mine(x))
     }
     rows.forEach((row, i) => {
       const key = str(row.id) || str(row.taskId) || String(i)
@@ -128,13 +186,20 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
   if (frame.type === 'system' && frame.subtype?.startsWith('task_')) {
     const id = str(f.task_id)
     const alias = str(f.tool_use_id)
+    const type = str(f.task_type)
+    const kind =
+      type === 'worker' ? 'worker' : /bash|shell|process|command/i.test(type) ? 'process' : 'agent'
     task(
       id || alias,
-      str(f.description) || str(f.task_type),
+      str(f.description),
       str(f.status),
-      str(f.summary) || str(f.description),
+      str(f.summary),
       str(f.model),
-      alias
+      alias,
+      str(f.parent_task_id),
+      kind,
+      f.agent === 'claude' || f.agent === 'codex' ? f.agent : undefined,
+      { command: str(f.command), output: str(f.output) }
     )
   }
   if (frame.type === 'assistant') {
@@ -149,13 +214,29 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       if (part.name === 'TaskUpdate' && input.taskId) {
         todos([input], false)
       }
-      if (
-        ['Task', 'Agent', 'SubagentHandback'].includes(part.name ?? '') ||
-        input.run_in_background
-      ) {
-        const name =
-          str(input.name) || str(input.description) || str(input.subagent_type) || part.name || ''
-        task(part.id ?? '', name, 'running', str(input.description) || name, str(input.model))
+      const inside = str(f.parent_tool_use_id)
+      if (part.name === HAND_IN) {
+        task(inside, '', 'completed', '')
+        continue
+      }
+      if (inside && own(inside)) {
+        // A step taken inside a sub agent is what that row is doing now.
+        task(inside, '', 'running', activity(part.name ?? 'tool', input).note)
+      }
+      const helper = ['Task', 'Agent'].includes(part.name ?? '')
+      if (helper || input.run_in_background) {
+        // A sub agent is named by the task it was given, never by its type.
+        const name = helper ? taskTitle(input) : str(input.description) || str(input.name)
+        task(
+          part.id ?? '',
+          name,
+          'running',
+          helper ? 'Starting' : str(input.command) || name,
+          str(input.model),
+          '',
+          inside,
+          helper ? 'agent' : 'process'
+        )
       }
     }
   }
@@ -201,10 +282,15 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
           : str(entry.status)
       task(
         id,
-        str(entry.nickname) || str(item.agentNickname) || str(item.prompt) || 'Agent',
+        str(item.taskName).replaceAll('_', ' ') ||
+          str(item.prompt) ||
+          str(entry.nickname) ||
+          str(item.agentNickname),
         status,
         str(entry.message) || str(item.prompt),
-        str(entry.model) || str(item.model)
+        str(entry.model) || str(item.model),
+        '',
+        str(item.senderThreadId)
       )
     }
   }
@@ -219,30 +305,5 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       frame.method?.endsWith('exited') || frame.method === 'item/completed' ? 'done' : 'running',
       str(p.command) || str(item.command)
     )
-  }
-}
-export function claudeContext() {
-  let tokens: number | undefined
-  let model = ''
-  return (f: Frame) => {
-    if (f.type === 'assistant' && f.message?.usage) {
-      const u = object(f.message.usage)
-      model = f.message.model ?? ''
-      tokens =
-        Number(u.input_tokens) +
-        Number(u.cache_creation_input_tokens ?? 0) +
-        Number(u.cache_read_input_tokens ?? 0) +
-        Number(u.output_tokens ?? 0)
-    }
-    const usage = object(object(f).modelUsage)
-    const max = Number(
-      object(
-        usage[model] ?? (Object.keys(usage).length === 1 ? Object.values(usage)[0] : undefined)
-      ).contextWindow
-    )
-    if (max > 0 && tokens != null && Number.isFinite(tokens) && tokens >= 0) {
-      return Math.min(100, Math.round((tokens * 100) / max))
-    }
-    return undefined
   }
 }

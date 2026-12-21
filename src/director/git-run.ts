@@ -1,0 +1,87 @@
+// Git where the folder is: for one inside Ubuntu, the git of Ubuntu, in its open shell.
+import { runProcess } from '@orca/process-host'
+import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
+import { quotePosixShell } from '../shared/shell/launch/shell-argument-quoting'
+import { hostPath } from './claims'
+import { guestRunner } from './ubuntu-calls'
+
+export type Result = { code: number | null; out: string; error: string }
+export type Git = (folder: string, ...args: string[]) => Promise<Result>
+
+const HOOK_LEFTOVERS = [
+  'DIR',
+  'WORK_TREE',
+  'INDEX_FILE',
+  'COMMON_DIR',
+  'PREFIX',
+  'OBJECT_DIRECTORY'
+]
+// Never asks for a password, and reading takes no lock the person's own git would trip over.
+const GIT_SET = { LC_ALL: 'C', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0' }
+const GIT_CLEAN = HOOK_LEFTOVERS.map((k) => `GIT_${k}`)
+const GIT_TIMEOUT_MS = 300_000
+const GIT_MAX_OUTPUT = 32 * 1024 * 1024
+/** The argv of a git run in Ubuntu: the same for its own wsl.exe and for the open shell. */
+export function ubuntuGitArgv(folder: string, args: string[]) {
+  return [
+    '/usr/bin/env',
+    ...GIT_CLEAN.flatMap((k) => ['-u', k]),
+    ...Object.entries(GIT_SET).map(([k, v]) => `${k}=${v}`),
+    'git',
+    '-C',
+    folder,
+    '-c',
+    'core.quotePath=false',
+    ...args
+  ]
+}
+/** The same run as one command for the open Ubuntu shell (guest-exec.ts). */
+export const ubuntuGitCommand = (folder: string, args: string[]) =>
+  `exec ${ubuntuGitArgv(folder, args).map(quotePosixShell).join(' ')}`
+
+/** Runs where the folder is: for one inside Ubuntu, the git of Ubuntu. */
+export const git: Git = async (folder, ...args) => {
+  const win = process.platform === 'win32'
+  const all = ['-c', 'core.quotePath=false', ...args]
+  const inUbuntu = win && folder.startsWith('/') && !folder.startsWith('//')
+  if (inUbuntu) {
+    // In the Ubuntu shell that stays open: no wsl.exe, conhost.exe and wslhost.exe per call.
+    const via = await guestRunner('Ubuntu')
+      .run(ubuntuGitCommand(folder, args), {
+        timeoutMs: GIT_TIMEOUT_MS,
+        maxOutputBytes: GIT_MAX_OUTPUT
+      })
+      .catch(() => null)
+    if (via) {
+      const whole = !via.timedOut && !via.outputTruncated
+      return { code: whole ? via.code : null, out: via.stdout, error: via.stderr }
+    }
+  }
+  const spec = inUbuntu
+    ? {
+        program: `${process.env.SystemRoot}\\System32\\wsl.exe`,
+        args: buildWslExecArgs('Ubuntu', ubuntuGitArgv(folder, args))
+      }
+    : {
+        program: 'git',
+        args: all,
+        cwd: hostPath(folder),
+        env: {
+          ...process.env,
+          ...Object.fromEntries(GIT_CLEAN.map((k) => [k, undefined])),
+          ...GIT_SET
+        }
+      }
+  try {
+    const r = await runProcess({
+      ...spec,
+      timeoutMs: GIT_TIMEOUT_MS,
+      maxOutputBytes: GIT_MAX_OUTPUT
+    })
+    // Half an answer is no answer.
+    const whole = !r.timedOut && !r.outputTruncated && !r.stdoutTruncated
+    return { code: whole ? r.code : null, out: r.stdout, error: r.stderr }
+  } catch (error) {
+    return { code: null, out: '', error: String(error) }
+  }
+}

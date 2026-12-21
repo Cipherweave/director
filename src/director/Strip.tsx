@@ -1,17 +1,24 @@
 import { useState, useEffect } from 'react'
+import { Spinner } from '../../design/agent-map/Spinner'
 import { Gauge as Meter, RefreshCw, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Gauge, Limits } from './Meters'
 import { free, gb, type Point } from '@/components/agent-map/ComputerMeters'
-import { capacity, percent } from '../shared/agent-map/resources'
-import { send, command } from './client'
+import { capacity, capacityNote, percent } from '../shared/agent-map/resources'
+import { OptimizePanel } from './OptimizePanel'
+import { command } from './client'
+import { PanelSize } from './PanelSize'
+import { FirstPush } from './TeamSize'
 import { missingReading, type Sample, type View } from './shared'
 export function Strip({
   view,
   now,
   optimize,
-  onCapacity
+  onCapacity,
+  firstPush
 }: {
+  /** Set by part F when the first push has happened: the person is told once. */
+  firstPush?: boolean
   now: number
   view: View
   optimize: () => void
@@ -19,7 +26,7 @@ export function Strip({
 }) {
   const [fold, collapse] = useState(localStorage.getItem('fold') === '1')
   const [sample, show] = useState<Sample>()
-  const [history, plot] = useState<Point[]>([])
+  const [history, plot] = useState<(Point & { diskMBps?: number })[]>([])
   const [attempt, refresh] = useState(0)
   const [checking, check] = useState(false)
 
@@ -55,7 +62,7 @@ export function Strip({
         plot((prev) =>
           [
             ...prev.filter((p) => v.at - p.at < 600000 && p.at < v.at),
-            { at: v.at, cpu: v.cpu, memory: percent(v.memory), gpu: v.gpu }
+            { at: v.at, cpu: v.cpu, memory: percent(v.memory), gpu: v.gpu, diskMBps: v.diskMBps }
           ].slice(-300)
         )
       } catch {
@@ -82,7 +89,7 @@ export function Strip({
   const plan = view.plan
   const delta = sample?.diskDelta
   const retry = () => refresh((x) => x + 1)
-  const chart = (k: keyof Point) => history.map((p) => ({ at: p.at, v: p[k] }))
+  const chart = (k: keyof Point | 'diskMBps') => history.map((p) => ({ at: p.at, v: p[k] }))
   const format = (n: number) => gb(n).replace('.0 GB', ' GB')
   return (
     <div className="sys" data-fold={fold}>
@@ -100,29 +107,19 @@ export function Strip({
               Computer
             </button>
           </span>
-          {plan && !plan.done ? (
-            <button className="sys-go" onClick={() => send('cancel')}>
-              Stop
-            </button>
-          ) : (
-            <button className="sys-go" onClick={optimize}>
-              Optimize
-            </button>
-          )}
+          <OptimizePanel key={view.board.run} view={view} start={optimize} />
+          <PanelSize id="sys" />
         </div>
         {!fold && (
           <div className="sys-b">
             <div className="sys-note">
               <b>{offline ? 'Connection lost' : (sample?.summary.split(' · ')[0] ?? 'Reading…')}</b>
-              <small>
-                {sample?.reason === 'memory' && (percent(sample.memory) ?? 0) >= 75
-                  ? 'Memory is nearly full'
-                  : sample?.reason}
-              </small>
+              <small>{sample ? capacityNote(sample) || sample.reason : undefined}</small>
               {offline && <Button onClick={retry}>Retry</Button>}
             </div>
+            <FirstPush s={view.settings} show={firstPush} />
             {sample?.diskChange && <div role="status">{sample.diskChange}</div>}
-            {plan && !plan.done && <div role="status">Speed · {plan.step}</div>}
+            {plan && <div role="status">{plan.result ?? plan.step}</div>}
             <div className="sys-grid">
               <Gauge
                 name="Memory"
@@ -152,14 +149,24 @@ export function Strip({
                 <Gauge
                   name="GPU"
                   value={sample.gpu}
-                  extra={sample.gpuTemperature != null ? `${sample.gpuTemperature} °C` : undefined}
+                  extra={
+                    [
+                      // Task Manager lists every adapter: the gauge is the busiest, this is the next.
+                      (sample.gpus?.[1] ?? 0) >= 1 ? `other ${Math.round(sample.gpus![1])}%` : '',
+                      sample.gpuTemperature != null ? `${sample.gpuTemperature} °C` : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || undefined
+                  }
                   history={chart('gpu')}
                 />
               )}
               <Gauge
-                name={sample?.windows ? 'Disk C:' : 'Disk'}
+                name="Disk"
                 value={percent(sample?.disk)}
-                info={free(sample?.disk)}
+                history={chart('diskMBps')}
+                activity
+                info={[sample?.disk?.folder, free(sample?.disk)].filter(Boolean).join(' · ')}
                 extra={sample?.disk ? `${format(sample.disk.free)} free` : undefined}
                 more={
                   delta == null
@@ -176,22 +183,21 @@ export function Strip({
         <div className="sys-h">
           <Clock3 />
           <span>Limits</span>
-          <small>What is left</small>
           {!!view.available.length && (
             <button
               aria-label="Refresh limits"
               title="Refresh limits"
               className="sys-go refresh"
               aria-busy={checking || view.available.some((a) => view.quotas?.[a]?.busy)}
-              disabled={
-                checking || view.available.every((a) => (view.quotas?.[a]?.next ?? 0) > now)
-              }
+              disabled={checking}
               onClick={async () => {
                 check(true)
                 try {
-                  await Promise.all(
-                    view.available.map((agent) => command({ action: 'limits', agent }))
-                  )
+                  await Promise.all([
+                    ...view.available.map((agent) => command({ action: 'limits', agent })),
+                    // Numbers seconds old need no reading: the press is answered all the same.
+                    new Promise((done) => setTimeout(done, 600))
+                  ])
                   retry()
                 } catch {
                   fail(true)
@@ -200,9 +206,15 @@ export function Strip({
                 }
               }}
             >
-              <RefreshCw size={14} />
+              {checking || view.available.some((a) => view.quotas?.[a]?.busy) ? (
+                <Spinner />
+              ) : (
+                <RefreshCw size={14} />
+              )}
             </button>
           )}
+          {checking && <small role="status">Updating</small>}
+          <PanelSize id="limits" />
         </div>
         <div className="sys-b" hidden={fold}>
           {!fold && <Limits view={view} limits={sample?.limits ?? []} now={now} />}

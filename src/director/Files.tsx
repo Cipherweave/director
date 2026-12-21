@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useLayoutEffect, useRef } from 'react'
 import { Paperclip, X } from 'lucide-react'
 import { command, report } from './client'
 import type { Stored } from './shared'
@@ -13,11 +13,15 @@ export function Attach({
   fail: (s: string) => void
 }) {
   const input = useRef<HTMLInputElement>(null)
+  const pending = useRef(files)
+  useLayoutEffect(() => {
+    pending.current = files
+  }, [files])
   function add(list: FileList | null) {
     if (!list?.length) {
       return
     }
-    const next = [...files, ...Array.from(list)]
+    const next = [...pending.current, ...Array.from(list)]
     if (
       next.length > 8 ||
       next.reduce((n, f) => n + f.size, 0) > 20000000 ||
@@ -32,10 +36,11 @@ export function Attach({
       fail('Choose a PNG, JPEG, GIF or WebP image.')
       return
     }
+    pending.current = next
     fail('')
     update(next)
   }
-  useEffect(() => {
+  useLayoutEffect(() => {
     const el = input.current?.closest<HTMLElement>('.composer')
     function put(e: DragEvent | ClipboardEvent) {
       const data = 'clipboardData' in e ? e.clipboardData : e.dataTransfer
@@ -132,5 +137,15 @@ export function Files({
       ))}
       {remove && <small>{fileHint}</small>}
     </div>
+  )
+}
+
+export function uploads(files: File[]) {
+  return Promise.all(
+    files.map(async (f) => ({
+      name: f.name,
+      type: f.type,
+      bytes: new Uint8Array(await f.arrayBuffer())
+    }))
   )
 }

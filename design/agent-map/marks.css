@@ -1,0 +1,82 @@
+/* Checklist marks. All are 16 by 16 in one column and differ by shape: an empty box, a turning ring,
+   a question mark (waits for the person), a box with a solid core (finished), a tick (done). */
+.am-chk[data-ready='true'] {
+  border-color: color-mix(in srgb, var(--foreground) 62%, var(--background));
+}
+.am-chk[data-ready='true']::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--foreground) 82%, var(--background));
+}
+/* A section's head: the name, and how its items stand. Where both do not fit on one line the
+   counts go under the name as a whole, at the name's left edge. */
+.am-team .am-area.am-counted[data-slot] {
+  align-items: flex-start;
+  height: auto;
+  min-height: 32px;
+  padding-block: 6px;
+}
+.am-team .am-counted > svg {
+  margin-top: 2px;
+}
+.am-head {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 12px;
+  min-width: 0;
+  line-height: 20px;
+  text-align: left;
+}
+.am-who {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+.am-team .am-head > small {
+  flex: none;
+  margin-left: 0;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.am-detail .am-stands {
+  margin-bottom: 2px;
+  font-weight: 500;
+}
+.am-detail .am-stands:last-of-type {
+  margin-bottom: 10px;
+}
+/* What waits for the person: on top of the list, with the whole question under the item. */
+.am-chk[data-asks='true'] {
+  border-color: var(--foreground);
+  color: var(--foreground);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+}
+.am-team .am-list .am-asked {
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.am-team .am-list .am-asked .am-task .am-text {
+  display: block;
+  font-weight: 500;
+  opacity: 1;
+}
+.am-ask {
+  display: block;
+  color: var(--muted-foreground);
+  font-weight: 400;
+}
+.am-detail .am-said {
+  margin-left: 6px;
+  color: var(--muted-foreground);
+  font-variant-numeric: tabular-nums;
+}

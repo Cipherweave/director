@@ -49,7 +49,8 @@ try {
   assert.ok(pid > 1)
   for await (const line of tree) {
     const status = JSON.parse(line)
-    if ((win ? status.tasks : status) > 0) {
+    // Both helpers report an object; a bare count is the form older Linux helpers wrote.
+    if ((typeof status === 'number' ? status : status.tasks) > 0) {
       if (win) {
         assert.ok(status.processes.some((r) => r.pid === pid && r.memory > 0))
       }

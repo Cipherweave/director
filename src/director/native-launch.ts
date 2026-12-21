@@ -55,8 +55,15 @@ export function nativeInfo(agent: Program) {
   return info.get(agent)
 }
 
-export function hookFile(settings: string, context: boolean) {
-  const file = join(root, context ? 'claude-context-hooks.json' : 'claude-hooks.json')
+export function hookFile(settings: string, context: boolean, stream = false) {
+  const file = join(
+    root,
+    stream
+      ? 'claude-stream-hooks.json'
+      : context
+        ? 'claude-context-hooks.json'
+        : 'claude-hooks.json'
+  )
   const tmp = join(root, `${randomUUID()}.tmp`)
   writeFileSync(tmp, settings, { flag: 'wx', mode: 0o600 })
   renameSync(tmp, file)

@@ -1,6 +1,7 @@
-import { appendFileSync, renameSync, statSync } from 'node:fs'
+import { appendLine } from './file-writer'
 import { join } from 'node:path'
 import { root } from './runtime'
+import { ownStatusLine } from './own-status-line'
 import type { Preferences } from './preferences'
 
 const forced = process.env.DIRECTOR_SIGNALS === '1'
@@ -10,8 +11,9 @@ export function configureSignals(settings?: Preferences) {
   enabled = forced || settings?.recordSignals === true
   context = settings?.claudeContext === true
 }
-export function claudeContextEnabled() {
-  return context
+/** On when chosen, and by itself when the person has no status line of their own. */
+export function claudeContextEnabled(folder = '', unreadable = false) {
+  return context || (!!folder && !unreadable && !ownStatusLine(folder))
 }
 const events = new Set([
   'SessionStart',
@@ -20,6 +22,7 @@ const events = new Set([
   'PostToolUse',
   'PostToolUseFailure',
   'Stop',
+  'StopFailure',
   'SubagentStart',
   'SubagentStop',
   'Notification',
@@ -38,16 +41,26 @@ export function recorder(screen: string) {
     if (!enabled) {
       return
     }
-    try {
-      const path = join(root, 'signals.log')
-      if ((statSync(path, { throwIfNoEntry: false })?.size ?? 0) > 2 * 1024 * 1024) {
-        renameSync(path, `${path}.old`)
-      }
-      appendFileSync(path, `${new Date().toISOString()} ${screen.slice(0, 8)} ${reason}\n`, {
-        mode: 0o600
-      })
-    } catch {
-      // A failed diagnostic write must not affect the terminal.
-    }
+    void appendLine(
+      join(root, 'signals.log'),
+      `${new Date().toISOString()} ${screen.slice(0, 8)} ${reason}\n`
+    ).catch(() => {})
   }
+}
+
+/** A command of the window that failed: its real error, in one line, whatever the window then shows. */
+export function failure(action: string, error: unknown) {
+  const e = error instanceof Error ? error : new Error(String(error))
+  const where = e.stack?.split('\n').find((line) => line.trimStart().startsWith('at '))
+  const code = (e as NodeJS.ErrnoException).code
+  audit(
+    `command ${action.replace(/[^\w-]/g, '?').slice(0, 32)} failed: ${e.name}${code ? ` ${code}` : ''}: ${e.message} | ${where?.trim() ?? 'no stack'}`
+  )
+}
+/** Remote control is always written down: who connected, from where, and each kind of command. */
+export function audit(line: string) {
+  const text = line.replace(/[\p{Cc}\u2028\u2029]/gu, ' ').slice(0, 400)
+  void appendLine(join(root, 'signals.log'), `${new Date().toISOString()} ${text}\n`).catch(
+    () => {}
+  )
 }

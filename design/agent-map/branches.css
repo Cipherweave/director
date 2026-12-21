@@ -1,0 +1,60 @@
+/* The lines of the map. Each belongs to the row it ends at: it starts at the mark of the agent above
+   (or at the bend of the one before), runs down beside the rows between, and turns into the middle
+   of its own mark. How long it is comes from the data, and it moves with its row. */
+.map-branch {
+  --one: var(--px, 1px);
+  --turn: round(8px, var(--one));
+  /* The line is one pixel thick, in whole pixels of the screen, and --mid of it lies before the middle. */
+  --thick: max(var(--one), round(down, 1px, var(--one)));
+  --mid: round(down, calc(var(--thick) / 2), var(--one));
+  --end: round(var(--edge), var(--one));
+  --start: round(var(--from), var(--one));
+  --trunk: calc(2 * var(--half) + (var(--indent) - 1) * var(--step) - var(--mid));
+  --top: calc(var(--row) * (0.5 - var(--up)) - var(--turn));
+  display: contents;
+}
+.map-branch[data-kind='mark'] {
+  --top: calc(var(--row) * (0.5 - var(--up)) + var(--start));
+}
+.map-branch[data-kind='across'] {
+  --top: calc(var(--row) * -1 * var(--up) + var(--turn));
+  /* From the line of the left half to that of the right one. */
+  --across: calc(var(--apart) + (var(--indent) - 1 - var(--over)) * var(--step));
+}
+.map-branch > i {
+  position: absolute;
+  box-sizing: border-box;
+  border: 0 solid color-mix(in srgb, var(--foreground) 26%, var(--background));
+  pointer-events: none;
+}
+.map-bend {
+  top: var(--top);
+  left: var(--trunk);
+  width: calc(var(--step) + var(--mid) - var(--end));
+  height: calc(var(--row) / 2 - var(--mid) + var(--thick) - var(--top));
+  border-width: 0 0 var(--thick) var(--thick) !important;
+  border-bottom-left-radius: var(--turn) !important;
+}
+/* The right half: once out of the agent's line, along the edge between two rows, and down. */
+.map-over {
+  top: calc(var(--row) * (-0.5 - var(--up)) + var(--start));
+  left: calc(var(--trunk) - var(--across));
+  width: calc(var(--across) - var(--turn) + var(--thick));
+  height: calc(var(--row) / 2 - var(--start) + var(--thick));
+  border-width: 0 0 var(--thick) var(--thick) !important;
+  border-bottom-left-radius: var(--turn) !important;
+}
+.map-turn {
+  top: calc(var(--row) * -1 * var(--up));
+  left: calc(var(--trunk) - var(--turn));
+  width: calc(var(--turn) + var(--thick));
+  height: var(--turn);
+  border-width: var(--thick) var(--thick) 0 0 !important;
+  border-top-right-radius: var(--turn) !important;
+}
+.map-branch:not([data-kind='across']) > :is(.map-over, .map-turn) {
+  display: none;
+}
+.map-branch[data-calm='true'] > i {
+  opacity: var(--show, 1);
+}

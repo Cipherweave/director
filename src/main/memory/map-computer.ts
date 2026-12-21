@@ -1,22 +1,62 @@
-import { readFile, statfs, writeFile } from 'node:fs/promises'
+import { parseLinuxMemory, linuxRam, heldOf, type LinuxMemory } from './linux-reusable'
+import { diskChange, localDiskRate } from './disk-activity'
+import { readFile, statfs } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { runProcess, spawnProcess } from '@orca/process-host'
-import type { Usage, Computer } from '../../shared/agent-map/resources'
+import type { AgentLoad, Computer } from '../../shared/agent-map/resources'
+import type { Job } from '../../director/observed-jobs'
 import { percent } from '../../shared/agent-map/resources'
+import { usage, windowsCounters, windowsReading, type Win } from './windows-counters'
 import { listAgentProcessRoots, readAgentProcessChat } from './agent-process-registry'
 import { enumerateHostProcesses } from './host-process-index'
+import { collectHostMemory } from './host-memory'
+import { heavySteps, noteHeavy } from './heavy-steps'
 import { collectSubtree } from './process-index'
 
 const native = process.platform === 'win32'
 export const jobRows = new Map<number, Computer['agents'][number]['processes']>()
+export function ubuntuMemory(now = Date.now()) {
+  return ubuntu && now - ubuntu.at < 30000 ? ubuntu : undefined
+}
+/** The processes a session's own process owner lists (undefined: this line is not that list). */
+export function jobList(line: string): Job[] | undefined {
+  try {
+    const v = JSON.parse(line)
+    return Array.isArray(v?.jobs)
+      ? v.jobs.filter(
+          (j: { pid?: unknown; cmd?: unknown }) =>
+            Number.isSafeInteger(j?.pid) && typeof j?.cmd === 'string'
+        )
+      : undefined
+  } catch {
+    return undefined
+  }
+}
+/** Ubuntu's memory as a session's host in there reports it (the app itself runs on Windows). */
+let ubuntu: { at: number; ram: LinuxMemory; held: number } | undefined
+/** The sessions whose host reports from Ubuntu. Bounded by the sessions of one app run. */
+const inUbuntu = new Set<number>()
+const amount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 export function reportJob(pid: number, line: string): number | undefined {
   try {
     const v = JSON.parse(line)
+    inUbuntu.delete(pid)
     if (Array.isArray(v.processes)) {
-      jobRows.set(pid, v.processes)
+      jobRows.set(
+        pid,
+        v.processes.filter(
+          (p: Record<string, unknown>) => amount(p?.pid) && amount(p.memory) && amount(p.cpu)
+        )
+      )
+    }
+    noteHeavy(v.heavy)
+    const ram = v.ubuntu && linuxRam(v.ubuntu)
+    if (ram) {
+      ubuntu = { at: Date.now(), ram, held: heldOf(ram, v.ubuntu.unused) }
+      inUbuntu.add(pid)
     }
     const count = typeof v === 'number' ? v : v.tasks
     return Number.isSafeInteger(count) && count >= 0 ? count : undefined
@@ -26,26 +66,15 @@ export function reportJob(pid: number, line: string): number | undefined {
 }
 const linux = process.platform === 'linux'
 const wsl = linux && /microsoft/i.test(os.release())
-const script = `
-$ErrorActionPreference='Stop'
-$total=[double](Get-CimInstance Win32_OperatingSystem).TotalVisibleMemorySize * 1024
-$disk=[IO.DriveInfo]::new('C')
-while ($null -ne [Console]::ReadLine()) {
- try {
- $mem=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory
- $free=[double]$mem.AvailableBytes
- $standby=[double]$mem.StandbyCacheCoreBytes+[double]$mem.StandbyCacheNormalPriorityBytes+[double]$mem.StandbyCacheReserveBytes
- $zero=[double]$mem.FreeAndZeroPageListBytes
- $cpu=(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'").PercentProcessorUtility
- if ($null -eq $cpu){$cpu=(Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'").PercentProcessorTime}
- [Console]::WriteLine((@{standby=$standby;zero=$zero;free=$free;total=$total;cpu=$cpu;diskFree=$disk.AvailableFreeSpace;diskTotal=$disk.TotalSize}|ConvertTo-Json -Compress))
- }catch{[Console]::WriteLine('{}')}
-}`
-type Win = { ram?: Usage; standby?: number; zero?: number; disk?: Usage; cpu?: number }
 let worker: ReturnType<typeof spawnProcess> | undefined
 let pending: ((v: Win) => void) | undefined
 let idle: ReturnType<typeof setTimeout>
 let retry = 0
+let fails = 0
+export const retryDelay = (misses: number) => Math.min(3000 * 2 ** Math.min(misses, 7), 300000)
+function giveUp() {
+  retry = Date.now() + retryDelay(fails++)
+}
 export function closeCounters() {
   const child = worker
   worker = undefined
@@ -64,13 +93,13 @@ async function windows(): Promise<Win> {
       : '/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe'
     const child = spawnProcess({
       program,
-      args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script],
+      args: ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', windowsCounters],
       stdio: ['pipe', 'pipe', 'ignore']
     })
     worker = child
     const fail = () => {
       if (worker === child) {
-        retry = Date.now() + 3000
+        giveUp()
         closeCounters()
       }
     }
@@ -82,14 +111,9 @@ async function windows(): Promise<Win> {
           return
         }
         try {
-          const x = JSON.parse(line)
-          pending?.({
-            ram: x.free > 0 ? usage(x.free, x.total) : undefined,
-            standby: x.standby,
-            zero: x.zero,
-            disk: usage(x.diskFree, x.diskTotal),
-            cpu: Number.isFinite(x.cpu) ? Math.max(0, Math.min(100, x.cpu)) : undefined
-          })
+          const reading = windowsReading(line)
+          fails = 0
+          pending?.(reading)
         } catch {
           fail()
         }
@@ -101,7 +125,7 @@ async function windows(): Promise<Win> {
   idle.unref()
   return new Promise((resolve) => {
     const timer = setTimeout(() => {
-      retry = Date.now() + 3000
+      giveUp()
       closeCounters()
     }, 12000)
     pending = (v) => {
@@ -111,11 +135,6 @@ async function windows(): Promise<Win> {
     }
     worker?.stdin?.write('sample\n')
   })
-}
-function usage(free: number, total: number) {
-  return Number.isFinite(free) && Number.isFinite(total) && free >= 0 && free <= total && total > 0
-    ? { free, total }
-    : undefined
 }
 function ticks() {
   return os
@@ -139,15 +158,18 @@ async function cpu() {
   return v
 }
 const started = Date.now()
+/** What Linux has for new programs (its cache counts), and the part of it nothing uses at all. */
+export function meminfo(text: string) {
+  const ram = parseLinuxMemory(text)
+  return ram && { ram, held: heldOf(ram, ram.unused) }
+}
 async function memory() {
-  if (!linux) {
-    return usage(os.freemem(), os.totalmem())
+  if (linux) {
+    return meminfo(await readFile('/proc/meminfo', 'utf8'))
   }
-  const m = await readFile('/proc/meminfo', 'utf8')
-  return usage(
-    Number(m.match(/MemAvailable:\s+(\d+)/)?.[1]) * 1024,
-    Number(m.match(/MemTotal:\s+(\d+)/)?.[1]) * 1024
-  )
+  const mac = process.platform === 'darwin' ? await collectHostMemory() : undefined
+  const ram = usage(mac?.availableMemory ?? os.freemem(), os.totalmem())
+  return ram && { ram, held: 0 }
 }
 let gpuRetry = 0
 async function gpu() {
@@ -195,15 +217,30 @@ async function gpu() {
   } catch {}
   gpuRetry = Date.now() + 60000
 }
-async function agents() {
+let recentIndex: Awaited<ReturnType<typeof enumerateHostProcesses>> | undefined
+export const lastProcessIndex = () => recentIndex
+const firstSeen = new Map<number, number>()
+async function agents(): Promise<AgentLoad[]> {
+  recentIndex = undefined
   const roots = listAgentProcessRoots()
+  const now = Date.now()
+  const before = new Map(firstSeen)
+  firstSeen.clear()
+  for (const { pid } of roots) {
+    firstSeen.set(pid, before.get(pid) ?? now)
+  }
   if (!roots.length) {
     return []
   }
   const index = native
     ? undefined
     : await enumerateHostProcesses({ trackCpu: true, withStartTimes: true })
+  recentIndex = index
   const seen = new Set<number>()
+  // A heavy step is counted as that, never as part of the agent that started it.
+  for (const { pid } of index ? heavySteps(now) : []) {
+    collectSubtree(index!, pid, seen, false).forEach((id) => seen.add(id))
+  }
   return roots
     .map(({ pid, agentSessionId }) => {
       const info = agentSessionId && readAgentProcessChat(agentSessionId)
@@ -217,6 +254,11 @@ async function agents() {
           : [...(jobRows.get(pid) ?? [])]
       ).sort((a, b) => b.memory - a.memory)
       return {
+        id: agentSessionId ?? undefined,
+        since: firstSeen.get(pid),
+        // No list, or an empty one, is "not known": never "takes nothing".
+        measured: rows.length > 0,
+        side: wsl || inUbuntu.has(pid) ? ('ubuntu' as const) : ('own' as const),
         name: info ? info.agent : 'Shared agent',
         memory: rows.reduce((s, p) => s + p.memory, 0),
         cpu: rows.reduce((s, p) => s + p.cpu, 0),
@@ -225,45 +267,18 @@ async function agents() {
     })
     .sort((a, b) => b.memory - a.memory)
 }
-type DiskPoint = { at: number; free: number }
-let diskHistory: DiskPoint[] | undefined
-async function diskChange(disk: Usage | undefined, at: number) {
-  if (!disk) {
-    return
-  }
-  const path = process.env.ORCA_MAP_ROOT && join(process.env.ORCA_MAP_ROOT, 'disk-history.json')
-  if (!diskHistory) {
-    diskHistory = []
-    if (path) {
-      try {
-        const rows = JSON.parse(await readFile(path, 'utf8'))
-        if (Array.isArray(rows)) {
-          diskHistory = rows
-            .slice(-192)
-            .filter((row) => Number.isFinite(row?.at) && Number.isFinite(row?.free))
-        }
-      } catch {
-        /* A first launch has no prior week. */
-      }
-    }
-  }
-  diskHistory = diskHistory.filter((p) => at >= p.at && at - p.at < 8 * 86400000)
-  if (at - (diskHistory.at(-1)?.at ?? 0) >= 3600000) {
-    diskHistory.push({ at, free: disk.free })
-    if (path) {
-      await writeFile(path, JSON.stringify(diskHistory), { mode: 0o600 }).catch(() => undefined)
-    }
-  }
-  const week = diskHistory.findLast((p) => at - p.at >= 7 * 86400000)
-  return week ? disk.free - week.free : undefined
-}
+let lastAgents: AgentLoad[] = []
 export async function computer(): Promise<Computer> {
-  const [win, local, load, graphics, tree, volume] = await Promise.all([
+  const [win, here, load, graphics, tree, rate, volume] = await Promise.all([
     windows().catch((): Win => ({})),
     memory().catch(() => undefined),
     cpu(),
     gpu(),
-    agents().catch(() => []),
+    // A failed look at the processes is not "all of them ended".
+    agents()
+      .then((list) => (lastAgents = list))
+      .catch(() => lastAgents),
+    native || wsl ? undefined : localDiskRate().catch(() => undefined),
     wsl
       ? undefined
       : statfs(native ? 'C:\\' : os.homedir())
@@ -272,21 +287,28 @@ export async function computer(): Promise<Computer> {
   ])
   const at = Date.now()
   const disk = win.disk ?? volume
+  const local = here?.ram
+  const inside = wsl ? here : native ? ubuntuMemory(at) : undefined
   return {
     at,
     windows: native ? (win.ram ?? local) : win.ram,
     standby: win.standby,
     zero: win.zero,
-    wsl: wsl ? local : undefined,
+    compressed: win.compressed,
+    wsl: inside?.ram,
+    wslHeld: inside?.held,
     memory: native
       ? (win.ram ?? local)
       : (percent(win.ram) ?? -1) > (percent(local) ?? -1)
         ? win.ram
         : local,
     disk,
+    diskMBps: native || wsl ? win.diskMBps : rate,
     diskDelta: await diskChange(disk, at),
-    cpu: wsl ? win.cpu : load,
+    // Task Manager's own counter (the Windows host), never the Linux guest's or Node's tick view.
+    cpu: win.cpu ?? (wsl ? undefined : load),
     ...graphics,
+    ...(win.gpu != null ? { gpu: win.gpu, gpus: win.gpus } : {}),
     agents: tree,
     limits: []
   }

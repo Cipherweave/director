@@ -1,0 +1,74 @@
+name: Director on a clean computer
+on:
+  workflow_dispatch:
+  push:
+    branches: [p24-ci-clean, 'clean-ci-*']
+
+permissions:
+  contents: read
+
+env:
+  ORCA_BACKGROUND_LAUNCH: '1'
+  CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+
+jobs:
+  clean:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: config/agent-map/host/go.mod
+          cache: false
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - if: runner.os == 'Windows'
+        run: choco install nsis mingw --yes --no-progress
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install --yes xvfb libgtk-3-0 libnss3 libasound2t64
+      - name: Build the normal package
+        run: node config/agent-map/clean-package.mjs build
+      - name: Install and check first start, onboarding and update
+        if: runner.os != 'Linux'
+        run: node config/agent-map/clean-check.mjs
+      - name: Install and check first start, onboarding and update on Linux
+        if: runner.os == 'Linux'
+        run: xvfb-run -a node config/agent-map/clean-check.mjs
+      - name: Optional real Claude turn
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        shell: bash
+        run: |
+          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
+            echo 'SKIP real Claude: no repository token configured.'
+            exit 0
+          fi
+          npm install --global @anthropic-ai/claude-code
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a node config/agent-map/clean-check.mjs --real
+          else
+            node config/agent-map/clean-check.mjs --real
+          fi
+      - name: Save evidence even when a check fails
+        if: always()
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: node config/agent-map/clean-artifacts.mjs
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: director-clean-${{ matrix.os }}
+          path: clean-evidence/
+          if-no-files-found: error

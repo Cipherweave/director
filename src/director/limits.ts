@@ -1,92 +1,72 @@
 import { launchProgram, stopProgram } from './runtime'
 import { createInterface } from 'node:readline'
 import { observe, setClaudeWindows } from './usage'
-import { dialog, idlePrompt, parseUsage, usageScreen } from './usage-screen'
+import { parseUsageText, signedOut } from './usage-text'
 import type { Program, View } from './shared'
 import type { provider } from './provider'
 
-const unknown = 'Open Claude once and return to its usual prompt.'
+/** A busy computer needs up to a minute just to start the program. Nothing waits for it meanwhile. */
+const PATIENCE = 120000
+
+/** `claude -p "/usage"` answers from Claude itself: no prompt to wait for, no tokens, no saved session. */
 export function claudeUsage(folder: string) {
-  const terminal = usageScreen()
-  const child = launchProgram(folder, 'claude', [], 'pty')
+  const child = launchProgram(
+    folder,
+    'claude',
+    [
+      '-p',
+      '/usage',
+      '--output-format',
+      'json',
+      '--no-session-persistence',
+      '--setting-sources=',
+      '--strict-mcp-config'
+    ],
+    'list'
+  )
+  const began = Date.now()
   return new Promise<boolean>((resolve, reject) => {
-    let sent = false,
-      closed = false,
-      revision = 0
-    let settle: ReturnType<typeof setTimeout>
-    let lastWindows = ''
-    const timeout = setTimeout(
-      () => finish(sent ? 'Open Claude once and check /usage.' : unknown),
-      18000
-    )
-    function finish(error?: string) {
+    let closed = false,
+      out = ''
+    const timeout = setTimeout(() => finish(), PATIENCE)
+    function finish() {
       if (closed) {
         return
       }
       closed = true
       clearTimeout(timeout)
-      clearTimeout(settle)
       stopProgram(child)
-      terminal.dispose()
-      if (error) {
-        reject(new Error(error))
-      } else {
+      let text = out
+      try {
+        text = String(JSON.parse(out).result ?? out)
+      } catch {
+        /* Not JSON: read it as text. */
+      }
+      const rows = parseUsageText(text)
+      if (rows.length) {
+        setClaudeWindows(rows, began)
         resolve(true)
+      } else {
+        reject(new Error(signedOut(text) ? 'Sign in to Claude to see your limits.' : ''))
       }
     }
-    child.on('error', () => finish(unknown)).on('close', () => finish(unknown))
+    child.on('error', () => finish()).on('close', () => finish())
     child.stderr.resume()
-    child.stdin.on('error', () => finish(unknown))
-    child.stdout.on('data', (data) => {
-      if (closed) {
+    child.stdin.on('error', () => finish())
+    child.stdin.end()
+    child.stdout.on('data', (d) => {
+      out += d
+      if (out.length > 1 << 20) {
+        finish()
         return
       }
-      if (!sent) {
-        clearTimeout(settle)
+      try {
+        // The whole answer is there: its program may take long to close.
+        JSON.parse(out)
+      } catch {
+        return
       }
-      const frame = ++revision
-      terminal.feed(data, () => {
-        if (closed || frame !== revision) {
-          return
-        }
-        const screen = terminal.text()
-        const warning = dialog(screen)
-        if (warning && !sent) {
-          finish(warning)
-          return
-        }
-        if (!sent) {
-          settle = setTimeout(() => {
-            if (closed || frame !== revision) {
-              return
-            }
-            if (!idlePrompt(terminal.text()) || child.stdout.readableLength) {
-              finish(unknown)
-              return
-            }
-            sent = true
-            // Never queue a separate Enter that could land on a later dialog.
-            child.stdin.write('/usage\r')
-          }, 2000)
-          return
-        }
-        const rows = parseUsage(screen)
-        const signature = JSON.stringify(rows)
-        if (signature === lastWindows) {
-          return
-        }
-        lastWindows = signature
-        clearTimeout(settle)
-        if (rows.length) {
-          settle = setTimeout(() => {
-            if (closed) {
-              return
-            }
-            setClaudeWindows(rows)
-            finish()
-          }, 1200)
-        }
-      })
+      finish()
     })
   })
 }
@@ -95,7 +75,7 @@ function codexUsage(folder: string) {
   const child = launchProgram(folder, 'codex', ['app-server', '--listen', 'stdio://'], 'list')
   return new Promise<boolean>((resolve) => {
     let closed = false
-    const timeout = setTimeout(() => finish(false), 12000)
+    const timeout = setTimeout(() => finish(false), PATIENCE)
     function finish(ok: boolean) {
       if (closed) {
         return

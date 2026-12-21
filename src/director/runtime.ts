@@ -1,45 +1,36 @@
 import { product, slug } from './channel'
 import { linuxFolder } from './ubuntu'
+import { dataRoot } from './data-root'
 import { launchStaged } from './legacy'
 import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, isAbsolute, join, relative, resolve, sep } from 'node:path'
-import { runProcess, spawnProcess } from '@orca/process-host'
-import { findProgram } from './program-target'
+import { delimiter, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
+import { spawnProcess } from '@orca/process-host'
+import { findProgram, nodeVersionPaths } from './program-target'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
+import { runUbuntu } from './ubuntu-calls'
 import type { Program, View } from './shared'
+import { socketAddress } from './socket-path'
 export const portable = process.env.DIRECTOR_PACKAGED === '1'
 export const windows = process.platform === 'win32'
 const env = process.env
 export const terminalHome = portable ? homedir() : env.ORCA_MAP_TERMINAL_HOME!
 export const root = portable
-  ? join(
-      windows ? env.LOCALAPPDATA! : join(terminalHome, '.local/share'),
-      windows ? product : `${slug}-appimage`,
-      'data',
-      ...(windows &&
-      (env.ORCA_BACKGROUND_LAUNCH === '1' || process.argv.includes('--director-mouse-check'))
-        ? process.argv
-            .filter((arg) => /^--director-check=[0-9a-f]{32}$/.test(arg))
-            .slice(0, 1)
-            .map((arg) => arg.slice(2))
-        : [])
-    )
+  ? dataRoot({ windows, env, argv: process.argv, home: terminalHome, product, slug })
   : env.ORCA_MAP_ROOT!
-const bin = portable ? join(__dirname, 'bin') : resolve(root, '../bin')
+export const bin = portable ? join(__dirname, 'bin') : resolve(root, '../bin')
 export const cli = join(bin, windows ? 'director.exe' : 'director')
-export const socket = windows
-  ? `\\\\.\\pipe\\director-${randomUUID()}`
-  : join(root, 'director.sock')
+export let socket = windows ? `\\\\.\\pipe\\director-${randomUUID()}` : join(root, 'director.sock')
 const foreign =
-  /(?:^|[\\/])(?:\.?orca(?:[ -](?:dev|ide|agent-map)|\.app)?|wsl-managed-cli)(?:[\\/]|$)/i
+  /(?:^|[\\/])(?:\.?orca(?:[ -](?:dev|ide|agent-map))?(?:\.(?:app|exe|cmd|bat))?|wsl-managed-cli)(?:[\\/]|$)/i
 const original = portable ? env.PATH : env.ORCA_MAP_TERMINAL_PATH
 function pathEntries() {
   const extra = windows
     ? [
         join(terminalHome, '.local/bin'),
         join(terminalHome, '.codex/bin'),
+        join(env.LOCALAPPDATA!, 'Programs/OpenAI/Codex/bin'),
         join(env.APPDATA!, 'npm'),
         join(env.LOCALAPPDATA!, 'Microsoft/WinGet/Links'),
         join(env.LOCALAPPDATA!, 'Microsoft/WindowsApps'),
@@ -50,6 +41,7 @@ function pathEntries() {
         join(terminalHome, '.local/bin'),
         join(terminalHome, '.codex/bin'),
         join(terminalHome, '.npm-global/bin'),
+        ...nodeVersionPaths(terminalHome),
         '/usr/local/bin',
         '/usr/bin',
         '/bin'
@@ -71,13 +63,15 @@ function pathEntries() {
     } catch {
       return false
     }
-    return !['orca', 'orca-ide', 'orca-dev'].some((n) =>
-      (windows ? ['.exe', '.cmd', '.bat', ''] : ['']).some((ext) =>
-        fs.existsSync(join(dir, n + ext))
-      )
-    )
+    return true
   })
 }
+export function openSocketAddress() {
+  const address = socketAddress(socket, portable ? undefined : root)
+  socket = address.path
+  return address.release
+}
+
 export function initialize() {
   if (!portable) {
     if (root !== resolve(__dirname, '../../../data')) {
@@ -128,13 +122,14 @@ function privateEnv(token?: string) {
 type Target = { program: string; prefixArgs: readonly string[]; env?: NodeJS.ProcessEnv }
 const targets = new Map<Program, Target>()
 export const targetFor = (agent: Program) => targets.get(agent)
-const guest = (folder: string) => windows && folder.startsWith('/')
+export const guest = (folder: string) => windows && folder.startsWith('/')
 let mapped: { folder?: string; data?: string; home?: string } = {}
 export function internalFolder(folder: string) {
   return (
     !!folder &&
-    (relative(join(root, 'workspace'), folder) === '' ||
-      /(?:^|[\\/])director(?: dev|-dev)?(?:-appimage)?[\\/]data[\\/]workspace[\\/]*$/i.test(folder))
+    (guest(folder)
+      ? !!mapped.data && posix.relative(posix.join(mapped.data, 'workspace'), folder) === ''
+      : relative(join(root, 'workspace'), folder) === '')
   )
 }
 export const guestHome = () => mapped.home
@@ -158,21 +153,21 @@ function ubuntu(folder: string, args: string[], token?: string) {
       DIRECTOR_GUEST: join(bin, 'ubuntu/director'),
       DIRECTOR_FOLDER: guestFolder ?? folder,
       DIRECTOR_DATA: root,
-      WSLENV: `DIRECTOR_WINDOWS/up:DIRECTOR_GUEST/up:DIRECTOR_FOLDER/${guestFolder ? 'u' : 'up'}:DIRECTOR_DATA/up:DIRECTOR_SOCKET:DIRECTOR_CALLER`
+      // The owner of a chat relays its hooks (hook-relay.ts): no Windows program per hook.
+      DIRECTOR_HOOK_RELAY: '1',
+      WSLENV: `DIRECTOR_WINDOWS/up:DIRECTOR_GUEST/up:DIRECTOR_FOLDER/${guestFolder ? 'u' : 'up'}:DIRECTOR_DATA/up:DIRECTOR_SOCKET:DIRECTOR_CALLER:DIRECTOR_HOOK_RELAY`
     }
   }
 }
+export const UNREACHABLE = 'Check that Ubuntu can access your Windows drive.'
 export async function discover(view: View, wsl = false) {
   const names = ['claude', 'codex'] as const
   paths = pathEntries()
   const folder = view.folder || root
   if (windows && wsl) {
-    const r = await runProcess({
-      ...ubuntu(folder, ['probe', 'discover']),
-      timeoutMs: 15000
-    }).catch(() => null)
+    const r = await runUbuntu(folder, ['probe', 'discover'], 15000).catch(() => null)
     if (r?.code !== 0) {
-      throw new Error('Check that Ubuntu can access your Windows drive.')
+      throw new Error(UNREACHABLE)
     }
     const data = JSON.parse(r.stdout)
     if (data.missing) {
@@ -215,7 +210,15 @@ export function providerPath(folder: string, file?: string) {
   }
   return file ? `${mapped.data}/${relative(root, file).split(sep).join('/')}` : folder
 }
-export function roleText(role: string, folder = '') {
+export function roleText(role: string, folder = '', agent?: Program) {
+  if (agent && role) {
+    role = [
+      'Use the Director orchestration MCP tool for all Director commands, including worker-start and manager-start. Pass the operation and each argument separately, starting with ["help"]. Choosing an agent program in Director enables team tasks through that program. Start helpers through this tool so Director applies its ownership, capacity and task rules. Shell commands keep their normal sandbox and permission rules.',
+      role
+    ]
+      .filter(Boolean)
+      .join('\n\n')
+  }
   return windows && !guest(folder)
     ? role.replaceAll('"$DIRECTOR_CLI" orchestration', 'director orchestration')
     : role
@@ -227,7 +230,7 @@ export function probe(token: string, folder: string) {
   return {
     program: cli,
     args: ['ping'],
-    env: portable ? privateEnv(token) : { ...env, DIRECTOR_CALLER: token }
+    env: portable ? privateEnv(token) : { ...env, DIRECTOR_CALLER: token, DIRECTOR_SOCKET: socket }
   }
 }
 export function launchProgram(
@@ -242,7 +245,7 @@ export function launchProgram(
     throw new Error('Choose a project folder outside Director.')
   }
   if (!portable) {
-    return launchStaged(folder, agent, args, mode, token)
+    return launchStaged(folder, agent, args, mode, token, socket)
   }
   if (guest(folder)) {
     return spawnProcess({ ...ubuntu(folder, [mode, agent, ...args], token), stdio: 'pipe' })
@@ -258,11 +261,20 @@ export function launchProgram(
     env: {
       ...(target.env ?? privateEnv()),
       DIRECTOR_CALLER: token,
+      // The helper keeps the list of open chats there: one program per chat.
+      DIRECTOR_DATA: root,
       TERM: 'xterm-256color',
       DIRECTOR_NATIVE_CHECK: check ? '1' : undefined
     },
     stdio: 'pipe'
   })
+}
+/** A terminal: closing its input ends it, and a killed host takes its program along. */
+export function closeTerminal(child: ReturnType<typeof launchProgram>) {
+  child.stdin.end()
+  const timeout = setTimeout(() => child.exitCode === null && child.kill(), 3800)
+  timeout.unref()
+  child.once('exit', () => clearTimeout(timeout))
 }
 export function stopProgram(child: ReturnType<typeof launchProgram>) {
   if (portable && !child.stdin.writableEnded) {

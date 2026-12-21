@@ -867,3 +867,11 @@
 .am-branch[data-direct-helper='true'] {
   padding-left: 68px;
 }
+
+/* Row 1 is logo, name, model, then the time at the right; a state word sits just before the time. */
+.am-top .am-clock {
+  margin-left: auto;
+}
+.am-top .am-state + .am-clock {
+  margin-left: 0;
+}

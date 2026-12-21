@@ -39,7 +39,6 @@ export function limitsReader() {
       const name =
         p.provider === 'codex' ? 'OpenAI' : p.provider[0].toUpperCase() + p.provider.slice(1)
       const account = n === 1 ? name : `${name} ${n}`
-      const at = p.updatedAt
       for (const w of [p.session, p.weekly, p.monthly, p.fableWeekly, ...(p.buckets ?? [])]) {
         if (!w || !Number.isFinite(w.usedPercent)) {
           continue
@@ -48,10 +47,11 @@ export function limitsReader() {
         const length = w.windowMinutes > 0 ? duration(w.windowMinutes) : ''
         const window = [length, label].filter(Boolean).join(', ')
         const reset = w.resetsAt
+        const at = w.observedAt ?? p.updatedAt
         const left = Math.max(0, Math.min(100, 100 - w.usedPercent))
         const stale =
           !at ||
-          now - at > 900000 ||
+          now - at > 300000 ||
           p.status === 'error' ||
           p.status === 'unavailable' ||
           (reset != null && reset <= now)

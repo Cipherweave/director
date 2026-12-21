@@ -1,15 +1,24 @@
 import { runProcess } from '@orca/process-host'
 import { recorder, helperDiagnostic } from './signals'
 import { inspectNative } from './native-launch'
+import { inspectDisplay } from './message-display'
 import { cli, probe } from './runtime'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import { accessSync, constants, chmodSync, existsSync, unlinkSync, lstatSync } from 'node:fs'
-import type { Board, Chat, View } from './shared'
+import type { OnDelivery } from './news'
+import type { Chat, View } from './shared'
+
+export const requestLimit = 256 * 1024
+
+export function tooLong(bytes: number) {
+  const kb = Math.ceil(bytes / 1024)
+  return `This request is ${kb} KB; the most is ${requestLimit / 1024} KB. Put the long text in a file and pass its path.`
+}
 
 export function serve(
   path: string,
-  execute: (args: string[], caller?: string) => Promise<unknown>
+  execute: (args: string[], caller: string | undefined, delivered: OnDelivery) => Promise<unknown>
 ) {
   if (process.platform !== 'win32' && existsSync(path)) {
     if (!lstatSync(path).isSocket()) {
@@ -18,14 +27,29 @@ export function serve(
     unlinkSync(path)
   }
   const server = createServer((socket) => {
+    const receipts: ((sent: boolean) => void)[] = []
+    const settle = (sent: boolean) => {
+      for (const done of receipts.splice(0)) {
+        done(sent)
+      }
+    }
+    socket.once('close', () => settle(false))
     let line = ''
+    let seen = 0
+    let refused = false
     socket.on('error', () => socket.destroy())
     socket.setTimeout(15000, () => socket.destroy())
     socket.setEncoding('utf8')
     socket.on('data', (chunk) => {
+      if (refused) {
+        return
+      }
       line += chunk
-      if (line.length > 65536) {
-        socket.destroy()
+      seen += Buffer.byteLength(chunk)
+      if (seen > requestLimit) {
+        refused = true
+        line = ''
+        socket.end(JSON.stringify({ ok: false, error: tooLong(seen) }))
         return
       }
       if (!line.includes('\n')) {
@@ -41,9 +65,19 @@ export function serve(
           ) {
             throw new Error('Invalid arguments')
           }
-          return execute(input.args, input.caller)
+          return execute(input.args, input.caller, (done) => {
+            if (socket.destroyed) {
+              done(false)
+            } else {
+              receipts.push(done)
+            }
+          })
         })
-        .then((result) => socket.end(JSON.stringify({ ok: true, result })))
+        .then((result) => {
+          const reply = JSON.stringify({ ok: true, result })
+          socket.once('finish', () => settle(!!result))
+          socket.end(reply)
+        })
         .catch((error) => socket.end(JSON.stringify({ ok: false, error: String(error) })))
     })
   })
@@ -61,9 +95,8 @@ export function flags(args: string[]) {
     if (name === '--json') {
       continue
     }
-    if (name === '--force') {
-      opts.set(name, 'true')
-      continue
+    if (name === '--force' && (!args[i + 1] || args[i + 1].startsWith('--'))) {
+      throw new Error('Write --force yes.')
     }
     const value = args[++i]
     if (!name.startsWith('--') || !value?.trim() || value.startsWith('--')) {
@@ -85,83 +118,53 @@ export const help = {
     'help',
     'resources --json',
     'models --json',
-    'worker-stop --id ID --reason "Finished"',
-    'manager-start --name "Review" --spec "Check changes"',
-    'checklist --id ID --revision 0 --drop yes',
-    'worker-start --task-title "Review" --spec "Check the change"',
     'checklist --json',
-    'checklist --area "Review" --add "Read patch" --why "Check changes" --done-when "Reviewed"',
-    'checklist --id ID --revision 0 --set doing --progress "Reading"',
-    'checklist --id ID --revision 1 --set done --proof "Reviewed"',
-    'task-update --note "Checking the patch"',
+    'checklist --doing "words of the item" --progress "Reading"',
+    'checklist --ready "words of the item" --in BUILD --proof "Test passed"',
+    'checklist --waits "Sam: the price" --item "words of the item"',
+    'checklist --after "words of the first item" --item "words of the item"',
+    'checklist --done "words of the item" --proof "Reviewed"',
+    'checklist --release "1.4" --take next',
+    'checklist --out "1.4" --proof "Live since noon"',
+    'checklist --add "Read the notes" --set doing',
+    'checklist --area "Review" --add "Read the notes" --why "Check changes" --done-when "Reviewed"',
+    'checklist --id ID --set open',
+    'checklist --id ID --drop yes',
+    'worker-start --task-title "Review" --spec "Check the change" --item "words of its item"',
+    'worker-start --task-title "Review" --spec "Check the change" --under "Web site"',
+    'worker-start --task-title "Budget" --spec "Add March" --files "Budget.xlsx, notes/"',
+    'worker-start --task-title "Review" --spec "Read the notes" --reads yes',
+    'heavy -- npm test',
+    'team-size --at-most 4',
+    'worker-move --name "Review" --under "Web site"',
+    'worker-message --name "Review" --spec "Report progress"',
+    'worker-stop --name "Review" --reason "Finished"',
+    'team --json',
+    'team --name "Review"',
+    'worker-done --result "What you did and found"',
+    'task-update --note "Checking the notes"',
+    'manager-start --name "Review" --spec "Check changes"',
+    'manager-attach --name "Research" --session SESSION_ID',
     'manager-message --name "Review" --spec "Report progress"',
     'manager-message --name "Review" --spec "Check progress" --every-minutes 15 --count 32',
-    'manager-remove --name "Review"'
+    'manager-pause --name "Review"',
+    'manager-resume --name "Review"',
+    'manager-reload --name "Review"',
+    'manager-stop --name "Review" --force yes',
+    'manager-rename --name "Review" --to "Checks"',
+    'manager-remove --name "Review" --force yes',
+    'checklist --area "Review" --manager "Checks"'
+  ],
+  notes: [
+    'Directly under the Director stand only managers, one per subject, each with its own checklist section. A subject is what the person would call one: School, Marketing, Customer 1. A single task is never a subject: it goes to a helper under the manager of its subject.',
+    'Every manager- command also works for a helper, and takes --id instead of --name.',
+    'The Director can use them for any agent under it, a manager for its own helpers.',
+    'Pause closes the program and keeps its place. Resume goes on where it was. Stop also drops its waiting messages and timer. Remove takes it off the map. The checklist and the saved chat always stay.',
+    'A helper that changes a git project works in its own copy and branch: join the branch, then Director removes the copy. Elsewhere one helper at a time changes a file or folder: name them with --files, or the whole folder is meant.',
+    'A start waits by itself when the computer is full or its files are taken, and starts when it can: do not start it again.',
+    '--force yes is needed to stop or remove an agent that is working, and gets one that is stuck to obey.'
   ]
 }
-export function checklist(board: Board, n: Chat, arg: ReturnType<typeof flags>) {
-  const id = arg('id', false)
-  if (id) {
-    const t = board.areas.flatMap((a) => a.checks).find((x) => x.id === id)
-    if (!t || Number(arg('revision')) !== t.revision) {
-      throw new Error('Read the current checklist and revision.')
-    }
-    if (id.startsWith('todos-')) {
-      throw new Error('Use the program’s own todo tool to edit this item.')
-    }
-    if (arg('drop', false) === 'yes') {
-      for (const area of board.areas) {
-        area.checks = area.checks.filter((x) => x !== t)
-      }
-      return { dropped: id }
-    }
-    const state = arg('set')
-    if (state !== 'doing' && state !== 'done' && state !== 'open') {
-      throw new Error('Invalid state')
-    }
-    t.proof = state === 'done' ? arg('proof') : undefined
-    t.completed = state === 'done' ? Date.now() : undefined
-    t.progress = arg('progress', false) || t.progress
-    t.state = state
-    t.revision++
-    t.updated = Date.now()
-    return t
-  }
-  const text = arg('add', false)
-  if (!text) {
-    return board.areas
-  }
-  const name = arg('area')
-  const owner = arg('assign', false) || n.id
-  if (!board.nodes.some((x) => x.id === owner)) {
-    throw new Error('Unknown assignee')
-  }
-  const item = {
-    id: randomUUID(),
-    text,
-    state: 'open' as const,
-    why: arg('why'),
-    doneWhen: arg('done-when'),
-    files: arg('files', false),
-    assignee: owner,
-    created: Date.now(),
-    revision: 0
-  }
-  let area = board.areas.find((a) => a.name === name)
-  if (!area) {
-    const manager = board.nodes.find((x) => x.depth === 1 && x.name === name && !x.archived)
-    area = {
-      id: randomUUID(),
-      name,
-      manager: manager?.id ?? (n.depth === 1 ? n.id : (n.parent ?? undefined)),
-      checks: []
-    }
-    board.areas.push(area)
-  }
-  area.checks.push(item)
-  return item
-}
-
 export function guidance(op: string, error: unknown) {
   const message = error instanceof Error ? error.message : 'Command failed.'
   const example = help.examples.find((x) => x.startsWith(`${op} `)) ?? 'help'
@@ -182,17 +185,20 @@ export function verify(cli: string) {
   }
 }
 
-export async function preflight(view: View, probes: Set<string>) {
+export async function preflight(view: View, probes: Set<string>, timeoutMs = 12000) {
   verify(cli)
   const director = view.board.nodes[0]
   if (director?.interactive) {
     await inspectNative(view.folder, director.agent)
   }
+  if (view.available.includes('claude')) {
+    await inspectDisplay(view.folder)
+  }
   const key = randomUUID()
   const record = recorder('startup')
   probes.add(key)
   try {
-    const r = await runProcess({ ...probe(key, view.folder), timeoutMs: 5000 })
+    const r = await runProcess({ ...probe(key, view.folder), timeoutMs })
     if (r.code === 0 && r.stdout.trim() === JSON.stringify(view.board.run)) {
       record('helper ping passed')
       return

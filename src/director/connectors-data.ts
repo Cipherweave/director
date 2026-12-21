@@ -30,3 +30,12 @@ export function statusText(node: Chat) {
         .replace(/^\s*(?:#+|[-*])\s+/gm, '')
         .replace(/\s+/g, ' ')
 }
+
+export function connected(
+  f: { mcp_servers?: unknown },
+  receive: (e: { connectors: ReturnType<typeof servers> }) => void
+) {
+  if (Array.isArray(f.mcp_servers)) {
+    receive({ connectors: servers(f.mcp_servers) })
+  }
+}

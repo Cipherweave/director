@@ -1,31 +1,41 @@
-import { termAction } from './program-io'
+import { TERMINAL, termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
+import { turns } from './turns'
+import { audit } from './signals'
+import { startup } from './startup'
 import { editSettings } from './settings-actions'
 import { initial as base } from './preferences'
 import {
   warmCommand,
   executeForTab,
+  detachCommand,
   resumeCommand,
-  recentFolders,
+  rememberFolder,
   reorder,
   nextView,
   changeMode,
   observeAgents,
-  persist
+  stateOf,
+  stateFile,
+  refreshNodes,
+  saveBeforeClose,
+  closeTabs
 } from './tab-files'
 import type { BrowserWindow } from 'electron'
 import { controller } from './controller'
-import { restore, chooseFolder } from './setup'
+import { chooseFolder } from './setup'
 import { internalFolder } from './runtime'
 import { runs, archive } from './runs'
+import { setupTabs } from './setup-tab'
 import { automaticLimits } from './quota'
-import { type terminal, openLink, openTabShell } from './terminal'
+import { type TabShell, openLink, openTabShell } from './terminal'
 import type { Command, View } from './shared'
-export type Entry = ReturnType<typeof controller> & { shell?: ReturnType<typeof terminal> }
+export type Entry = ReturnType<typeof controller> & TabShell
 export function workspace(
   saved: View & { others?: View[]; order?: string[] },
   state: string,
-  win: BrowserWindow
+  win: BrowserWindow,
+  remote: { decorate: (v: View) => View; publish: () => void }
 ) {
   const { others = [], order = [], active: initial, ...first } = saved
   let active = initial ?? first.board.run,
@@ -33,8 +43,8 @@ export function workspace(
     closed = false
   let settings = { ...base, ...first.settings }
   const notices = new Map<string, string>()
-  let recent = (first.recent ?? []).filter((f) => !internalFolder(f)),
-    preference = first.preference
+  let recent = (first.recent ?? []).filter((f) => !internalFolder(f))
+  let preference = first.preference
   const list: Entry[] = []
   const id = (e: Entry) => e.view.board.run
   const find = (key: string) => list.find((e) => id(e) === key)
@@ -51,10 +61,14 @@ export function workspace(
   others.forEach(add)
   list.sort((a, b) => order.indexOf(id(a)) - order.indexOf(id(b)))
   let timer: ReturnType<typeof setTimeout> | undefined
-  const snapshot = () => renderView(current(), list, active, recent, limits.status())
+  const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
+  const snapshot = () =>
+    remote.decorate(renderView(current(), list, active, recent, limits.status()))
   function publish() {
     if (!closed && !win.isDestroyed()) {
+      refreshNodes(list)
       win.webContents.send('view', snapshot())
+      remote.publish()
     }
   }
   function preview() {
@@ -70,28 +84,24 @@ export function workspace(
       return
     }
     notify(list, settings, notices)
-    persist(state, current(), list, recent, preference, active)
-    publish()
-  }
-  function remember(e: Entry) {
-    if (!internalFolder(e.view.folder)) {
-      recent = recentFolders(recent, e.view.folder)
-    }
+    saver.request()
+    preview()
   }
   function pick(e: Entry) {
     active = id(e)
     if (!e.view.terminal) {
       last = active
     }
-    remember(e)
+    recent = rememberFolder(recent, e)
   }
+  const next = (c: Command, from: View) => nextView(c, from, settings, preference, recent, win)
   async function create(c: Command) {
     const source = current().view
     const old = c.action === 'openRun'
     if (old && find(c.text ?? '')) {
       return
     }
-    const v = await nextView(c, source, settings, preference, recent, win)
+    const v = await next(c, source)
     if (!v || closed) {
       return
     }
@@ -111,14 +121,11 @@ export function workspace(
     if (!force && (describe(e).count || e.shell)) {
       throw new Error('Confirm closing this tab first.')
     }
-    const replacement =
-      list.length === 1
-        ? await nextView({ action: 'new' }, e.view, settings, preference, recent, win)
-        : undefined
+    const replacement = list.length === 1 ? await next({ action: 'new' }, e.view) : undefined
     if (closed) {
       return
     }
-    archive(e.view)
+    await archive(e.view)
     list.splice(list.indexOf(e), 1)
     e.shell?.stop()
     notices.delete(id(e))
@@ -140,17 +147,16 @@ export function workspace(
     }
     update()
   }
-  observeAgents(() => list)
+  const watchTeam = observeAgents(() => list, update)
+  const opening = startup(list, first.build, update, current, () => closed)
   const ready = (async () => {
-    for (const e of list) {
-      await restore(e.view)
-    }
+    await opening.ready
     if (closed) {
       return
     }
     const e = current()
     if (!recent.length) {
-      remember(e)
+      recent = rememberFolder(recent, e)
     }
     limits.refresh(e.view, e.host.clients)
     if (!e.view.terminal && e.view.folder && !e.view.board.nodes.length && !initial) {
@@ -163,6 +169,7 @@ export function workspace(
     for (const e of list) {
       e.jobs.sweep()
     }
+    void watchTeam().catch(() => undefined)
   }, 2000)
   async function change(c: Command) {
     if (closed) {
@@ -174,30 +181,23 @@ export function workspace(
       throw new Error('Tab already closed.')
     }
     switch (c.action) {
-      case 'continueAll':
-        for (const tab of list) {
-          await tab.act(c)
-        }
-        return
       case 'resumeClaude':
-        return create(resumeCommand(c, e.view, list))
+      case 'detach':
+        return create(c.action === 'detach' ? detachCommand(e, c) : resumeCommand(c, e.view, list))
       case 'new':
       case 'newTerminal':
       case 'openRun':
         return create(c)
+      case 'setup':
+        return setup(c)
       case 'pick':
-        if (target) {
-          pick(target)
-        }
+        pick(target ?? selected())
         break
       case 'move':
         reorder(list, target, find(c.text ?? ''))
         break
       case 'closeTab':
-        if (target) {
-          return remove(target, c.force)
-        }
-        return
+        return target ? remove(target, c.force) : undefined
       case 'retryShell':
         if (target?.view.terminal && target === selected() && target.shell) {
           target.shell.stop()
@@ -210,7 +210,7 @@ export function workspace(
           if (c.text !== undefined && !target.shell) {
             await chooseFolder(target.view, win, c.text)
           }
-          remember(target)
+          recent = rememberFolder(recent, target)
           openTabShell(target, win, preview)
         }
         break
@@ -227,7 +227,7 @@ export function workspace(
         }
         break
       case 'mode': {
-        const v = await changeMode(e, settings, c)
+        const v = await changeMode(e, c)
         recent = []
         if ((!e.view.draft && e.view.board.nodes.length) || e.view.terminal) {
           pick(add(v))
@@ -252,7 +252,7 @@ export function workspace(
           if (root) {
             preference = { agent: root.agent, model: root.model, effort: root.effort }
           }
-          remember(e)
+          recent = rememberFolder(recent, e)
           limits.refresh(e.view, e.host.clients)
           update()
         }
@@ -261,39 +261,40 @@ export function workspace(
     }
     update()
   }
-  let queue = Promise.resolve<unknown>(undefined)
+  const turn = turns(audit)
+  const setup = setupTabs({ list, win, preview, pick, act, next, add, update, current })
   async function act(c: Command) {
+    if (opening.handles(c)) {
+      return c.action === 'view' ? snapshot() : opening.picture(c)
+    }
     await ready
-    if (c.action === 'view') {
-      return snapshot()
+    if (c.action === 'view' || c.action === 'web') {
+      return c.action === 'view' ? snapshot() : openLink(c.text ?? '')
     }
     if (c.action === 'runs') {
-      return runs(current().view).filter((row) => !find(row.id))
+      return (await runs(current().view)).filter((row) => !find(row.id))
     }
-    if (c.action === 'web') {
-      return openLink(c.text ?? '')
-    }
-    if (['link', 'paste', 'attach', 'size', 'input', 'attachment', 'slash'].includes(c.action)) {
+    if (TERMINAL.includes(c.action)) {
       return termAction(c, win, selected(), find(c.id ?? ''))
     }
-    if (['sample', 'models', 'limits', 'about', 'account'].includes(c.action)) {
+    if (['sample', 'models', 'limits', 'about', 'account', 'typing'].includes(c.action)) {
       return current().act(c)
     }
     const scoped = { ...c, run: c.run ?? id(current()) }
-    const result = queue.then(() => change(scoped))
-    queue = result.catch(() => undefined)
-    return result
+    return turn(c.action, () => change(scoped), c.action !== 'resumeClaude')
   }
-  function stop() {
-    persist(state, current(), list, recent, preference, active)
-    closed = true
-    clearInterval(interval)
-    clearTimeout(timer)
-    limits.stop()
-    for (const e of list) {
-      e.shell?.stop()
-      e.stop()
+  async function stop() {
+    if (!closed) {
+      closed = true
+      const saved = saveBeforeClose(saver.close)
+      clearInterval(interval)
+      clearTimeout(timer)
+      limits.stop()
+      closeTabs(list)
+      await saved
     }
   }
-  return { stop, act, execute: executeForTab.bind(null, list) }
+  const execute = executeForTab.bind(null, list)
+  const [quotas, here] = [() => limits.status(), () => id(current())]
+  return { stop, act, execute, find, show: preview, quotas, current: here, list }
 }

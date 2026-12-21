@@ -1,17 +1,32 @@
-import { terminalReport } from './terminal-report'
+import { lifetime } from './program-lifetime'
+import { DENY, register } from './hook-channel'
+import { relayLine } from './hook-relay'
+import { countCompactions } from './compactions'
+import { screenTail } from './screen-tail'
+import { terminalReport, turnTrouble } from './terminal-report'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
-import { launchProgram } from './runtime'
+import { closeTerminal, launchProgram } from './runtime'
+import { statusContext } from './usage'
+import { terminalContent } from './upload'
 import { options } from './program-options'
-import { register, remember, tool, transcript, type Hook } from './program-events'
-import { hookName, recorder, helperDiagnostic } from './signals'
-import { servers } from './connectors-data'
+import { ASKS, restoreHistory, remember, tool, transcript, type Hook } from './program-events'
+import { replies } from './program-replies'
+import { promptOrigin } from './prompt-origin'
+import { drafts } from './growing'
+import { hookName, recorder } from './signals'
+import { connected } from './connectors-data'
 import { programScreen } from './program-screen'
 import { programPort } from './program-io'
-import { jobRows, reportJob } from '../main/memory/map-computer'
-import { registerAgentProcess, noteAgentProcessChat } from '../main/memory/agent-process-registry'
-import type { Chat } from './shared'
+import { jobRows } from '../main/memory/map-computer'
+import { childSession, programObserver } from './program-observe'
+import { handing } from './hand-in'
+import { uncovers } from './resume'
+import { codexReviews } from './codex-review'
+import { chatProcess } from '../main/memory/agent-process-registry'
+import type { Turns } from './hooks'
+import type { Chat, Stored } from './shared'
 import type { Event } from './provider'
 
 export function program(
@@ -20,36 +35,33 @@ export function program(
   task: string,
   receive: (e: Event) => void,
   resume?: string,
-  role = ''
+  role = '',
+  turns?: Turns,
+  autoReview = true
 ) {
-  const token = randomUUID(),
-    screen = randomUUID()
-  const id = resume || randomUUID()
+  const [token, screen, id] = [randomUUID(), randomUUID(), resume || randomUUID()]
   const report = terminalReport(node, folder, token, id)
   const child = launchProgram(
     folder,
     node.agent,
-    options(node, id, folder, resume),
+    options(node, id, folder, resume, autoReview),
     'interactive',
     token,
     !!node.nativeCheck
   )
-  const unlink = child.pid ? registerAgentProcess(child.pid) : () => {}
-  if (child.pid) {
-    noteAgentProcessChat(child.pid, node.id)
-  }
+  const began = Date.now()
+  const tracking = chatProcess(child.pid ?? 0, node.id)
+  const unlink = tracking.unlink
   let closed = false,
+    started = false,
     conversation = resume || (node.agent === 'claude' ? id : '')
-  const finished = new Promise<boolean>((resolve) => {
-    child.once('exit', (code) => resolve(code === 0))
-    child.once('error', () => resolve(false))
-  })
+  const life = lifetime(child, stop, 4200)
   const record = recorder(screen)
   const guard = programScreen(
     task,
     (event) => {
       if (event.screenState === 'timeout') {
-        report.timeout(buffer)
+        report.timeout(tail.text())
       } else if (event.screenState === 'opening') {
         node.terminalIssue = undefined
       }
@@ -62,107 +74,148 @@ export function program(
     },
     () => closed || child.stdout.readableLength > 0,
     record,
-    node.agent
+    node.agent,
+    !!node.parent
   )
-  let buffer = ''
-  let output: ((data: string) => void) | undefined
-  const detach = programPort(screen, (c, send) => {
-    if (c.action === 'attach') {
-      output = send
-      if (buffer) {
-        send(buffer)
-      }
-    } else {
-      guard.send(c)
-    }
-  })
+  const [tail, uncover] = [screenTail(), uncovers(node, () => !closed && receive({}))]
+  const port = programPort(screen, guard, tail, node)
   const decoder = new StringDecoder('utf8')
   child.stdout.on('data', (chunk: Buffer) => {
     if (closed) {
       return
     }
-    if (!buffer) {
-      record('terminal output received')
-    }
     report.feed(chunk)
     guard.feed(chunk)
     const text = decoder.write(chunk)
-    buffer = (buffer + text).slice(-1048576)
-    output?.(text)
+    port.write(text)
+    uncover(text)
   })
+  const seen = programObserver(node, folder, receive, () => closed)
+  const said = replies(node, folder)
+  const reviewer = node.agent === 'codex' ? codexReviews(node, folder) : undefined
+  const asked = promptOrigin(node, folder, receive, () => closed)
+  const draft = drafts(receive)
   let turn: { prompt?: string; id?: string } | undefined
-  let started = false
+  const handed = handing(node, folder, record, () => !closed && receive({ handed: true }))
   const off = register(token, (f) => handleHook(f).finally(guard.check))
+  /** Its conversation, also to the host: that one belongs to this program alone. */
+  function follow(session: string) {
+    void (session !== conversation && child.stdin.write(`${JSON.stringify({ chat: session })}\n`))
+    conversation = session
+  }
   async function handleHook(f: Hook) {
-    const name = f.hook_event_name
+    if (node.reloading && f.hook_event_name === 'PreToolUse') {
+      return DENY
+    }
+    if (f.hook_event_name === 'MessageDisplay') {
+      return void (!closed && f.session_id === conversation && draft(f))
+    }
+    // Claude says this instead of Stop when a limit or a sign in ended the turn.
+    const trouble = f.hook_event_name === 'StopFailure' ? turnTrouble(f.error) : undefined
+    const name = trouble ? 'Stop' : f.hook_event_name
     record(`hook ${hookName(name)}`)
     if (closed || !name) {
       return
     }
     if (name === 'SessionStart' && f.source === 'compact') {
+      if (conversation === f.session_id && !f.agent_id && remember(node, f)) {
+        await countCompactions(node, folder, f).catch(() => undefined)
+        receive({ compacted: true })
+      }
       return
     }
-    if (conversation && f.session_id !== conversation) {
-      record('ignored: session mismatch')
-      if (name === 'SessionStart') {
-        receive({ failure: 'Session ID changed. Continue from the saved session.' })
+    if (childSession(node.agent, conversation, f)) {
+      if (remember(node, f)) {
+        turns?.note?.(f)
+        const deny = name === 'PreToolUse' ? await turns?.edit?.(f) : undefined
+        await seen.hook(f)
+        return deny
       }
+      return
+    }
+    if (name === 'SessionStart' && started && f.session_id !== conversation) {
+      // /clear and /resume inside the program: the same agent with another saved conversation.
+      record(`new conversation after ${f.source === 'clear' ? 'clear' : 'resume'}`)
+      follow(f.session_id)
+      node.transcript = f.transcript_path
+        ? { session: f.session_id, path: f.transcript_path }
+        : undefined
+      node.history = undefined
+      node.transcriptCursor = undefined
+      handed.forget()
+      asked.forget()
+      turn = undefined
+      said.start(undefined, f.session_id)
+      receive({ conversation, context: 0, cleared: true })
+      guard.event(name)
+      return role
+    }
+    if (conversation && f.session_id !== conversation) {
+      if (name === 'SessionStart' && resume && !started) {
+        receive({ rejected: true, failure: 'The program opened a different chat.' })
+        return DENY
+      }
+      record('ignored: session mismatch')
       return
     }
     if (!conversation && name !== 'SessionStart') {
       return
     }
-    if (Array.isArray(f.mcp_servers)) {
-      receive({ connectors: servers(f.mcp_servers) })
-    }
+    connected(f, receive)
     if (name === 'StatusLine') {
-      if (
-        node.agent === 'claude' &&
-        f.context != null &&
-        Number.isFinite(f.context) &&
-        f.context >= 0 &&
-        f.context <= 100
-      ) {
-        receive({ context: Math.round(f.context) })
-      }
-      return
+      return statusContext(node.agent, f, receive)
     }
     if (!remember(node, f)) {
       record('ignored: duplicate event')
       return
     }
-    conversation = f.session_id
+    follow(f.session_id)
+    turns?.note?.(f)
+    if (f.transcript_path && !f.agent_id) {
+      node.transcript = { session: f.session_id, path: f.transcript_path }
+    }
+    if (name === 'SessionStart' || name === 'Stop') {
+      await countCompactions(node, folder, f).catch(() => undefined)
+      if (closed) {
+        return
+      }
+    }
+    await seen.hook(f)
+    await asked.before(f)
     if (name === 'SessionStart') {
       if (started) {
         return
       }
       started = true
-      receive({ conversation })
+      await (resume && restoreHistory(node, folder, f).catch(() => undefined))
+      if (closed) {
+        return
+      }
+      const model =
+        f.model && /^claude-[a-z0-9.-]+(?:\[1m\])?$/i.test(f.model) ? f.model : undefined
+      receive({ conversation, reported: model ? { model } : undefined })
       guard.event(name)
       return role
     } else if (name === 'SubagentStart' || name === 'SubagentStop') {
-      if (f.agent_id) {
-        const stop = name === 'SubagentStop'
-        receive({
-          native: {
-            type: 'system',
-            subtype: stop ? 'task_notification' : 'task_started',
-            task_id: f.agent_id,
-            status: stop ? 'completed' : 'running',
-            description: f.agent_type || 'Agent',
-            model: f.model
-          }
-        })
-      }
       return
     } else if (name === 'UserPromptSubmit') {
+      await handed.settle(f)
       turn = { prompt: f.prompt, id: f.turn_id }
-      const submitted = f.prompt ?? node.outgoing?.text
-      if (submitted) {
-        receive({ user: submitted })
-      }
+      said.start(f.prompt, f.session_id)
+      await asked.heard(f)
+      guard.event(name)
+      return !closed && !f.agent_id ? turns?.start(f) : undefined
     } else if (name === 'Stop') {
-      if (!turn || (turn.id && f.turn_id && turn.id !== f.turn_id)) {
+      await handed.settle(f)
+      if (!turn) {
+        // A turn the program began by itself (a finished helper woke it) still ends here.
+        record('turn ended without a prompt of ours')
+        turns?.end?.()
+        receive({ ended: { answer: f.last_assistant_message } })
+        guard.event(name)
+        return
+      }
+      if (turn.id && f.turn_id && turn.id !== f.turn_id) {
         record('ignored: no matching turn')
         return
       }
@@ -172,76 +225,55 @@ export function program(
       if (closed) {
         return
       }
-      for (const part of reply ?? []) {
+      for (const part of said.rest(reply, f)) {
         receive({ say: part.text, beforeTool: part.beforeTool, conversation })
       }
-      const last = f.last_assistant_message
-      if (
-        last?.trim() &&
-        !reply?.some((p) => p.text.trim() === last.trim()) &&
-        reply
-          ?.map((p) => p.text)
-          .join('\n')
-          .trim() !== last.trim()
-      ) {
-        receive({ say: last, conversation })
-      }
-      receive({ done: true })
+      turns?.end?.()
+      const answer = f.last_assistant_message ?? reply?.at(-1)?.text
+      receive({ done: true, trouble, ended: { answer } })
     } else if (name === 'PreToolUse' || name.startsWith('PostToolUse')) {
-      receive(tool(f))
-      if (
-        name === 'PreToolUse' &&
-        f.tool_name === 'TodoWrite' &&
-        Array.isArray(f.tool_input?.todos)
-      ) {
-        receive({
-          native: {
-            type: 'assistant',
-            message: { content: [{ type: 'tool_use', name: 'TodoWrite', input: f.tool_input }] }
+      // A sub agent edits for the row it belongs to.
+      const word = name === 'PreToolUse' ? await turns?.edit?.(f) : undefined
+      if (!f.agent_id) {
+        // What it wrote before this step appears before it, as it is written.
+        for (const part of await said.read(f).catch(() => [])) {
+          receive({ say: part.text, beforeTool: part.beforeTool, conversation })
+        }
+        if (!closed) {
+          receive(tool(f))
+          guard.event(name)
+          if (name.startsWith('PostToolUse')) {
+            return [handed.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
           }
-        })
+        }
+        return word
       }
-      if (
-        name === 'PreToolUse' &&
-        f.tool_name === 'update_plan' &&
-        Array.isArray(f.tool_input?.plan)
-      ) {
-        receive({ native: { method: 'turn/plan/updated', params: { plan: f.tool_input.plan } } })
+      if (word) {
+        guard.event(name)
+        return word
       }
     } else if (name === 'Notification') {
       if (f.notification_type === 'idle_prompt') {
-        if (started && !turn) {
-          guard.event('idle_prompt')
-        }
-        return
+        // The screen guard decides: mid turn it believes this only once the busy line is gone.
+        return started ? guard.event('idle_prompt') : undefined
       }
-      if (
-        f.notification_type &&
-        ![
-          'permission_prompt',
-          'elicitation_dialog',
-          'elicitation_url_dialog',
-          'agent_needs_input'
-        ].includes(f.notification_type)
-      ) {
+      if (f.notification_type && !ASKS.has(f.notification_type)) {
         return
       }
     }
-    guard.event(name)
+    const reviewed = name === 'PermissionRequest' && (await reviewer?.(f))
+    guard.event(reviewed ? 'AutoReview' : name)
   }
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (closed || !child.pid || report.command(line)) {
-      return
-    }
-    const diagnostic = helperDiagnostic(line)
-    if (diagnostic) {
-      record(diagnostic)
-      report.diagnostic(diagnostic)
-      return
-    }
-    const tasks = reportJob(child.pid, line)
-    if (tasks != null && tasks !== node.tasks) {
-      receive({ tasks })
+    // A hook of a chat in Ubuntu, through its owner: answered on the owner's input.
+    const relayed = relayLine(line, token, (text, sent) => {
+      if (closed || child.stdin.destroyed) {
+        return sent(false)
+      }
+      child.stdin.write(text, (error) => sent(!error))
+    })
+    if (!relayed) {
+      seen.lineReceived(line, child.pid ?? 0, report, record)
     }
   })
   function stop() {
@@ -249,27 +281,22 @@ export function program(
       return
     }
     closed = true
+    seen.stop()
     guard.close()
-    detach()
+    port.close()
     off()
     unlink()
-    if (child.pid) {
-      jobRows.delete(child.pid)
-    }
-    child.stdin.end()
-    const timeout = setTimeout(() => {
-      if (child.exitCode === null) {
-        child.kill()
-      }
-    }, 3800)
-    timeout.unref()
-    child.once('exit', () => clearTimeout(timeout))
+    jobRows.delete(child.pid ?? 0)
+    closeTerminal(child)
   }
   function ended() {
     if (!closed) {
       stop()
-      record(`terminal closed, exit ${child.exitCode}`)
-      receive({ failure: report.ended(buffer, child.exitCode) })
+      record(`terminal closed, exit ${child.exitCode}; host said: ${report.strays() || 'nothing'}`)
+      const restart = report.flaked(tail.text(), child.exitCode, began)
+      const failure = report.ended(tail.text(), child.exitCode)
+      const rejected = !!resume && !started && report.noChat(tail.text())
+      receive({ failure, restart, rejected, gone: report.gone() })
     }
   }
   child.on('close', ended)
@@ -278,12 +305,13 @@ export function program(
     screen,
     token,
     stop,
-    ask: guard.ask,
+    ask(text: string, files: Stored[] = []) {
+      const input = terminalContent(text, files, folder, node.agent === 'claude')
+      guard.ask(input.text, input.images)
+    },
     retry: guard.retry,
     readLimits: async () => false,
-    finish: async () => {
-      stop()
-      return Promise.race([finished, new Promise<boolean>((r) => setTimeout(() => r(false), 4200))])
-    }
+    identify: tracking.identify,
+    ...life
   }
 }

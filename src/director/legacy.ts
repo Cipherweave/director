@@ -7,7 +7,8 @@ export function launchStaged(
   agent: Program,
   args: readonly string[],
   mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
-  token?: string
+  token?: string,
+  socket?: string
 ) {
   const env = process.env
   const root = env.ORCA_MAP_ROOT!
@@ -34,7 +35,11 @@ export function launchStaged(
     env: {
       ...env,
       DIRECTOR_CALLER: token,
-      ...(mode === 'pty' || mode === 'interactive' ? { SHELL: '/bin/sh', TERM: 'xterm-256color' } : {})
+      DIRECTOR_SOCKET: socket,
+      DIRECTOR_DATA: root,
+      ...(mode === 'pty' || mode === 'interactive'
+        ? { SHELL: '/bin/sh', TERM: 'xterm-256color' }
+        : {})
     },
     stdio: mode === 'session' ? ['pipe', 'pipe', 'pipe', 'pipe'] : 'pipe'
   })

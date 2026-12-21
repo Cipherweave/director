@@ -1,3 +1,4 @@
+import { Files } from './Files'
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { command, message } from './client'
@@ -10,11 +11,16 @@ export function Outgoing({ node, terminal }: { node: Chat; terminal: () => void 
     <>
       {node.outgoing && (
         <div className="user">
+          <Files files={node.outgoing.files} />
           <div>{node.outgoing.text}</div>
           <small role="status">
-            {node.outgoing.failed ? 'Typed but not sent: open Terminal' : 'Sending…'}
+            {node.deferred
+              ? node.line || 'Paused'
+              : node.outgoing.failed
+                ? 'Typed but not sent: open Terminal'
+                : 'Sending…'}
           </small>
-          {node.outgoing.failed && (
+          {!node.deferred && node.outgoing.failed && (
             <>
               <Button variant="ghost" size="sm" onClick={terminal}>
                 Open Terminal

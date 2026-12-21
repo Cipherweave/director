@@ -1,0 +1,122 @@
+/* Panel sizes: the grip on each line, the header button, and text size per panel (--zc chat, --zm map, --zl checklist, --zs computer, --zk limits). */
+.drag.x {
+  width: 12px;
+  margin-left: -6px;
+}
+.drag.y {
+  height: 12px;
+  margin-top: -6px;
+}
+.drag.x:after {
+  left: 5px;
+}
+.drag.y:after {
+  top: 5px;
+}
+.drag:before {
+  content: '';
+  position: absolute;
+  border-radius: 3px;
+  background: var(--foreground);
+  opacity: 0;
+  transition: opacity 120ms ease;
+}
+.drag.x:before {
+  left: 4px;
+  width: 4px;
+  top: calc(50% - 16px);
+  height: 32px;
+}
+.drag.y:before {
+  top: 4px;
+  height: 4px;
+  left: calc(50% - 16px);
+  width: 32px;
+}
+.drag:hover:before,
+.drag:focus-visible:before {
+  opacity: 0.4;
+}
+.drag[data-on]:before {
+  opacity: 0.6;
+}
+.panel-size {
+  flex: none;
+  margin-left: auto;
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  border-radius: 6px;
+  color: var(--muted-foreground);
+  opacity: 0.7;
+}
+.panel-size:hover,
+.panel-size:focus-visible,
+.panel-size[aria-pressed='true'] {
+  opacity: 1;
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
+.panel-size svg {
+  width: 14px;
+  height: 14px;
+}
+.chat > header .panel-size {
+  margin-left: 0;
+}
+.am-toolbar .panel-size {
+  margin-left: 0;
+}
+/* Text size. The size setting (Small / Large) keeps its own factor; this one multiplies it. */
+:root:root .chat :is(article, footer) {
+  zoom: var(--zc, 1);
+}
+:root:root .am-team .am-tree {
+  zoom: var(--zm, 1);
+}
+:root:root .am-team .am-list > div:not(.am-title) {
+  zoom: var(--zl, 1);
+}
+:root:root[data-size='Small'][data-size='Small'] .chat :is(article, footer) {
+  zoom: calc(0.9 * var(--zc, 1));
+}
+:root:root[data-size='Large'][data-size='Large'] .chat :is(article, footer) {
+  zoom: calc(1.1 * var(--zc, 1));
+}
+:root:root[data-size='Small'][data-size='Small'] .am-team .am-tree {
+  zoom: calc(0.9 * var(--zm, 1));
+}
+:root:root[data-size='Large'][data-size='Large'] .am-team .am-tree {
+  zoom: calc(1.1 * var(--zm, 1));
+}
+:root:root[data-size='Small'][data-size='Small'] .am-team .am-list > div:not(.am-title) {
+  zoom: calc(0.9 * var(--zl, 1));
+}
+:root:root[data-size='Large'][data-size='Large'] .am-team .am-list > div:not(.am-title) {
+  zoom: calc(1.1 * var(--zl, 1));
+}
+.sys-a .sys-b {
+  container-type: inline-size;
+  zoom: var(--zs, 1);
+}
+.sys-c .sys-b {
+  zoom: var(--zk, 1);
+}
+@media (min-width: 2300px) {
+  .sys-a .sys-b {
+    zoom: calc(1.2 * var(--zs, 1));
+  }
+  .sys-c .sys-b {
+    zoom: calc(1.2 * var(--zk, 1));
+  }
+}
+/* The checklist title keeps room for the window buttons: with little room left its "N open" gives way to the size button. */
+.am-list .am-title {
+  container: ltitle / inline-size;
+}
+@container ltitle (max-width: 190px) {
+  .am-list .am-title small {
+    display: none;
+  }
+}

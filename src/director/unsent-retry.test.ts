@@ -1,0 +1,148 @@
+// A message Director typed that did not go in must never hold up the agent for good. In
+// production two managers sat 14 hours on "Typed but not sent: open Terminal": the program
+// swallowed the Enter, the one retry failed the same way, and from then on nothing was tried
+// again, so every later message to them waited behind it forever.
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { programScreen } from './program-screen'
+import type { Event } from './provider'
+
+const rule = '─'.repeat(40)
+const page = (box = '', above = 'Done.') =>
+  `\x1b[2J\x1b[H${above}\r\n${rule}\r\n❯ ${box}\r\n${rule}\r\n  ? for shortcuts`
+
+describe('a typed message the program did not take', () => {
+  afterEach(() => vi.useRealTimers())
+  async function open() {
+    vi.useFakeTimers()
+    const events: Event[] = []
+    const keys: string[] = []
+    const guard = programScreen(
+      '',
+      (e) => events.push(e),
+      (k) => keys.push(JSON.stringify(k)),
+      () => false,
+      () => {},
+      'claude',
+      true
+    )
+    const show = async (box = '', above?: string) => {
+      guard.feed(Buffer.from(page(box, above)))
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    await show()
+    guard.event('SessionStart')
+    await vi.advanceTimersByTimeAsync(2500)
+    const enters = () => keys.filter((k) => k === '{"data":"\\r"}').length
+    const state = () => events.findLast((e) => e.screenState)?.screenState
+    return { guard, keys, show, enters, state }
+  }
+
+  it('is sent again, with pauses, as long as the box holds exactly our text', async () => {
+    const { guard, show, enters, state } = await open()
+    expect(state()).toBe('ready')
+    guard.ask('Check the footer')
+    await show('Check the footer')
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(enters()).toBe(1)
+    // The program swallows every Enter: the text just stands in the box, no hook comes.
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(state()).toBe('unsent')
+    // Before the fix: one more Enter, then nothing for ever (14 hours in production).
+    await vi.advanceTimersByTimeAsync(30 * 60000)
+    expect(enters()).toBeGreaterThan(4)
+    // The next Enter is taken: the message goes in, and the terminal can take the next one.
+    guard.event('UserPromptSubmit')
+    await show('', '✻ Thinking… (1s · esc to interrupt)')
+    guard.event('Stop')
+    await show('', '● Done.')
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(state()).toBe('ready')
+    expect(() => guard.ask('And the next one')).not.toThrow()
+    guard.close()
+  })
+
+  it('is sent after a turn the program began by itself while it stood in the box', async () => {
+    const { guard, show, enters, state } = await open()
+    guard.ask('Check the footer')
+    // A helper's hand-in wakes the program before our Enter: a turn of its own runs.
+    guard.event('PostToolUse')
+    await show('Check the footer', '✻ Thinking… (1s · esc to interrupt)')
+    expect(enters()).toBe(0)
+    guard.event('Stop')
+    await show('Check the footer', '● Done.')
+    await vi.advanceTimersByTimeAsync(10000)
+    expect(enters()).toBe(1)
+    expect(state()).toBe('sending')
+    guard.close()
+  })
+
+  it('is sent when our own text starts like a menu answer ("Yes, ...")', async () => {
+    // Production: "Yes, turn on GitHub Actions ..." stood in a manager's box from 10:26 on; the
+    // box row "❯ Yes," read as a choice menu, so Enter was never pressed and seven later messages
+    // and every helper's hand-in waited behind it, across restarts.
+    const { guard, show, enters, state } = await open()
+    for (const text of ['Yes, turn on GitHub Actions', 'No install without my OK']) {
+      guard.ask(text)
+      await show(text)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(state()).not.toBe('unsent')
+      guard.event('UserPromptSubmit')
+      await show('', '✻ Thinking… (1s · esc to interrupt)')
+      guard.event('Stop')
+      await show('', '● Done.')
+      await vi.advanceTimersByTimeAsync(2500)
+    }
+    expect(enters()).toBe(2)
+    expect(state()).toBe('ready')
+    guard.close()
+  })
+
+  it('still sees a real choice menu drawn in place of the box', async () => {
+    const { guard, show, enters } = await open()
+    guard.ask('Check the footer')
+    await show('Check the footer')
+    guard.feed(Buffer.from(`\x1b[2J\x1b[HAllow this command?\r\n❯ 1. Yes\r\n  2. No`))
+    await vi.advanceTimersByTimeAsync(30000)
+    expect(enters()).toBe(0)
+    guard.close()
+  })
+
+  it('is sent again in Codex while its box shows exactly our text', async () => {
+    vi.useFakeTimers()
+    const keys: string[] = []
+    const states: (string | undefined)[] = []
+    const guard = programScreen(
+      '',
+      (e) => states.push(e.screenState),
+      (k) => keys.push(JSON.stringify(k)),
+      () => false,
+      () => {},
+      'codex',
+      true
+    )
+    const show = async (box: string) => {
+      guard.feed(Buffer.from(`\x1b[2J\x1b[H• Done\r\n\r\n› ${box}\r\n\r\n  gpt-6.2-sol`))
+      await vi.advanceTimersByTimeAsync(50)
+    }
+    await show('')
+    guard.event('SessionStart')
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(states.at(-1)).toBe('ready')
+    guard.ask('Check the footer')
+    await show('Check the footer')
+    await vi.advanceTimersByTimeAsync(30 * 60000)
+    expect(states).toContain('unsent')
+    expect(keys.filter((k) => k === '{"data":"\\r"}').length).toBeGreaterThan(4)
+    guard.close()
+  })
+
+  it('never presses Enter on words the person typed in Terminal', async () => {
+    const { guard, show, enters } = await open()
+    guard.ask('Check the footer')
+    guard.send({ action: 'input', text: ' and the header' } as never)
+    await show('Check the footer and the header')
+    await vi.advanceTimersByTimeAsync(30 * 60000)
+    expect(enters()).toBe(0)
+    guard.close()
+  })
+})

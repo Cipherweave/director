@@ -3,7 +3,8 @@ import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remend from 'remend'
 import { Button } from '@/components/ui/button'
-import { send, report } from './client'
+import { send } from './client'
+import { copyText } from './Copy'
 
 function Snippet({ children }: { children?: React.ReactNode }) {
   const code = useRef<HTMLPreElement>(null)
@@ -14,13 +15,10 @@ function Snippet({ children }: { children?: React.ReactNode }) {
         size="sm"
         variant="ghost"
         onClick={() =>
-          void navigator.clipboard
-            .writeText(code.current?.textContent ?? '')
-            .then(() => {
-              set(true)
-              setTimeout(() => set(false), 1800)
-            })
-            .catch(report)
+          void copyText(code.current?.textContent ?? '').then(() => {
+            set(true)
+            setTimeout(() => set(false), 1800)
+          })
         }
       >
         {copied ? 'Copied' : 'Copy'}

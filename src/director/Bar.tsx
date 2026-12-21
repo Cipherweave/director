@@ -6,6 +6,11 @@ import type { View, Chat } from './shared'
 import { ConnectorButton } from './Connectors'
 import { Menu } from './Chrome'
 import { command, report, send } from './client'
+import { Spinner } from '../../design/agent-map/Spinner'
+import { helpersText, workingHelpers } from './reload-wait'
+import { SharePanel } from './Share'
+import { Connect, RemoteMark } from './Remote'
+import { PanelSize } from './PanelSize'
 const noTabs: Tab[] = []
 export function Bar({
   view,
@@ -24,6 +29,22 @@ export function Bar({
 }) {
   const [confirm, set] = useState<Tab>()
   const dialog = useRef<HTMLDialogElement>(null)
+  // Reload with helpers still working: wait for them (the default) or, after a second yes, stop them.
+  const reloadAsk = useRef<HTMLDialogElement>(null)
+  const [sure, setSure] = useState(false)
+  const [panel, show] = useState<'share' | 'connect'>()
+  const helpers = node ? workingHelpers(view.board.nodes, node).length : 0
+  const waitingFor =
+    helpers && node?.reloadWhenFree !== 'now'
+      ? `${helpersText(helpers)}. ${node?.name} reloads when they finish`
+      : `Still working: ${node?.name} reloads when this turn ends`
+  // A reload that could not happen is said out loud, whichever view is open.
+  const failed = node?.reloadError
+  useEffect(() => {
+    if (failed) {
+      report(failed)
+    }
+  }, [failed])
   const tabs = view.tabs ?? noTabs,
     active = view.active ?? view.board.run
   const terminal = tabs.find((t) => t.id === active)?.terminal
@@ -72,14 +93,18 @@ export function Bar({
         close={close}
         move={(id, text) => send('move', id, text)}
         create={(term) => send(term ? 'newTerminal' : 'new')}
+        connect={() => show('connect')}
         menu={(child) => (
-          <Menu view={view} about={settings}>
+          <Menu view={view} about={settings} share={() => show('share')}>
             {child}
           </Menu>
         )}
       />
       <span className="spacer" />
-      {!terminal && node?.interactive && (
+      {view.remote && <RemoteMark remote={view.remote} />}
+      {panel === 'share' && <SharePanel view={view} close={() => show(undefined)} />}
+      {panel === 'connect' && <Connect close={() => show(undefined)} />}
+      {!terminal && node?.interactive && !node.archived && (
         <div className="screen-toggle">
           {['Terminal', 'Chat'].map((label, i) => (
             <button
@@ -92,36 +117,100 @@ export function Bar({
           ))}
         </div>
       )}
-      {terminal && view.paused && (
-        <Button size="sm" variant="outline" onClick={() => send('continueAll')}>
-          Continue all
-        </Button>
+      {!terminal && node?.swapped && (
+        <time
+          className="text-xs text-muted-foreground whitespace-nowrap"
+          dateTime={new Date(node.swapped).toISOString()}
+        >
+          Refreshed{' '}
+          {new Date(node.swapped).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+        </time>
       )}
       {!terminal && node && <ConnectorButton node={node} terminal={() => change(true)} />}
       <Button variant="ghost" size="sm" className="short" onClick={back}>
         <Network />
         Map
       </Button>
-      {!terminal && node && !node.helper && !node.closing && (
+      {!terminal && node && !node.archived && !node.helper && !node.closing && (
         <Button
           variant="outline"
           size="sm"
           className="reload"
           aria-label="Reload"
-          title={`Reload ${node.name}`}
-          disabled={
-            (node.interactive && !node.ready) ||
-            node.state === 'Working' ||
-            node.state === 'Paused' ||
-            !!node.question ||
-            node.line === 'Confirming handover'
+          title={
+            node.reloading
+              ? `${node.name} is being reloaded: ${node.reloading.toLowerCase()}`
+              : node.reloadWhenFree
+                ? `${waitingFor}. Click to cancel.`
+                : `Reload ${node.name}`
           }
-          onClick={() => send('reload', node.id)}
+          disabled={node.state === 'Paused' || !!node.reloading}
+          data-busy={!!node.reloading || undefined}
+          aria-pressed={!!node.reloadWhenFree || undefined}
+          onClick={() => {
+            if (node.reloadWhenFree) {
+              send('reload', node.id, 'cancel')
+            } else if (helpers) {
+              setSure(false)
+              reloadAsk.current?.showModal()
+            } else {
+              // Mid turn it waits for the turn to end; the label says so at once.
+              send('reload', node.id)
+            }
+          }}
         >
-          <RotateCw />
-          {node.line === 'Confirming handover' ? 'Reloading' : 'Reload'}
+          {node.reloading ? <Spinner /> : <RotateCw />}
+          {node.reloading
+            ? 'Reloading…'
+            : node.reloadWhenFree
+              ? helpers && node.reloadWhenFree !== 'now'
+                ? 'Reloads when helpers finish'
+                : 'Reloads when this turn ends'
+              : 'Reload'}
         </Button>
       )}
+      <dialog ref={reloadAsk} className="confirm-tab reload-ask">
+        <strong>
+          {sure ? `Stop ${helpers === 1 ? 'it' : 'them'} and reload now?` : helpersText(helpers)}
+        </strong>
+        <p>
+          {sure
+            ? 'Their unfinished work is lost. What they already reported goes into the handover.'
+            : `Reloading ${node?.name ?? 'this chat'} now would stop ${helpers === 1 ? 'it' : 'them'}.`}
+        </p>
+        <div className="line">
+          {sure ? (
+            <>
+              <Button variant="ghost" autoFocus onClick={() => setSure(false)}>
+                Keep them working
+              </Button>
+              <Button
+                onClick={() => {
+                  reloadAsk.current?.close()
+                  send('reload', node?.id, 'now')
+                }}
+              >
+                Stop and reload
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={() => setSure(true)}>
+                Reload now and stop them
+              </Button>
+              <Button
+                autoFocus
+                onClick={() => {
+                  reloadAsk.current?.close()
+                  send('reload', node?.id, 'wait')
+                }}
+              >
+                Reload when they finish
+              </Button>
+            </>
+          )}
+        </div>
+      </dialog>
       <dialog ref={dialog} className="confirm-tab">
         <strong>
           {confirm?.terminal
@@ -142,6 +231,7 @@ export function Bar({
           </Button>
         </div>
       </dialog>
+      <PanelSize id="chat" />
     </header>
   )
 }

@@ -13,10 +13,30 @@ static BOOL CALLBACK request_close(HWND window, LPARAM expected) {
     return TRUE;
 }
 
+static int reopen(WCHAR *exe) {
+    WCHAR command[32768];
+    int length = lstrlenW(exe);
+    if (length <= 0 || length > 32765) return 1;
+    command[0] = L'"';
+    CopyMemory(command + 1, exe, length * sizeof(WCHAR));
+    command[length + 1] = L'"';
+    command[length + 2] = 0;
+    STARTUPINFOW startup = {.cb = sizeof(startup)};
+    PROCESS_INFORMATION process;
+    if (!SetEnvironmentVariableW(L"ELECTRON_NO_ATTACH_CONSOLE", L"1") ||
+        !CreateProcessW(exe, command, NULL, NULL, FALSE, DETACHED_PROCESS, NULL, NULL, &startup, &process))
+        return 1;
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return 0;
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE previous, PWSTR line, int show) {
     int count;
     WCHAR **args = CommandLineToArgvW(GetCommandLineW(), &count);
-    if (!args || count != 2) return 1;
+    if (!args) return 1;
+    if (count == 3 && !lstrcmpW(args[1], L"--reopen")) return reopen(args[2]);
+    if (count != 2) return 1;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) return 2;
     PROCESSENTRY32W entry = {.dwSize = sizeof(entry)};

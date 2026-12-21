@@ -1,4 +1,5 @@
-import { readFileSync, readdirSync, writeFileSync, renameSync } from 'node:fs'
+import { readFile, readdir } from 'node:fs/promises'
+import { writeLatest } from './file-writer'
 import { join } from 'node:path'
 import { saveBoard, type View, type Board } from './shared'
 import { root } from './runtime'
@@ -10,7 +11,7 @@ export async function read(id: string, view: View, win: BrowserWindow): Promise<
   if (!valid.test(id)) {
     throw new Error('Invalid run')
   }
-  const saved = JSON.parse(readFileSync(file(id), 'utf8'))
+  const saved = JSON.parse(await readFile(file(id), 'utf8'))
   if (!saved.board && saved.run === id) {
     const target = {
       ...view,
@@ -39,33 +40,26 @@ function packed(view: View) {
     board: saveBoard(view.board)
   }
 }
-export function archive(view: View) {
+export async function archive(view: View) {
   if (valid.test(view.board.run)) {
-    save(file(view.board.run), { ...view, closedAt: Date.now() })
+    await save(file(view.board.run), { ...view, closedAt: Date.now() })
   }
 }
-export function save(path: string, view: View, others?: View[], active?: string, order?: string[]) {
-  writeFileSync(
-    `${path}.next`,
-    JSON.stringify({
-      ...packed(view),
-      others: others?.map(packed),
-      active,
-      order
-    }),
-    { mode: 0o600, flush: true }
-  )
-  renameSync(`${path}.next`, path)
+export function stateText(view: View, others?: View[], active?: string, order?: string[]) {
+  return JSON.stringify({ ...packed(view), others: others?.map(packed), active, order })
 }
-export function runs(view: View) {
+export function save(path: string, view: View, others?: View[], active?: string, order?: string[]) {
+  return writeLatest(path, stateText(view, others, active, order), true)
+}
+export async function runs(view: View) {
   const rows = []
-  for (const name of readdirSync(root)) {
+  for (const name of await readdir(root)) {
     const id = name.match(/^run-([0-9a-f-]{36})\.json$/i)?.[1]
     if (!id || id === view.board.run) {
       continue
     }
     try {
-      const raw = JSON.parse(readFileSync(file(id), 'utf8'))
+      const raw = JSON.parse(await readFile(file(id), 'utf8'))
       const board: Board = raw.board ?? raw
       const first = board.nodes[0]
       if ((first || raw.terminal) && board.run === id) {

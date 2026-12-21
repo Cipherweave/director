@@ -1,3 +1,4 @@
+import { screenTail } from './screen-tail'
 import { shell, type BrowserWindow } from 'electron'
 import { shellEnvironment, internalFolder, terminalHome, portable, cli, windows } from './runtime'
 import { isAbsolute, join } from 'node:path'
@@ -6,7 +7,15 @@ import { spawnProcess } from '@orca/process-host'
 import type { Entry } from './workspace'
 import type { Command } from './shared'
 
-export function openTabShell(e: Entry, win: BrowserWindow, preview: () => void) {
+/** A tab's own shell, and whether it only runs an install or a sign in. */
+export type TabShell = { shell?: ReturnType<typeof terminal>; setup?: boolean }
+
+export function openTabShell(
+  e: Entry,
+  win: BrowserWindow,
+  preview: () => void,
+  setup?: { shell: string; line: string; done: () => void }
+) {
   if (!e.view.terminal || e.shell || !e.view.folder) {
     return
   }
@@ -14,11 +23,13 @@ export function openTabShell(e: Entry, win: BrowserWindow, preview: () => void) 
     win,
     e.view.board.run,
     e.view.folder,
-    e.view.settings?.shell ?? 'Default',
+    setup?.shell ?? e.view.settings?.shell ?? 'Default',
     () => {
       e.shell = undefined
       preview()
-    }
+      setup?.done()
+    },
+    setup?.line
   )
 }
 
@@ -27,22 +38,27 @@ export function terminal(
   id: string,
   folder: string,
   choice: string,
-  ended: () => void
+  ended: () => void,
+  line?: string
 ) {
   const child = openShell(folder, choice)
   let attached = false,
-    buffer = '',
     closed = false
+  const tail = screenTail()
   function write(text: string) {
     if (closed || win.isDestroyed()) {
       return
     }
-    buffer = (buffer + text).slice(-1048576)
+    tail.feed(text)
     if (attached) {
       win.webContents.send('terminal', id, text)
     }
   }
   child.stdout.setEncoding('utf8').on('data', write)
+  if (line) {
+    // Typed once the shell shows its prompt, so the person reads what runs.
+    child.stdout.once('data', () => child.stdin.write(`${JSON.stringify({ data: `${line}\r` })}\n`))
+  }
   child.stderr.resume()
   function stop() {
     if (closed) {
@@ -72,8 +88,8 @@ export function terminal(
     send(c: Command) {
       if (c.action === 'attach') {
         attached = true
-        if (buffer) {
-          win.webContents.send('terminal', id, buffer)
+        if (tail.text()) {
+          win.webContents.send('terminal', id, tail.text())
         }
       } else if (c.action === 'input' && c.text) {
         child.stdin.write(`${JSON.stringify({ data: c.text })}\n`)

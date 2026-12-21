@@ -1,47 +1,43 @@
 import { product } from './channel'
 import { BrowserWindow, screen, nativeTheme } from 'electron'
 import { join } from 'node:path'
-import { readFileSync, writeFileSync, renameSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { root } from './runtime'
+import { failure } from './signals'
+import { writeLatest } from './file-writer'
+import { fitWindow, minimumWindow } from './window-bounds'
 import type { Command, View } from './shared'
 
 const virtual = new WeakMap<BrowserWindow, boolean>()
 export function desktop(view: View) {
   const path = join(root, 'window.json')
-  const saved = { width: 1440, height: 900, maximized: false }
+  let area = screen.getPrimaryDisplay().workArea
+  let preferred = {
+    width: 1440,
+    height: 900,
+    x: area.x + Math.floor((area.width - 1440) / 2),
+    y: area.y + Math.floor((area.height - 900) / 2),
+    maximized: false
+  }
   try {
     const rect = JSON.parse(readFileSync(path, 'utf8'))
     if (
-      [rect.x, rect.y, rect.width, rect.height].every(Number.isInteger) &&
-      rect.width >= 620 &&
-      rect.height >= 540 &&
-      screen
-        .getAllDisplays()
-        .some(
-          ({ workArea: b }) =>
-            rect.x + rect.width > b.x + 120 &&
-            rect.x < b.x + b.width - 120 &&
-            rect.y >= b.y - 12 &&
-            rect.y < b.y + b.height - 64
-        )
+      [rect.x, rect.y, rect.width, rect.height].every(Number.isSafeInteger) &&
+      rect.width > 0 &&
+      rect.height > 0
     ) {
-      Object.assign(saved, {
-        x: rect.x,
-        y: rect.y,
-        width: rect.width,
-        height: rect.height,
-        maximized: !!rect.maximized
-      })
+      preferred = { ...rect, maximized: !!rect.maximized }
+      area = screen.getDisplayMatching(preferred).workArea
     }
   } catch {
     // Use the default size on first launch.
   }
+  const bounds = fitWindow(preferred, area)
   const hidden = process.env.ORCA_BACKGROUND_LAUNCH === '1'
   const dark = view.theme === 'dark' || (view.theme !== 'light' && nativeTheme.shouldUseDarkColors)
   const win = new BrowserWindow({
-    ...saved,
-    minWidth: 620,
-    minHeight: 540,
+    ...bounds,
+    ...minimumWindow(area),
     frame: false,
     resizable: true,
     ...(process.platform === 'win32' && { thickFrame: true }),
@@ -58,7 +54,7 @@ export function desktop(view: View) {
     }
   })
   if (hidden) {
-    virtual.set(win, saved.maximized)
+    virtual.set(win, preferred.maximized)
   }
   function frame() {
     if (win.isDestroyed() || process.platform !== 'win32') {
@@ -78,7 +74,7 @@ export function desktop(view: View) {
   }
   win.webContents.on('did-finish-load', frame)
   win.on('resize', frame).on('move', frame)
-  if (saved.maximized && !hidden) {
+  if (preferred.maximized && !hidden) {
     win.maximize()
   }
   let timer: ReturnType<typeof setTimeout>
@@ -87,15 +83,13 @@ export function desktop(view: View) {
     if (win.isDestroyed() || win.isMinimized()) {
       return
     }
-    writeFileSync(
-      `${path}.next`,
+    void writeLatest(
+      path,
       JSON.stringify({
         ...win.getNormalBounds(),
         maximized: virtual.get(win) ?? win.isMaximized()
-      }),
-      { mode: 0o600 }
-    )
-    renameSync(`${path}.next`, path)
+      })
+    ).catch((error: unknown) => failure('save window', error))
   }
   function moved() {
     clearTimeout(timer)
@@ -107,7 +101,33 @@ export function desktop(view: View) {
     frame()
     win.webContents.send('maximized', win.isMaximized())
   }
-  win.on('maximize', maximized).on('unmaximize', maximized)
+  function fit() {
+    if (win.isDestroyed() || win.isMinimized() || win.isFullScreen()) {
+      return
+    }
+    const current = win.getBounds()
+    const work = screen.getDisplayMatching(current).workArea
+    const { minWidth, minHeight } = minimumWindow(work)
+    win.setMinimumSize(minWidth, minHeight)
+    if (!win.isMaximized()) {
+      const next = fitWindow(current, work)
+      if (
+        Object.keys(next).some(
+          (key) => next[key as keyof typeof next] !== current[key as keyof typeof next]
+        )
+      ) {
+        win.setBounds(next)
+      }
+    }
+  }
+  win.on('maximize', maximized).on('unmaximize', () => {
+    fit()
+    maximized()
+  })
+  screen.on('display-metrics-changed', fit).on('display-removed', fit)
+  win.once('closed', () => {
+    screen.off('display-metrics-changed', fit).off('display-removed', fit)
+  })
   return win
 }
 

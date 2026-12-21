@@ -1,0 +1,255 @@
+/* The Chat view while a session works: step rows, step groups, the working line, queued chips. */
+.chat .messages .steps {
+  margin: 6px 0;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+.chat .messages .steps + .steps {
+  margin-top: -2px;
+}
+.chat .messages .steps-head,
+.chat .messages .step summary,
+.chat .messages .step > .step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  height: 2em;
+  padding: 0 0.45em;
+  margin: 0 -0.45em;
+  border-radius: var(--radius-sm);
+  color: inherit;
+  list-style: none;
+}
+.chat .messages .steps-head {
+  width: auto;
+  max-width: 100%;
+  cursor: pointer;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+.chat .messages .steps-head:hover,
+.chat .messages .step summary:hover {
+  color: var(--foreground);
+  background: color-mix(in srgb, var(--muted) 70%, transparent);
+}
+.chat .messages .steps-head:focus-visible,
+.chat .messages .step summary:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.chat .messages .steps-head svg {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  transition: transform 0.15s ease;
+}
+.chat .messages .steps[data-open] > .steps-head svg,
+.chat .messages .step[open] .step-open {
+  transform: rotate(90deg);
+}
+.chat .messages .steps:not(.single) > .step {
+  margin-left: 1.55em;
+}
+.chat .messages .step summary::-webkit-details-marker {
+  display: none;
+}
+.chat .messages .step-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.chat .messages .step-row > svg {
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+.chat .messages .step-row > svg.failed {
+  color: var(--destructive);
+}
+/* A step that runs: a quiet still dot. The one sign of work stands at the end (working.css). */
+.chat .messages .step-dot {
+  position: relative;
+  width: 1em;
+  height: 1em;
+  flex: none;
+}
+.chat .messages .step-dot::after {
+  position: absolute;
+  inset: calc(50% - 2px);
+  border-radius: 50%;
+  background: currentColor;
+  content: '';
+}
+.chat .messages .steps-count {
+  flex: none;
+  margin-left: -2px;
+}
+.chat .messages .step-title {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat .messages .step-open {
+  width: 1em;
+  height: 1em;
+  flex: none;
+  margin-left: auto;
+  opacity: 0;
+  transition:
+    opacity 0.15s ease,
+    transform 0.15s ease;
+}
+.chat .messages .step summary:hover .step-open,
+.chat .messages .step[open] .step-open {
+  opacity: 1;
+}
+.chat .messages .step-body {
+  margin: 4px 0 10px 1.55em;
+  max-height: 20rem;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--muted);
+}
+.chat .messages .step-body pre {
+  margin: 0;
+  padding: 8px 12px;
+  font: var(--text-xs) / 1.55 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.chat .messages .step-command {
+  color: var(--foreground);
+}
+.chat .messages .step-command + .step-output {
+  border-top: 1px solid var(--border);
+}
+.chat .messages .step-output {
+  color: var(--muted-foreground);
+}
+/* The line over the box keeps its height with and without words, so the box never moves. */
+.chat .summary {
+  min-height: 24px;
+}
+.chat .queued {
+  display: grid;
+  gap: 2px;
+  max-height: 148px;
+  margin: 0 4px 8px;
+  overflow-y: auto;
+}
+.chat .queued-row {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 8px;
+  color: var(--muted-foreground);
+  font-size: var(--text-sm);
+}
+.chat .queued-row:hover {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.chat .queued-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: text;
+}
+.chat .queued-text > small {
+  flex: none;
+  font-size: var(--text-xs);
+}
+.chat .queued-text > span {
+  overflow: hidden;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat .queued-drop {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+.chat .queued-drop:hover {
+  color: var(--foreground);
+}
+.chat .queued-edit {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 8px;
+  border: 1px solid color-mix(in srgb, var(--foreground) 30%, transparent);
+  border-radius: 8px;
+  outline: none;
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  line-height: 20px;
+  resize: none;
+}
+.chat .messages .author[hidden] {
+  display: none;
+}
+.chat .messages .step {
+  font-size: inherit;
+  color: inherit;
+}
+
+/* Copy, while the pointer is on a message. */
+.chat .messages .pair,
+.chat .messages .user {
+  position: relative;
+}
+.chat .copy {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--background);
+  color: var(--muted-foreground);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  cursor: pointer;
+}
+.chat .copy svg {
+  width: 14px;
+  height: 14px;
+}
+.chat .user > .copy {
+  top: 50%;
+  right: calc(100% + 4px);
+  transform: translateY(-50%);
+}
+.chat .pair:hover > .copy,
+.chat .user:hover > .copy,
+.chat .copy:focus-visible {
+  opacity: 1;
+}
+.chat .copy:hover {
+  color: var(--foreground);
+}

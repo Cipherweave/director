@@ -10,12 +10,14 @@ export function Picker({
   value,
   rows,
   choose,
+  blank = false,
   filter = false
 }: {
   label: string
   value: string
   rows: Row[]
   choose: (id: string) => void
+  blank?: boolean
   filter?: boolean
 }) {
   const [open, toggle] = useState(false)
@@ -42,8 +44,13 @@ export function Picker({
       }}
     >
       <PopoverTrigger asChild>
-        <button type="button" className="choice" aria-label={label} title={current?.label}>
-          <span>{current?.label || label}</span>
+        <button
+          type="button"
+          className="choice"
+          aria-label={label}
+          title={blank ? label : current?.label}
+        >
+          <span>{blank ? '' : current?.label || label}</span>
           <ChevronDown size={12} />
         </button>
       </PopoverTrigger>
@@ -136,10 +143,10 @@ export function modelRows(agent: string, list: Choice[], prefix = '') {
     if (agent === 'claude' && /^(?:fable|opus|sonnet|haiku)$/i.test(x.label)) {
       continue
     }
-    if (seen.has(x.label)) {
+    if (seen.has(x.id)) {
       continue
     }
-    seen.add(x.label)
+    seen.add(x.id)
     const older = agent === 'claude' ? !names.includes(x.label) : result.length >= 5
     result.push({ ...x, id: prefix + x.id, group, older })
   }

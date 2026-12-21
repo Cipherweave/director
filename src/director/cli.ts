@@ -1,7 +1,9 @@
 import { connect } from 'node:net'
 import { resolve } from 'node:path'
 
-const socket = connect(resolve(__dirname, '../../../data/director.sock'))
+const socket = connect(
+  process.env.DIRECTOR_SOCKET || resolve(__dirname, '../../../data/director.sock')
+)
 socket.setEncoding('utf8')
 socket.setTimeout(15000, () => socket.destroy(new Error('Timeout')))
 let output = ''

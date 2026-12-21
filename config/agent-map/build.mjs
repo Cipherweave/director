@@ -1,3 +1,4 @@
+import { buildIdentity } from './build-identity.mjs'
 import { build as bundle } from 'esbuild'
 import { build } from 'vite'
 import react from '@vitejs/plugin-react'
@@ -35,8 +36,16 @@ writeFileSync(
     productName: product
   })
 )
+writeFileSync(
+  resolve(outdir, 'build.json'),
+  JSON.stringify(buildIdentity(process.argv[4] ?? '1.0.0'))
+)
 copyFileSync(resolve(iconsDir, '256x256.png'), resolve(outdir, 'director.png'))
 copyFileSync('LICENSE', resolve(outdir, 'LICENSE'))
+// The items that go out with this version, from `checklist --release NAME`: its first start ticks them.
+if (process.env.DIRECTOR_RELEASE) {
+  copyFileSync(process.env.DIRECTOR_RELEASE, resolve(outdir, 'release.json'))
+}
 await build({
   root: resolve('src/director'),
   base: './',

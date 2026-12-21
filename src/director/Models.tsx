@@ -28,10 +28,8 @@ export function useModels(agent: Program, enabled = true) {
   const list = source?.agent === agent ? source.list : undefined
   const choices = [...(list?.length ? list : (known[agent] ?? []))]
   const last = localStorage.getItem(`model.${agent}`)
-  const index = choices.findIndex((c) => c.id === last)
-  const preferred =
-    index !== -1 ? choices[index].id : choices.find((c) => c.id === known[agent]?.[0]?.id)?.id
-  const id = selected?.agent === agent ? selected.id : (preferred ?? '')
+  const preferred = choices.find((c) => c.id === last)?.id ?? ''
+  const id = selected?.agent === agent ? selected.id : preferred
   const model = id === 'other' ? custom.trim() : id
   const error =
     id === 'other' && !model ? 'Enter a model ID.' : modelError(agent, model, list ?? [])

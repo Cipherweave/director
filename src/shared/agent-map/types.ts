@@ -28,25 +28,78 @@ export type AgentNode = {
   archived?: boolean
   question?: boolean
   helper?: string
+  /** An existing chat the person attached as a manager; it can become a tab again. */
+  attached?: boolean
+  /** Why it ended before its work was finished, in words. */
+  stopped?: string
+  /** Queued, or resting by the app: what it waits for, in words. */
+  waitsFor?: string
+  /** Time spent working so far, and since when it has been working now: the row's timer. */
+  worked?: number
+  workingSince?: number
   pane?: string
   session?: string
   workspace?: string
   remote?: string
+  /** A background task: what it runs, and the last readable line it wrote. */
+  command?: string
+  output?: string
+  /** The checklist item it works on now. */
+  item?: string
+  /** Ids of the items worked on now by this agent, or by a helper under it: they light with it. */
+  lights?: string[]
 }
 export type MapCheck = {
   id: string
   text: string
   state: 'open' | 'doing' | 'done'
   assignee?: string
+  /** The helpers started for it. It is worked on exactly while one of them works. */
+  given?: string[]
+  /** Made by the app from the task of a helper no item was named for. */
+  auto?: boolean
   why?: string
   doneWhen?: string
   progress?: string
   files?: string
   proof?: string
+  /** Its agent did its part: someone else installs or checks it. Still an open item. */
+  ready?: boolean
+  /** Tested build waiting for install; then waiting for its owner to confirm. */
+  builtIn?: string
+  installedIn?: string
+  /** Who did it, and what it said word for word: how it was checked, where the person has it. */
+  maker?: string
+  checked?: string
+  reached?: string
+  /** It goes out later with this update; "next" while that one has no name. */
+  release?: string
+  /** The question only the person can answer, and who asked it. */
+  question?: string
+  asker?: string
+  /** When an agent or the person marked it by a command: the app does not overrule that. */
+  marked?: number
+  /** Nobody can go on with it now: a person is needed ("Sam: the price"). */
+  waits?: string
+  /** The words of the item that comes first. */
+  after?: string
+  /** From an older version: taken once, then left for another item. Reads as open. */
+  paused?: boolean
   created?: number
   updated?: number
   completed?: number
   revision: number
 }
+/**
+ * What the list shows for an item. asks = waits for an answer of the person; ready = finished,
+ * the agent above checks it; update = finished and checked, goes out later; done needs proof.
+ */
+export type ItemMark = 'open' | 'doing' | 'asks' | 'ready' | 'update' | 'confirm' | 'done'
 export type MapArea = { id: string; name: string; manager?: string; checks: MapCheck[] }
-export type AgentBoard = { run: string; nodes: AgentNode[]; areas: MapArea[] }
+export type AgentBoard = {
+  run: string
+  nodes: AgentNode[]
+  areas: MapArea[]
+  /** Completed helpers, grouped under their manager on the map. */
+  finished?: AgentNode[]
+}
