@@ -40,7 +40,7 @@ run(
     env: { ...process.env, CGO_ENABLED: '1', MACOSX_DEPLOYMENT_TARGET: '12.0' }
   }
 )
-const opening = join(dest, 'Open Director.txt')
+const opening = join(projectDir, 'Open Director.txt')
 writeFileSync(opening, 'Drag Director to Applications, then open it.\nDirector is signed only for itself and has not been checked by Apple.\nIf macOS blocks it and you trust this download, try opening Director once, then go to System Settings > Privacy & Security > Open Anyway and confirm Open.\nhttps://support.apple.com/en-us/102445\n')
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
 const files = (what) => `A program you run in Director wants to use files in your ${what}.`
