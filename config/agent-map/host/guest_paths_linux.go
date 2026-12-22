@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -63,6 +64,18 @@ func guestPaths(home, path string) []string {
 	return paths
 }
 
+// agentPath is what the agent's PATH holds: the folders programs are looked for in, then the Windows
+// folders of the person's own PATH, so that powershell.exe or code work as in their terminal.
+func agentPath(paths []string, own string) []string {
+	all := slices.Clone(paths)
+	for _, dir := range filepath.SplitList(own) {
+		if strings.HasPrefix(dir, "/mnt/") && !foreign(dir) {
+			all = append(all, dir)
+		}
+	}
+	return all
+}
+
 func guest(args *[]string) bool {
 	a := *args
 	if len(a) < 2 {
@@ -76,7 +89,7 @@ func guest(args *[]string) bool {
 			os.Unsetenv(key)
 		}
 	}
-	os.Setenv("PATH", strings.Join(paths, ":"))
+	os.Setenv("PATH", strings.Join(agentPath(paths, os.Getenv("PATH")), ":"))
 	os.Setenv("TERM", "xterm-256color")
 	os.Setenv("WSLENV", "DIRECTOR_CALLER/w:DIRECTOR_SOCKET/w")
 	exe, e := os.Executable()

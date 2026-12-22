@@ -99,6 +99,10 @@ export function resume(n: Chat, host: Host, text = CONTINUE) {
 export const COVER = 8000
 /** Its program starts: its last picture stays until it shows its prompt. */
 export function opens(n: Chat, returning: boolean) {
+  if (!returning) {
+    // It waited for room when the app closed. Marked as saved, it would never be closed when done.
+    n.restored = false
+  }
   if (returning && n.interactive) {
     n.coming = 'opens'
   }
@@ -151,3 +155,13 @@ export function buildStamp(file = __filename) {
 
 export const updatedNote = (count: number) =>
   `Updated. ${count} agent${count === 1 ? '' : 's'} continued.`
+
+/** One saved on the app interface goes on with the same chat in a terminal. */
+export function intoTerminal(n: Chat) {
+  const spec = n.task?.state === 'open' && !n.task.waits ? n.task.wish?.spec : undefined
+  // It has no chat to go back to yet: without its task it would open with nothing to do.
+  if (!n.interactive && !n.conversation && !n.deferred && !n.archived && spec) {
+    n.deferred = { text: spec, returning: false, files: [] }
+  }
+  n.interactive = true
+}

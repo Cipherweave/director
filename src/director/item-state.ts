@@ -1,7 +1,8 @@
 // Who works on what, read from the board: the marks of the checklist follow from this alone.
-import { rowMark, stoppedEarly } from '../shared/agent-map/layers'
+import { rowMark } from '../shared/agent-map/layers'
 import type { ItemMark, MapArea, MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
+import { waitFor } from './wait-for'
 
 /** A command an agent started in the background is a part of that agent, never an agent. */
 export const isCommand = (n: Pick<Chat, 'helper'>) => n.helper === 'Process'
@@ -19,6 +20,20 @@ export function under(board: Board, n: Chat | undefined, top: string) {
     n = parent ? board.nodes.find((x) => x.id === parent) : undefined
   }
   return false
+}
+
+/**
+ * The agent itself, or a helper under it that has no row of its own. Its own background command
+ * counts only while no helper of its works: beside helpers it is mostly a timer it waits with.
+ */
+function atOwnRow(board: Board, n: Chat): boolean {
+  const helpers = board.nodes.filter(
+    (c) => c.parent === n.id && !isCommand(c) && atWork(board, c.id)
+  )
+  return (
+    (rowMark(n) === 'working' && !n.closing) ||
+    (helpers.length ? helpers.some((c) => !rowOn(board, c)) : commandRuns(board, n))
+  )
 }
 
 /** Working now: the agent, or any agent under it. Waiting for the person is not working. */
@@ -66,15 +81,42 @@ export function itemOwner(board: Board, area: MapArea, item: MapCheck) {
   return given ?? manager
 }
 
-const assigned = (board: Board, n: Chat, item: MapCheck) =>
-  item.given?.includes(n.id) ||
-  (item.state === 'doing' &&
-    item.assignee === n.id &&
-    (!(n.kept || !n.parent) || (n.workingItem ?? latestItem(board, n)) === item.id))
+/**
+ * A helper given several rows is on one at a time: the one it was last put on or marked. Saved
+ * without that, or that row finished: one of its unfinished rows, one in progress before others.
+ */
+function rowOn(board: Board, n: Chat) {
+  if ((n.kept || !n.parent) && n.workingItem !== undefined) {
+    return n.workingItem
+  }
+  const mine = board.areas
+    .flatMap((a) => a.checks)
+    .filter(
+      (c) =>
+        (c.given?.includes(n.id) || (c.state === 'doing' && c.assignee === n.id)) &&
+        c.state !== 'done' &&
+        !c.ready &&
+        !c.paused &&
+        !(
+          c.state === 'doing' &&
+          c.waits &&
+          ['person', 'agent', 'time'].includes(waitFor(board, c.waits)!)
+        )
+    )
+  const doing = (c: MapCheck) => Number(c.state === 'doing')
+  return (
+    mine.find((c) => c.id === n.workingItem) ??
+    mine.sort((a, b) => doing(b) - doing(a) || (b.updated ?? 0) - (a.updated ?? 0))[0]
+  )?.id
+}
 
-/** Its answer is being read for the list: in a moment the item says what came of the work. */
-const beingRead = (board: Board, item: MapCheck) =>
-  board.nodes.some((n) => n.reading && !n.removed && !stoppedEarly(n) && assigned(board, n, item))
+const assigned = (board: Board, n: Chat, item: MapCheck) =>
+  n.kept || !n.parent
+    ? item.given?.includes(n.id) ||
+      (item.state === 'doing' &&
+        item.assignee === n.id &&
+        (n.workingItem ?? latestItem(board, n)) === item.id)
+    : rowOn(board, n) === item.id
 
 /** A question box that is answered at once is no news. */
 const BOX = 4000
@@ -109,16 +151,6 @@ function latestItem(board: Board, owner: Chat) {
 }
 
 export function restoreItemWork(board: Board) {
-  for (const c of board.areas.flatMap((a) => a.checks)) {
-    if (c.state !== 'done' && c.ready && !c.builtIn && !c.release) {
-      Object.assign(c, {
-        ready: undefined,
-        state: 'doing',
-        waits: c.waits || c.after || c.question || 'Owner: check reported work',
-        revision: c.revision + 1
-      })
-    }
-  }
   for (const n of board.nodes) {
     if ((n.kept || !n.parent) && !n.archived && !n.removed && n.workingItem === undefined) {
       n.workingItem = latestItem(board, n)
@@ -127,12 +159,24 @@ export function restoreItemWork(board: Board) {
 }
 
 function ownsWork(board: Board, owner: Chat | undefined, item: MapCheck) {
-  if (!owner || owner.archived || owner.removed || owner.retired || owner.closing || owner.held) {
+  // The Director is always busy talking with the person: that is no work on its items.
+  if (
+    !owner ||
+    !owner.parent ||
+    owner.archived ||
+    owner.removed ||
+    owner.retired ||
+    owner.closing ||
+    owner.held
+  ) {
     return false
   }
   if (owner.workingItem !== undefined && (owner.kept || !owner.parent)) {
     return (
       owner.workingItem === item.id &&
+      // Naming the item is not working on it: the manager, a helper without a row of its own, or
+      // a command it waits for has to be at work.
+      atOwnRow(board, owner) &&
       !['Paused', 'Stopped', 'Failed', 'Connection lost', 'Done', 'Waiting for you'].includes(
         owner.state
       ) &&
@@ -152,7 +196,14 @@ export function itemMark(board: Board, area: MapArea, item: MapCheck): ItemMark 
     return 'done'
   }
   if (item.state === 'doing' && item.waits) {
-    return 'doing'
+    const who = waitFor(board, item.waits)
+    if (who === 'person') {
+      return 'asks'
+    }
+    if (who === 'agent' || who === 'time') {
+      return atRest(item)
+    }
+    // Any other words are no status: the spinner comes only from an agent at work (below).
   }
   if (item.installedIn) {
     return 'confirm'
@@ -160,23 +211,38 @@ export function itemMark(board: Board, area: MapArea, item: MapCheck): ItemMark 
   if (item.question || (!item.ready && waiter(board, item))) {
     return 'asks'
   }
-  if (item.ready && !beingRead(board, item)) {
+  if (item.ready) {
     return item.release && item.checked ? 'update' : 'ready'
   }
+  const manager = alive(board, area.manager)
+  const helperOnIt = [item.assignee, ...(item.given ?? [])]
+    .map((id) => alive(board, id))
+    .some(
+      (n) =>
+        !!n?.parent &&
+        !n.kept &&
+        (item.given?.includes(n.id) || !manager || under(board, n, manager.id)) &&
+        !item.paused &&
+        rowOn(board, n) === item.id &&
+        onIt(board, n)
+    )
   const busy =
-    givenTo(board, item).some((n) => onIt(board, n)) ||
-    beingRead(board, item) ||
+    helperOnIt ||
+    givenTo(board, item).some((n) => n.kept && rowOn(board, n) === item.id && atOwnRow(board, n)) ||
     (item.state === 'doing' && !item.paused && ownsWork(board, itemOwner(board, area, item), item))
-  return busy ? 'doing' : 'open'
+  return busy ? 'doing' : atRest(item)
 }
+
+/** Nobody is on it: begun before, or never. */
+const atRest = (c: MapCheck): ItemMark =>
+  c.started || c.state === 'doing' || c.given?.length ? 'started' : 'open'
 
 /** The helpers started for it that are still there. */
 export const givenTo = (board: Board, item: MapCheck) =>
   (item.given ?? []).flatMap((id) => alive(board, id) ?? [])
 
-/** The section's heading spins exactly while someone works in it. */
+/** The section's heading spins exactly while a row of its own spins. */
 export const areaAtWork = (board: Board, area: MapArea) =>
-  atWork(board, alive(board, area.manager)?.parent ? area.manager : undefined) ||
   area.checks.some((c) => itemMark(board, area, c) === 'doing')
 
 /** The sections an agent answers for: a manager's own, and for the Director those without one. */
@@ -201,6 +267,9 @@ export function checker(board: Board, item: MapCheck) {
   if (item.installedIn) {
     return confirmationOwner(board, item)
   }
+  if (item.ready) {
+    return board.nodes[0]
+  }
   let n = board.nodes.find((x) => x.id === item.maker)
   for (let i = 0; n?.parent && i < 16; i++) {
     const above: string = n.parent
@@ -216,10 +285,7 @@ export const toCheck = (board: Board, n: Chat) =>
   board.areas
     .flatMap((a) =>
       a.checks.filter(
-        (c) =>
-          (!c.builtIn && !!c.maker && !!c.waits && c.state !== 'done') ||
-          itemMark(board, a, c) === 'confirm' ||
-          (itemMark(board, a, c) === 'ready' && !c.builtIn)
+        (c) => itemMark(board, a, c) === 'confirm' || itemMark(board, a, c) === 'ready'
       )
     )
     .filter((c) => checker(board, c) === n)

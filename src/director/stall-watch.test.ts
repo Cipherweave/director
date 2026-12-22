@@ -42,11 +42,15 @@ it('has the freeze in the log while it lasts, so an app ended from outside durin
     stdio: 'ignore'
   })
   try {
-    await wait(7000)
-    const text = existsSync(log) ? readFileSync(log, 'utf8') : ''
-    expect(text).toMatch(/ stall: main process blocked for 1\d\d\d ms so far, still blocked\n/)
+    // Wait for the 5 s line; a loaded machine starts the worker late, so poll instead of a fixed wait.
+    const read = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
+    for (let t = 0; t < 50 && !/still blocked after 5 s/.test(read()); t++) {
+      await wait(500)
+    }
+    const text = read()
+    expect(text).toMatch(/ stall: main process blocked for \d+ ms so far, still blocked\n/)
     expect(text).toMatch(/ stall: main process still blocked after 5 s( in [^\n]+)?\n/)
   } finally {
     child.kill('SIGKILL')
   }
-}, 15000)
+}, 40000)

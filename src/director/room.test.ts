@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { assess, fit, spare, type AgentLoad, type Computer } from '../shared/agent-map/resources'
 import {
+  assess,
+  fit,
+  keepMemory,
+  spare,
+  type AgentLoad,
+  type Computer
+} from '../shared/agent-map/resources'
+import {
+  HEAVY_COST,
   APART,
   GROWING,
   learn,
@@ -47,6 +55,13 @@ const limit = (account: string, left: number, more = {}) => ({
 })
 
 describe('starts that have not grown yet', () => {
+  it('keeps 2.75 GB free for one Codex start', () => {
+    const need = roomBook().need({ agent: 'codex' }, 0)
+    expect(need.peak).toBe(2.75 * gib)
+    // 10 GB Ubuntu keeps 2.5 GB for the person.
+    expect(fit(pc(5.2 * gib, 20 * gib), need).room).toBe(0)
+    expect(fit(pc(5.3 * gib, 20 * gib), need).room).toBeGreaterThan(0)
+  })
   it('ten quick starts never spend the same memory', () => {
     // 5 GB above the reserve at 500 MB each: ten, and not one more, all within one reading.
     const book = roomBook()
@@ -149,14 +164,16 @@ describe('learned sizes', () => {
     })
     expect(readSizes('broken')).toEqual(noSizes())
   })
-  it('keeps room for the largest waiting heavy step and for what a running one still takes', () => {
+  it('keeps room for what a running heavy step still takes, else for the largest waiting one', () => {
     const book = roomBook()
     book.heavy = [
       { project: '', waiting: true },
       { project: '', waiting: true },
       { project: '', waiting: false, memory: 2 * gib }
     ]
-    expect(book.need({}, 0).heavy).toBe(3 * gib)
+    expect(book.need({}, 0).heavy).toBe(HEAVY_COST - 2 * gib)
+    book.heavy = book.heavy.slice(0, 2)
+    expect(book.need({}, 0).heavy).toBe(HEAVY_COST)
   })
 })
 
@@ -241,7 +258,7 @@ describe('processor, disk and limits', () => {
     const c = pc(6.5 * gib, 20 * gib, { limits: [limit('Claude', 0), limit('OpenAI', 80)] })
     const book = roomBook()
     expect(fit(c, book.need({ agent: 'claude' }, 0))).toMatchObject({ room: 0, reason: 'limits' })
-    expect(fit(c, book.need({ agent: 'codex' }, 0)).room).toBe(5)
+    expect(fit(c, book.need({ agent: 'codex' }, 0)).room).toBe(3)
     expect(assess(c, book.need({}, 0)).room).toBe(8)
   })
   it('keeps 15% for the person', () => {
@@ -313,7 +330,10 @@ describe('agents that have settled', () => {
       b.sizes = learn(b.sizes, 'agents', 'p', n * mib)
     }
     const sizes = [230, 210, 190, 170, 150, 130, 125, 120]
-    b.reading(3600000, sizes.map((m, i) => agent(`a${i}`, 0, m * mib)))
+    b.reading(
+      3600000,
+      sizes.map((m, i) => agent(`a${i}`, 0, m * mib))
+    )
     return b
   }
   it('counts the memory that is free, not the most each agent ever took', () => {
@@ -321,8 +341,8 @@ describe('agents that have settled', () => {
     const who = { project: 'p', side: 'ubuntu' as const }
     // Ubuntu: 8.39 - 2.6 GB kept = 5.79 GB, at 878 MB a start: six.
     expect(fit(reading(), b.need(who, 3600000))).toMatchObject({ room: 6, reason: 'Ubuntu memory' })
-    // Codex starts with a 2 GB peak first.
-    expect(fit(reading(), b.need({ ...who, agent: 'codex' }, 3600000)).room).toBe(5)
+    // Codex starts with a 2.75 GB peak first.
+    expect(fit(reading(), b.need({ ...who, agent: 'codex' }, 3600000)).room).toBe(4)
     expect(spare(reading(), b.need(who, 3600000))).toEqual([
       { name: 'Ubuntu memory', bytes: 8.39 * gib - 2.6 * gib },
       { name: 'Windows memory', bytes: 8.27 * gib - 2.6 * gib + gib }
@@ -336,5 +356,33 @@ describe('agents that have settled', () => {
     ])
     const need = b.need({ project: 'p', side: 'ubuntu' }, 3600000)
     expect(need.growth?.ubuntu).toBe((878 - 100) * mib)
+  })
+  it('live 2026-12-21: five idle agents 160 s old leave room for several more, not zero', () => {
+    // The 22 sizes in the live agent-sizes.json (median 1.25 GB, the most any agent ever took).
+    const live = [
+      982279168, 1887485952, 2399163392, 2350999552, 858802176, 4030303232, 779322368, 394139648,
+      259678208, 118183936, 449979392, 351127552, 146761728, 2439430144, 722387968, 3123183616,
+      2464012288, 1447176192, 3082902528, 1055923200, 2473622528, 2669345792
+    ]
+    let sizes = noSizes()
+    for (const n of live) {
+      sizes = learn(sizes, 'agents', 'p', n)
+    }
+    const book = roomBook(sizes)
+    book.project = () => 'p'
+    const idle = [195, 189, 184, 114, 109].map((m, i) => agent(`a${i}`, 1000, m * mib))
+    book.reading(1000 + 160000, idle)
+    // Ubuntu 6.9 of 10.4 GB free, Windows 5.2 free, the person keeps 5% free.
+    keepMemory(5)
+    try {
+      const c = pc(6.9 * gib, 5.2 * gib, {
+        memory: { total: 10.4 * gib, free: 6.9 * gib },
+        wsl: { total: 10.4 * gib, free: 6.9 * gib }
+      })
+      const got = fit(c, book.need({ project: 'p', side: 'ubuntu' }, 1000 + 160000))
+      expect(got.room).toBeGreaterThanOrEqual(3)
+    } finally {
+      keepMemory(undefined)
+    }
   })
 })

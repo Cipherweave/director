@@ -30,13 +30,10 @@ it.each([true, false])(
     const mcp = args.find((arg) => arg.startsWith('mcp_servers.director_session='))
     expect(mcp).toContain('enabled_tools=["orchestration"]')
     expect(mcp).toContain('tools={orchestration={approval_mode="approve"}}')
-    expect(args.slice(args.indexOf('--sandbox'), args.indexOf('--sandbox') + 2)).toEqual([
-      '--sandbox',
-      'workspace-write'
-    ])
+    expect(args).not.toContain('--sandbox')
     expect(args).not.toContain('--approve-for-me')
     expect(args).toContain(`approvals_reviewer="${automatic ? 'auto_review' : 'user'}"`)
-    expect(args.slice(args.indexOf('--ask-for-approval') + 1)[0]).toBe('on-request')
+    expect(args).not.toContain('--ask-for-approval')
     expect(codexThreadPermissions(automatic)).toEqual({
       approvalsReviewer: automatic ? 'auto_review' : 'user',
       approvalPolicy: 'on-request',
@@ -45,13 +42,26 @@ it.each([true, false])(
   }
 )
 
+it('names Codex only signals it has', () => {
+  const args = options({ agent: 'codex', depth: 1 } as Chat, 'demo', '/demo')
+  const hooks = args.filter((a) => a.startsWith('hooks.')).map((a) => a.slice(6, a.indexOf('=')))
+  expect(hooks).toHaveLength(8)
+  expect(hooks).not.toContain('PostToolUseFailure')
+})
+
 it('keeps MCP and permission overrides on the saved-chat subcommand', () => {
   const args = options({ agent: 'codex', depth: 1 } as Chat, 'demo', '/demo', 'saved-chat')
   expect(args.slice(0, 2)).toEqual(['resume', 'saved-chat'])
   expect(args.findIndex((arg) => arg.startsWith('mcp_servers.director_session='))).toBeGreaterThan(
     1
   )
-  expect(args.indexOf('approvals_reviewer="auto_review"')).toBeGreaterThan(1)
+  expect(args.join(' ')).not.toContain('approvals_reviewer')
+})
+
+it('leaves who reviews to Codex until the person has chosen', () => {
+  expect(codexThreadPermissions(undefined)).not.toHaveProperty('approvalsReviewer')
+  const args = options({ agent: 'codex', depth: 1 } as Chat, 'demo', '/demo')
+  expect(args.join(' ')).not.toContain('approvals_reviewer')
 })
 
 // Read from Codex 0.160.0 on 2026-12-19, as it opened in a terminal of 120 by 40.

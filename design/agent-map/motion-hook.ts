@@ -25,10 +25,17 @@ export function useMotion(list:RefObject<HTMLElement|null>,cells:Spot[],rows:num
  el.style.setProperty('--rows',String(z.snap(m.rows(c.t))))
  for(const f of m.frames(c.t,z)){const row=by.get(f.id);if(!row)continue
  row.style.setProperty('--at',String(f.at))
+ row.style.translate=f.dx?`${f.dx}px`:''
  if(f.show<1)row.style.setProperty('--show',f.show.toFixed(3));else row.style.removeProperty('--show')
  const line=row.querySelector<HTMLElement>(':scope > .map-branch'),place=m.place(f.id)
  if(!line||!place)continue
  line.dataset.kind=f.kind;line.style.setProperty('--up',String(f.up))
+ // A line that reaches across to a row sliding over gets shorter with it, its corners too.
+ line.style.setProperty('--apart',(f.across??place.apart)+'px')
+ const short=f.across!==undefined&&f.across<2*z.turn,end=line.querySelector<HTMLElement>('.map-bend')
+ if(short)line.style.setProperty('--turn',f.across!/2+'px');else line.style.removeProperty('--turn')
+ // The corner into its own mark stays round.
+ if(short)end?.style.setProperty('border-bottom-left-radius',z.turn+'px','important');else end?.style.removeProperty('border-bottom-left-radius')
  line.dataset.calm=String(on&&f.drawn===undefined&&f.show<1)
  const cut=f.drawn===undefined?undefined:cuts(place,f.kind==='across'?f.up+1:f.up,f.drawn,z)
  for(const p of PIECES){const i=line.querySelector<HTMLElement>('.map-'+p);if(i)i.style.clipPath=cut?.[p]??''}}

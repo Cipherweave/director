@@ -1,27 +1,21 @@
 // A helper is started with a task, and the task is open until it is handed in or someone closes
 // it. The end of a turn says nothing about that: a program that waits for its own check ends its
 // turn too. What runs is read from the board, never from what an agent said earlier.
-import { keepHandedIn, toRead } from './answer'
+import { keepHandedIn } from './answer'
+import { HAND_IN } from '../shared/agent-map/checklist-words'
 import { workingHelpers } from './reload-wait'
-import { givenTo } from './item-state'
-import type { MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat, View } from './shared'
 
 /** Rows of background tasks appear within two checks after the last step: decide after that. */
 export const SETTLE = 6000
-export const HAND_IN = 'director orchestration worker-done --result "what you did and found"'
+export { HAND_IN }
 
 /** Started for one job: not the Director, not a manager, not a row the app only watches. */
 export const isHelper = (n: Chat) => !!n.parent && !n.kept && !n.helper && !n.observed
 
-const isFor = (c: MapCheck, n: Chat) => c.assignee === n.id || !!c.given?.includes(n.id)
-
-/** Its result was given, or its own item was marked finished (or finished except for a check). */
-export function handedIn(board: Board, n: Chat) {
-  return (
-    n.task?.state === 'handed in' ||
-    board.areas.some((a) => a.checks.some((c) => isFor(c, n) && (c.state === 'done' || c.ready)))
-  )
+/** Its result was given. A row says nothing about that: one agent may hold several. */
+export function handedIn(n: Chat) {
+  return n.task?.state === 'handed in'
 }
 
 /** The end of a turn is not the end of the task: `atPrompt` decides later what it means. */
@@ -31,9 +25,8 @@ export function turnEnded(
   trouble?: string,
   tell?: (n: Chat, text: string) => void
 ) {
-  n.state = isHelper(n) && handedIn(board, n) ? 'Done' : 'Idle'
+  n.state = isHelper(n) && handedIn(n) ? 'Done' : 'Idle'
   n.end = Date.now()
-  toRead(n)
   if (trouble) {
     n.trouble = n.line = trouble
     if (n.task) {
@@ -75,7 +68,7 @@ export function atPrompt(view: View, n: Chat, now: number): Verdict {
   ) {
     return
   }
-  if (handedIn(view.board, n)) {
+  if (handedIn(n)) {
     return view.board.nodes.some((c) => c.parent === n.id && isHelper(c) && !c.archived)
       ? undefined
       : 'close'
@@ -89,32 +82,25 @@ export function atPrompt(view: View, n: Chat, now: number): Verdict {
 
 export const ASK = `Your task is still open and nothing of yours is running. Finished: ${HAND_IN}. Not finished: go on with it.`
 
-export function handIn(board: Board, n: Chat, result: string) {
+export function handIn(n: Chat, result: string, evidence?: { build: string; proof: string }) {
   if (!n.parent || n.helper || n.observed) {
     throw new Error('Only a manager or helper can hand in work.')
   }
+  if (evidence && (!evidence.build || !evidence.proof.trim())) {
+    throw new Error('Name the build with --in and the test that passed with --proof.')
+  }
   n.reminder = undefined
-  // A manager's report says nothing about which of its section's items were completed.
-  if (n.kept) {
+  // A manager's report without a build is its ordinary answer.
+  if (n.kept && !evidence) {
     return { handedIn: true }
   }
-  keepHandedIn(n, result)
-  toRead(n)
-  n.task = { ...n.task, state: 'handed in', at: Date.now(), result: result.trim().slice(0, 4000) }
-  // A report is not build or test evidence; its owner still checks it.
-  for (const c of board.areas.flatMap((a) => a.checks)) {
-    // With several helpers, review begins when the last one hands in.
-    const others = givenTo(board, c).filter((x) => x !== n && x.task?.state !== 'handed in')
-    if (isFor(c, n) && c.state !== 'done' && !c.builtIn && !others.length) {
-      Object.assign(c, {
-        state: 'doing',
-        ready: undefined,
-        waits: c.waits || c.after || c.question || 'Owner: check reported work',
-        maker: n.id,
-        updated: n.result?.at ?? Date.now(),
-        revision: c.revision + 1
-      })
-    }
+  // The manager reads this and sets its row: the commit and the test go with the words.
+  const said = evidence
+    ? `${result}\nBuilt in ${evidence.build}. Passed: ${evidence.proof}`
+    : result
+  keepHandedIn(n, said)
+  if (!n.kept) {
+    n.task = { ...n.task, state: 'handed in', at: Date.now(), result: said.trim().slice(0, 4000) }
   }
   return { handedIn: true }
 }

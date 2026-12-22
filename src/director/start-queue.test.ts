@@ -100,23 +100,23 @@ afterEach(() => {
 it('fits the next peak exactly on both hosts and keeps the active reservation across samples', () => {
   const sample = (free: number) =>
     roomFor({ ...reading(12000), windows: memory(free), wsl: memory(10000) })
-  expect(sample(6048).room).toBe(1)
-  expect(sample(6048).room).toBe(1)
-  expect(sample(6047).room).toBe(0)
-  expect(sample(6548).room).toBe(2)
+  expect(sample(6816).room).toBe(1)
+  expect(sample(6816).room).toBe(1)
+  expect(sample(6815).room).toBe(0)
+  expect(sample(7316).room).toBe(2)
   const first = node('a')
   tab()(first, '')
   vi.advanceTimersByTime(12000)
-  expect(sample(8095).room).toBe(0)
-  expect(sample(8096).room).toBe(1)
+  expect(sample(9631).room).toBe(0)
+  expect(sample(9632).room).toBe(1)
   cancelStart(first)
-  expect(sample(6048).room).toBe(0)
+  expect(sample(6816).room).toBe(0)
   hosts.get('a')!.emit('close')
-  expect(sample(6048).room).toBe(1)
+  expect(sample(6816).room).toBe(1)
 })
 
 it('refuses a fresh start one MiB short, honors a manual override and keeps forced starts apart', async () => {
-  fake.free = 6047
+  fake.free = 6815
   await expect(checkStart(false, false, { agent: 'codex' })).rejects.toThrow(/memory/)
   const admitted = await checkStart(true, true, { agent: 'codex' })
   expect(admitted?.room).toBe(0)
@@ -134,20 +134,20 @@ it('protects a delayed program through its first output even when it asks a huma
   silent.add('slow')
   const first = node('slow')
   tab()(first, '')
-  expect(roomFor(reading(8095)).room).toBe(0)
+  expect(roomFor(reading(9631)).room).toBe(0)
   tab()(node('later'), '仕事')
   await vi.advanceTimersByTimeAsync(34000)
   expect(fake.starts).toEqual(['slow:'])
   first.question = true
   hosts.get('slow')!.stdout.emit('data', Buffer.from('Hooks need review'))
   await vi.advanceTimersByTimeAsync(19999)
-  expect(roomFor(reading(8095), true).room).toBe(0)
+  expect(roomFor(reading(9631), true).room).toBe(0)
   expect(fake.starts).toEqual(['slow:'])
   hosts.get('slow')!.stdout.emit('data', Buffer.from('Review hooks'))
   await vi.advanceTimersByTimeAsync(1)
   expect(fake.starts).toEqual(['slow:', 'later:仕事'])
   hosts.get('slow')!.emit('close')
-  expect(roomFor(reading(8095)).room).toBe(0)
+  expect(roomFor(reading(9631)).room).toBe(0)
 })
 
 it('keeps a silent host charged after timeout until closure is confirmed', async () => {
@@ -155,12 +155,12 @@ it('keeps a silent host charged after timeout until closure is confirmed', async
   const first = node('silent')
   tab()(first, '任务')
   tab()(node('later'), 'job')
-  fake.free = 6048
+  fake.free = 6816
   await vi.advanceTimersByTimeAsync(50000)
   expect(failed).toEqual(['silent'])
   expect(first.deferred?.text).toBe('任务')
   expect(fake.starts).toEqual(['silent:任务'])
-  expect(roomFor(reading(6048), true).room).toBe(0)
+  expect(roomFor(reading(6816), true).room).toBe(0)
   hosts.get('silent')!.emit('close')
   await vi.advanceTimersByTimeAsync(3000)
   expect(fake.starts).toEqual(['silent:任务', 'later:job'])
@@ -173,7 +173,7 @@ it('rechecks the peak interval if the host clock moves back after output', async
   vi.setSystemTime(Date.now() - 1800)
   await vi.advanceTimersByTimeAsync(16799)
   expect(fake.starts).toEqual(['first:'])
-  expect(roomFor(reading(8095), true).room).toBe(0)
+  expect(roomFor(reading(9631), true).room).toBe(0)
   await vi.advanceTimersByTimeAsync(1)
   expect(fake.starts).toEqual(['first:', 'second:'])
 })
@@ -202,11 +202,11 @@ it('holds a fresh task behind a restored chat in another tab until both time and
       processes: []
     }
   ])
-  fake.free = 6047
+  fake.free = 6815
   await vi.advanceTimersByTimeAsync(20000)
   expect(fresh.line).toMatch(/memory/)
   expect(fake.starts).toEqual(['old:'])
-  fake.free = 6048
+  fake.free = 6816
   await vi.advanceTimersByTimeAsync(3000)
   expect(fake.starts).toEqual(['old:', 'new:仕事'])
   expect(fresh.first.at).toBe(Date.now())

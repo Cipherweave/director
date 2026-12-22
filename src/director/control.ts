@@ -173,7 +173,10 @@ export function controls(
         // A working agent takes it in after its current step, an idle one at once.
         const from = view.board.nodes[0]
         const { queued } = say(n, text, n.parent === from.id ? 'Director' : from.name)
-        return { agent: n.name, ...(queued ? { queued: true } : { sent: true }) }
+        return {
+          agent: n.name,
+          ...(queued ? { queued: true } : { sent: true })
+        }
       }
     }
   }
@@ -216,5 +219,9 @@ export function controls(
     }
     return act(verb, n, force, arg)
   }
-  return { route, rename, pause, end, clients }
+  /** The person's own window: the same pause, resume and stop the Director has by command. */
+  function person(n: Chat, verb: 'pause' | 'resume' | 'stop') {
+    return act(verb, n, true, (() => '') as unknown as ReturnType<typeof flags>)
+  }
+  return { route, rename, pause, end, clients, person }
 }

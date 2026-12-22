@@ -35,6 +35,13 @@ describe('dataRoot', () => {
     expect(place({ ORCA_BACKGROUND_LAUNCH: '1' }, ['x', check])).toBe(join(own, check.slice(2)))
   })
 
+  it('keeps the data of a Mac where Mac apps keep theirs', () => {
+    const mac = { windows: false, mac: true, env: {}, argv: [], home: '/Users/a' }
+    expect(dataRoot({ ...mac, product: 'Director', slug: 'director' })).toBe(
+      join('/Users/a', 'Library/Application Support', 'Director', 'data')
+    )
+  })
+
   it('leaves Linux test copies in their own home', () => {
     expect(place({ ORCA_BACKGROUND_LAUNCH: '1' }, [], false)).toBe(
       join('/home/a', '.local/share', 'director-appimage', 'data')

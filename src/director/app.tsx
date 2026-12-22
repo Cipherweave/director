@@ -10,17 +10,20 @@ import type { View } from './shared'
 import { Allow } from './Share'
 import { Workspace } from './WorkspaceView'
 
+import { held } from './mac-keys'
 import './base.css'
 import 'director-drawing.css'
 import '../../design/agent-map/stats.css'
 import './style.css'
 import './caption.css'
+import './caption-mac.css'
 import './workspace.css'
 import './workspace-surface.css'
 import './surface.css'
 import './surface-controls.css'
 import './steps.css'
 import './working.css'
+import './agents.css'
 import './remote.css'
 import './panel-size.css'
 
@@ -32,7 +35,7 @@ function App() {
   const [settings, showSettings] = useState(false)
   useEffect(() => {
     function shortcut(e: KeyboardEvent) {
-      if (e.ctrlKey && e.key === ',') {
+      if (held(e) && e.key === ',') {
         e.preventDefault()
         showSettings((x) => !x)
       } else if (

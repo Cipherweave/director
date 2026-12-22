@@ -5,6 +5,9 @@ import react from '@vitejs/plugin-react'
 import tailwind from '@tailwindcss/vite'
 import { resolve } from 'node:path'
 import { writeFileSync, copyFileSync, readFileSync } from 'node:fs'
+import { requireRoom } from './build-room.mjs'
+
+requireRoom()
 const dev = process.argv.includes('--dev')
 const product = dev ? 'Director Dev' : 'Director'
 const slug = dev ? 'director-dev' : 'director'
@@ -24,6 +27,19 @@ const graph = await bundle({
   external: ['electron'],
   target: 'node22',
   outExtension: { '.js': '.cjs' }
+})
+// The page a phone gets when this computer lets one in (remote-phone.ts).
+const phone = await bundle({
+  metafile: true,
+  conditions: ['orca-source'],
+  define: { 'process.env.NODE_ENV': '"production"' },
+  entryPoints: ['src/director/phone/phone.tsx', 'src/director/phone/phone.css'],
+  outdir: resolve(outdir, 'phone'),
+  platform: 'browser',
+  jsx: 'automatic',
+  bundle: true,
+  minify: true,
+  target: 'es2022'
 })
 writeFileSync(
   resolve(outdir, 'package.json'),
@@ -78,7 +94,11 @@ await build({
         return page.slice(start, end)
       },
       generateBundle() {
-        const files = [...Object.keys(graph.metafile.inputs), ...this.getModuleIds()]
+        const files = [
+          ...Object.keys(graph.metafile.inputs),
+          ...Object.keys(phone.metafile.inputs),
+          ...this.getModuleIds()
+        ]
           .filter((p) => !p.includes('node_modules'))
           .map((p) =>
             p.replaceAll('\\', '/').replace(`${process.cwd().replaceAll('\\', '/')}/`, '')

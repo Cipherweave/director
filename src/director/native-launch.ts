@@ -37,10 +37,7 @@ export async function inspectNative(folder: string, agent: Program) {
     }
     pending = (async () => {
       const help = agent === 'claude' ? await read('--help') : ''
-      const flags =
-        /usage:/i.test(help) && help.includes('--help')
-          ? new Set(help.match(/--[a-z][a-z-]*/g))
-          : undefined
+      const flags = helpFlags(help)
       const version = nativeCheck
         ? (await read('--version')).match(/\d+\.\d+\.\d+/)?.[0]
         : undefined
@@ -49,6 +46,16 @@ export async function inspectNative(folder: string, agent: Program) {
     inspected.set(key, pending)
   }
   info.set(agent, await pending)
+}
+
+/**
+ * The options a program's help names. Claude spells some in camel case (--allowedTools): read
+ * them whole, or Director leaves its own tool out of every native Windows launch.
+ */
+export function helpFlags(help: string) {
+  return /usage:/i.test(help) && help.includes('--help')
+    ? new Set(help.match(/--[a-zA-Z][a-zA-Z-]*/g))
+    : undefined
 }
 
 export function nativeInfo(agent: Program) {

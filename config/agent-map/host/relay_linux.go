@@ -27,6 +27,9 @@ import (
 // relayWait is how long a hook waits for the app's answer: within the 15 seconds a hook lives.
 var relayWait = 14 * time.Second
 
+// relayReadMax bounds what one hook connection may send; a line over relayMostBytes is refused.
+const relayReadMax = 1 << 20
+
 type hookRelay struct {
 	ln      net.Listener
 	path    string
@@ -125,8 +128,9 @@ type relayAnswer struct {
 func (r *hookRelay) handle(c net.Conn) {
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(relayWait + time.Second))
-	// The same message a hook writes to the app's own socket, within the 64 KB it reads.
-	line, err := bufio.NewReaderSize(io.LimitReader(c, 65536), 65536).ReadBytes('\n')
+	// The whole line is read (up to relayReadMax, so memory stays bounded), then measured: a cut
+	// line used to fail to parse and read as "Invalid arguments".
+	line, err := bufio.NewReader(io.LimitReader(c, relayReadMax)).ReadBytes('\n')
 	if err != nil && !(errors.Is(err, io.EOF) && len(line) > 0) {
 		return
 	}
@@ -135,7 +139,9 @@ func (r *hookRelay) handle(c net.Conn) {
 		Args   []string `json:"args"`
 	}
 	answer := relayAnswer{Error: "Session ended."}
-	if json.Unmarshal(line, &input) != nil || len(input.Args) == 0 {
+	if len(line) > relayMostBytes {
+		answer.Error = sizeMessage(len(line), relayMostBytes)
+	} else if json.Unmarshal(line, &input) != nil || len(input.Args) == 0 {
 		answer.Error = "Invalid arguments"
 	} else if input.Caller == r.caller {
 		answer = r.call(input.Args)

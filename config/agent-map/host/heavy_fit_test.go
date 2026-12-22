@@ -65,6 +65,60 @@ func TestWhatMayRunTogether(t *testing.T) {
 	}
 }
 
+// What a step is planned to take in all: what is in use now is in the free memory already, so the
+// app and the next step hold back the difference.
+func TestPlannedSizeOfARunningStep(t *testing.T) {
+	now := time.Now()
+	mb := gib / 1024
+	young, settled := now.Unix(), now.Add(-settling-time.Second).Unix()
+	for _, c := range []struct {
+		name string
+		s    step
+		want uint64
+	}{
+		{"waiting and new: the guess", step{Need: guess}, guess},
+		{"young: the guess", step{Began: young, Need: guess, High: 5 * mb}, guess},
+		{"young and already over the guess", step{Began: young, Need: guess, High: 3 * gib}, 9 * gib / 2},
+		{"a settled file scan", step{Began: settled, Need: guess, High: 5 * mb}, 5*mb + gib},
+		{"grown from 5 MB to 3 GB", step{Began: settled, Need: guess, High: 3 * gib}, 9 * gib / 2},
+		{"shrunk or swapped out: the most counts", step{Began: settled, Need: guess, High: 3 * gib, Memory: gib}, 9 * gib / 2},
+		{"never measured: the guess", step{Began: settled, Need: guess}, guess},
+		{"measured before: its size from the start", step{Began: young, Known: true, Need: 2 * gib}, 5 * gib / 2},
+		{"measured before, small", step{Began: settled, Known: true, Need: 5 * mb, High: 5 * mb}, 261 * mb},
+		{"larger than it ever was", step{Began: settled, Known: true, Need: gib, High: 2 * gib}, 5 * gib / 2},
+		{"measured before, not now", step{Began: settled, Known: true, Need: gib}, 5 * gib / 4},
+	} {
+		if got := c.s.plan(now); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, gb(got), gb(c.want))
+		}
+	}
+}
+
+func TestTwoStepsThatGrewTogetherAreBothHeldBack(t *testing.T) {
+	now := time.Now().Unix()
+	grown := step{Place: 1, Began: now - 60, Known: true, Need: gib, High: 2 * gib, Memory: 2 * gib, Cores: 1, Seconds: 600}
+	other := grown
+	other.Place = 2
+	me := step{Place: 3, Known: true, Need: gib, Cores: 1, Seconds: 600}
+	pc := room{free: 9 * gib / 2, total: 10 * gib, cores: 16, busy: 1}
+	// Each may still take 0.5 GB, this one 1 GB, and 2.5 GB stays: 4.5 GB.
+	if v := turn(me, []step{grown, other, me}, pc, 0); !v.start {
+		t.Error(v.text)
+	}
+	pc.free -= gib / 4
+	if v := turn(me, []step{grown, other, me}, pc, 0); v.start {
+		t.Error("started into what the two running ones may still take")
+	}
+}
+
+func TestPatienceNeverStartsIntoLittleMemory(t *testing.T) {
+	me := step{Place: 1, Need: guess}
+	pc := room{free: 3 * gib / 2, total: 10 * gib, cores: 16}
+	if v := turn(me, []step{me}, pc, patience); v.start {
+		t.Error("a guessed step of 2.5 GB started with 1.5 GB free")
+	}
+}
+
 func TestNamesHoldNoSecret(t *testing.T) {
 	for want, args := range map[string][]string{
 		"npm test":  {"/usr/bin/npm", "test", "--token=abc"},

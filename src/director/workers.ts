@@ -2,18 +2,22 @@ import { programOf } from './program-options'
 import { attachManager, shortModel } from '../shared/agent-map/layers'
 import { closers } from './worker-close'
 import { controls, managerNamed } from './control'
-import { effortFor } from './shared'
+import { effortFor, namedModel, startModel } from './model-choices'
 import { randomUUID } from 'node:crypto'
 import { ASK, HAND_IN, settleTasks } from './task'
 import { firstTasks } from './first-task'
-import { presetFolder } from './preferences'
+import { inTerminal, presetFolder } from './preferences'
 import type { notices } from './notices'
 import { enter, leave, open, startQueue, type Entered } from './starts'
 import { add, tell, type Chat, type Command, type Program, type Stored, type View } from './shared'
 import { itemFor } from './item-given'
 import { timers } from './timers'
+import { wakeIdle } from './wake-idle'
 import { remover } from './worker-remove'
 import { queueNews } from './news'
+import { keeper } from './receipts'
+import { codexWaker } from './codex-waker'
+import { transcriptPath } from './program-events'
 import { quoted } from './quoted'
 import type { provider } from './provider'
 import type { flags } from './commands'
@@ -147,12 +151,12 @@ export function workers(
       }
     }
     here()
-    const give = keep ? undefined : itemFor(view.board, boss, { ...request, title: name })
+    const give = keep ? undefined : itemFor(view.board, boss, request)
     const director = view.board.nodes[0]
     const inherit = agent === director.agent ? director : agent === actor.agent ? actor : undefined
-    const selected = manual && model !== undefined ? model.trim() : model?.trim() || inherit?.model
-    const worker = makeChat(name.trim(), agent, selected ?? '', boss)
-    if (!manual && !inherit && !model?.trim()) {
+    const { moved, ...chosen } = startModel(request, manual, inherit)
+    const worker = Object.assign(makeChat(name.trim(), agent, chosen.model, boss), chosen)
+    if (!manual && !inherit && !model?.trim() && !request.chosen) {
       throw new Error('Specify --model when changing providers.')
     }
     worker.effort = effortFor(worker.model, agent, effort || inherit?.effort || director.effort)
@@ -160,11 +164,11 @@ export function workers(
       presetFolder(keep ? view.settings?.manager : view.settings?.helper, view.windows, view.wsl) ||
       actor.folder ||
       view.folder
-    worker.interactive = view.settings?.realTerminal !== false
+    worker.interactive = inTerminal(view.settings)
     worker.kept = keep
     const from = manual ? 'You' : actor.name
     if (keep) {
-      worker.first = { text, at: Date.now() }
+      Object.assign(worker, { brief: text, first: { text, at: Date.now() } })
     } else {
       const { changes: files, reads } = request
       const spec = `${text}\n\nWhen it is finished: ${HAND_IN}`
@@ -202,7 +206,8 @@ export function workers(
       dispatchId: worker.id,
       name: worker.name,
       model: shortModel(worker.model) || `${agent}’s own default`,
-      ...(worker.effort ? { effort: worker.effort } : {}),
+      ...moved,
+      ...(worker.effort && { effort: worker.effort }),
       ...(got ? got.told.length && { note: got.told.join(' ') } : { waiting: worker.line }),
       ...(got && { resources: got.data?.summary ?? 'Memory unavailable' })
     }
@@ -222,11 +227,13 @@ export function workers(
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
     if (op === 'worker-start' || op === 'manager-start') {
       if (arg('under', false) && (actor.parent || op === 'manager-start')) {
-        throw new Error('Only the Director can start a helper, not a manager, under a manager.')
+        throw new Error(
+          'Leave --under out: a helper you start works under you, and a manager under the Director.'
+        )
       }
       const preset = op === 'manager-start' ? view.settings?.manager : view.settings?.helper
-      const agent =
-        arg('agent', false) || programOf(arg('model', false) ?? '') || preset?.agent || actor.agent
+      const named = arg('agent', false) || programOf(arg('model', false) ?? '')
+      const agent = named || preset?.agent || actor.agent
       if (agent !== 'claude' && agent !== 'codex') {
         throw new Error('Choose claude or codex.')
       }
@@ -237,12 +244,14 @@ export function workers(
           name: arg('name', false) || arg('task-title'),
           text: arg('spec'),
           agent,
-          model: arg('model', false) || (preset?.agent === agent ? preset.model : ''),
+          ...namedModel(arg, agent, preset),
           effort: arg('effort', false) || preset?.effort,
-          item: arg('item', false),
+          items: arg.all('item'),
           changes: arg('files', false),
           reads: arg('reads', false) === 'yes',
-          add: arg('add', false)
+          add: arg('add', false),
+          // The person chose this program in Settings: with no model there, its own default.
+          chosen: !named && !!preset?.agent && preset.agent === agent
         },
         clients.get(actor.id)?.token,
         arg('under', false) ? managerNamed(view, arg('under')) : actor
@@ -250,8 +259,21 @@ export function workers(
     }
     return team.route(actor, op, arg)
   }
+  const receipts = keeper(
+    () => view.board,
+    async (n) =>
+      n.transcript &&
+      transcriptPath(n, n.folder || view.folder, {
+        session_id: n.transcript.session,
+        transcript_path: n.transcript.path
+      }),
+    update
+  )
+  const codex = codexWaker(view, (id) => clients.has(id) && !changing(id), update)
   function tick() {
     report.tick(Date.now())
+    void receipts(Date.now())
+    void codex(Date.now())
     void queue(Date.now())
     firstTasks(view.board.nodes, Date.now(), {
       tell: report.tell,
@@ -279,6 +301,7 @@ export function workers(
       ask: (n) => report.ask(n, ASK)
     })
     timers(view, changing, say, update)
+    wakeIdle(view, changing, say, update, Date.now())
   }
   /** App notices wait for a running turn's hook, including while its prompt is idle. */
   const hear = (n: Chat, text: string) => {

@@ -2,7 +2,7 @@ name: Director on a clean computer
 on:
   workflow_dispatch:
   push:
-    branches: [p24-ci-clean, 'clean-ci-*']
+    branches: [p24-ci-clean, 'clean-ci-*', 'update3-ci-*']
 
 permissions:
   contents: read
@@ -40,30 +40,16 @@ jobs:
       - name: Build the normal package
         run: node config/agent-map/clean-package.mjs build
       - name: Install and check first start, onboarding and update
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         run: node config/agent-map/clean-check.mjs
+      - name: Install and check the Mac disk images
+        if: runner.os == 'macOS'
+        run: node config/agent-map/mac-check.mjs clean-package clean-update
       - name: Install and check first start, onboarding and update on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a node config/agent-map/clean-check.mjs
-      - name: Optional real Claude turn
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
-        shell: bash
-        run: |
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo 'SKIP real Claude: no repository token configured.'
-            exit 0
-          fi
-          npm install --global @anthropic-ai/claude-code
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a node config/agent-map/clean-check.mjs --real
-          else
-            node config/agent-map/clean-check.mjs --real
-          fi
       - name: Save evidence even when a check fails
         if: always()
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: node config/agent-map/clean-artifacts.mjs
       - name: Upload evidence
         if: always()

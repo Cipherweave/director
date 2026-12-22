@@ -180,7 +180,8 @@ export function jobs(known?: ReturnType<typeof calls>) {
     const shown = new Set<string>()
     const seenShells = new Set<string>()
     for (const j of last) {
-      const found = describe(j)
+      // Where the helper could not leave it out: the waiter for news is no task of the agent.
+      const found = /^(\S*\/)?(director --director-hook wait|(ba|da)?sh -c "director --director-hook wait")$/.test(j.cmd) ? undefined : describe(j)
       if (!found) {
         continue
       }

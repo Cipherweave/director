@@ -1,3 +1,4 @@
+import { saveMovesUp } from './model-choices'
 import { app, dialog, type BrowserWindow } from 'electron'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
@@ -5,6 +6,7 @@ import {
   discover,
   terminalHome,
   windows,
+  mac,
   internalFolder,
   guestHome,
   root,
@@ -14,10 +16,13 @@ import { migrateRoles } from '../shared/agent-map/roles'
 import { ubuntuShare } from './ubuntu'
 import { ubuntuInstalled } from './first-run'
 import { dev, slug } from './channel'
+import { dataBase } from './data-root'
 import { separateNews } from './news'
 import { noteCutOff } from './cut-off'
 import { separateCutOff } from './cut-off-migration'
 import { restoreItemWork } from './item-state'
+import { inTerminal } from './preferences'
+import { intoTerminal } from './resume'
 import { effortFor, type View } from './shared'
 
 type Saved = View & { others?: View[]; order?: string[] }
@@ -55,14 +60,15 @@ export function firstStart(view: Saved, fresh: boolean) {
   }
   const other = dev ? 'Director' : 'Director Dev'
   const sibling = dev ? 'director' : 'director-dev'
-  const dirs = windows
-    ? [other]
-    : [
-        sibling + (portable ? '-appimage' : ''),
-        slug + (portable ? '' : '-appimage'),
-        sibling + (portable ? '' : '-appimage')
-      ]
-  const base = windows ? process.env.LOCALAPPDATA! : join(terminalHome, '.local/share')
+  const dirs =
+    windows || mac
+      ? [other]
+      : [
+          sibling + (portable ? '-appimage' : ''),
+          slug + (portable ? '' : '-appimage'),
+          sibling + (portable ? '' : '-appimage')
+        ]
+  const base = dataBase({ windows, mac, env: process.env, home: terminalHome })
   if (!portable && relative(join(base, slug, 'data'), root)) {
     return
   }
@@ -102,6 +108,7 @@ export function firstStart(view: Saved, fresh: boolean) {
           view.preference = {
             agent: pref.agent,
             model,
+            exact: pref.exact,
             effort: effortFor(model, pref.agent, pref.effort)
           }
         }
@@ -112,7 +119,7 @@ export function firstStart(view: Saved, fresh: boolean) {
         view.theme = source.theme
       }
       const name = dir.toLowerCase().includes('dev') ? 'Director Dev' : 'Director'
-      const mode = windows ? (wsl ? 'Ubuntu' : 'Windows') : 'Linux'
+      const mode = windows ? (wsl ? 'Ubuntu' : 'Windows') : mac ? 'Mac' : 'Linux'
       view.setupNotice = `Set up like your ${name}: ${mode}, ${basename(folder) || folder}`
       return
     } catch {
@@ -134,7 +141,11 @@ export function rest(view: View) {
     view.board.nodes = []
   }
   view.available = []
+  saveMovesUp(view)
   for (const n of view.board.nodes) {
+    if (n.parent && !n.observed && view.settings && inTerminal(view.settings)) {
+      intoTerminal(n)
+    }
     if (!n.observed && !n.archived) {
       noteCutOff(view.board.nodes, n)
     }
@@ -163,6 +174,17 @@ export function rest(view: View) {
     n.restored = true
     n.slot = undefined
     n.startSide = undefined
+    // Earlier saves dropped the process queue marker but kept its unsent assignment.
+    if (
+      n.state === 'Starting' &&
+      n.deferred &&
+      n.task?.state === 'open' &&
+      n.task.wish &&
+      !n.conversation &&
+      !n.task.waits
+    ) {
+      n.task.waits = { for: 'room', since: n.start }
+    }
     if (!n.archived) {
       if (n.observed) {
         n.archived = true

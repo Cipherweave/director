@@ -1,7 +1,6 @@
 // Opening the app brings every agent back with its own chat, whatever way the app ended. It sends
 // nothing: only one that was cut off in the middle of its work is told to go on, once. What the
 // person paused stays paused except for each tab’s Director. The shown Director comes first.
-import { installed } from './updates'
 import { existsSync } from 'node:fs'
 import { capacityNow } from './capacity'
 import { discover, guest } from './runtime'
@@ -173,10 +172,6 @@ export function comeback(
       const updated = !!before && !!now && before !== now
       const record = recorder('startup')
       record(updated ? 'started after an update' : 'started')
-      const carried = installed(tabs.map((t) => t.view))
-      if (carried) {
-        record(`the installed build carried ${carried} items`)
-      }
       tabs.forEach((tab) => (tab.view.build = now))
       const done = line.then(async () => {
         const count = await bring(tabs)

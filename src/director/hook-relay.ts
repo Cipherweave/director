@@ -2,6 +2,7 @@
 // relay_linux.go): the owner writes `{"call":{"id","args"}}` on its error output and gets
 // `{"reply":{"id","ok","result","error"}}` back on its input. Before, every hook started the
 // Windows helper, and Windows checked each of those starts: a busy processor while answers stream.
+import type { Writable } from 'node:stream'
 import type { OnDelivery } from './news'
 
 export type Execute = (
@@ -63,3 +64,12 @@ export function relayLine(
     )
   return true
 }
+
+/** A hook of a chat in Ubuntu, through its owner: answered on the owner's input. */
+export const relayedHook = (line: string, token: string, input: Writable, closed: boolean) =>
+  relayLine(line, token, (text, sent) => {
+    if (closed || input.destroyed) {
+      return sent(false)
+    }
+    input.write(text, (error) => sent(!error))
+  })

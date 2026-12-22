@@ -68,3 +68,27 @@ it('warns that Enter alone on the folder question closes Claude', async () => {
   await vi.advanceTimersByTimeAsync(9000)
   expect(asks).toEqual([expect.stringMatching(/Yes, I trust this folder.*down arrow.*No, exit/)])
 })
+
+it.each(['Yes, I trust this repository', 'Yes, I trust this repository and my home folder'])(
+  'explains the repository question and does not answer it: %s',
+  async (yes) => {
+    const asks: unknown[] = []
+    const wrote: unknown[] = []
+    const guard = programScreen(
+      'Say hello',
+      (e) => e.asks && asks.push(e.asks),
+      (f) => wrote.push(f),
+      () => false,
+      () => undefined,
+      'claude',
+      true
+    )
+    const screen = trust
+      .replace('Trust this folder?', 'Trust this repository?')
+      .replace('Yes, I trust this folder', yes)
+    guard.feed(Buffer.from(`\u001b[2J\u001b[H${screen}`))
+    await vi.advanceTimersByTimeAsync(9000)
+    expect(wrote).toEqual([])
+    expect(asks).toEqual([expect.stringMatching(/Yes, I trust this repository.*press Enter/)])
+  }
+)

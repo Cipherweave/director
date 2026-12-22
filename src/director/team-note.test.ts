@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { keepAnswer, keepHandedIn } from './answer'
+import { teamNote } from './team-note'
 import { turnHooks } from './turn-hooks'
 import type { Hook } from './program-events'
 import { chat, manager, MIN, t0, world } from './team-world'
@@ -93,20 +94,16 @@ describe('the note a parent reads', () => {
     expect(w.note(t0 + MIN)).toContain(
       '- m answered 1 min ago: “The build runs now.” Now background: build'
     )
-    w.run(t0, t0 + 5 * MIN)
-    expect(w.woken).toEqual([])
-    // It may be a server that runs for days: then the answer is told all the same, once.
-    w.run(t0 + 5 * MIN, t0 + 20 * MIN)
-    expect(w.woken).toEqual([])
-    expect(w.read(t0 + 20 * MIN)).toContain('The build runs now.')
-    expect(w.note(t0 + 20 * MIN)).toBeUndefined()
+    // It wakes all the same, and is not taken for the end.
+    expect(teamNote(w.board, w.d, t0 + MIN)?.wakes).toBe(true)
   })
-  it('one whose helpers still work is not told as done, however long it takes', () => {
+  it('one whose helpers still work wakes with its answer and is not told as done', () => {
     const c = manager('m')
     const w = world(c, chat('h', 'm', { state: 'Working' }))
     keepAnswer(c, 'Ana has started.', t0)
-    w.run(t0, t0 + 20 * MIN)
-    expect(w.woken).toEqual([])
+    const note = teamNote(w.board, w.d, t0 + MIN)!
+    expect(note.wakes).toBe(true)
+    expect(note.text).not.toContain('finished')
   })
   it('a helper that closed after handing in is still told, once, and not as gone', () => {
     const h = chat('Ana', 'd', { task: { state: 'handed in', at: t0 } })

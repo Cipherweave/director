@@ -1,6 +1,6 @@
 // Open items nobody works on, per section, and whom to tell. Counting only: no agent is asked.
 import type { MapArea, MapCheck } from '../shared/agent-map/types'
-import { matching } from './checklist'
+import { matching } from './item-words'
 import { itemMark, sections, todo } from './item-state'
 import type { Board, Chat } from './shared'
 
@@ -79,7 +79,7 @@ export function freeIn(board: Board): Free[] {
           item.state !== 'done' &&
           !said(item.waits) &&
           !hold.has(item) &&
-          itemMark(board, area, item) === 'open'
+          ['open', 'started'].includes(itemMark(board, area, item))
       )
       .map((item) => ({ area, item }))
   )

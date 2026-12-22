@@ -80,20 +80,37 @@ describe('one Ubuntu shell for many calls', () => {
     expect(spawned).toHaveLength(1)
   })
 
-  it('after shells idle together, the last one stays for the next burst', async () => {
-    const shell = runner({ growAfterMs: 20, idleMs: 100, lastIdleMs: 60_000 })
-    // Two slow calls: the second starts a second shell, and both go idle at about the same time.
-    await Promise.all([
-      shell.run('sleep 0.3', { timeoutMs: 10_000 }),
-      shell.run('sleep 0.3', { timeoutMs: 10_000 })
-    ])
-    expect(spawned).toHaveLength(2)
-    await new Promise((done) => setTimeout(done, 400))
-    const alive = spawned.filter((c) => c.exitCode === null && c.signalCode === null)
-    expect(alive).toHaveLength(1)
-    expect((await shell.run('echo again', { timeoutMs: 10_000 }))?.stdout).toBe('again\n')
-    expect(spawned).toHaveLength(2)
-  })
+  // This tests the Windows guest shell pool; Mac has no Ubuntu guest.
+  it.skipIf(process.platform === 'darwin')(
+    'after shells idle together, the last one stays for the next burst',
+    async () => {
+      const shell = runner({ growAfterMs: 20, idleMs: 100, lastIdleMs: 60_000 })
+      const dir = mkdtempSync(join(tmpdir(), 'guest-idle-'))
+      const gate = join(dir, 'release')
+      // Prove the guest is ready, then keep work busy until the second shell actually starts.
+      await shell.run('printf ready', { timeoutMs: 10_000 })
+      const command = `while [ ! -f '${gate}' ]; do sleep 0.01; done`
+      const calls = Promise.all([
+        shell.run(command, { timeoutMs: 10_000 }),
+        shell.run(command, { timeoutMs: 10_000 })
+      ])
+      try {
+        await vi.waitFor(() => expect(spawned).toHaveLength(2), { timeout: 5000 })
+        writeFileSync(gate, '')
+        await calls
+        await vi.waitFor(
+          () => expect(spawned.filter((c) => c.exitCode === null && c.signalCode === null)).toHaveLength(1),
+          { timeout: 5000 }
+        )
+        expect((await shell.run('echo again', { timeoutMs: 10_000 }))?.stdout).toBe('again\n')
+        expect(spawned).toHaveLength(2)
+      } finally {
+        writeFileSync(gate, '')
+        await calls
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+  )
 
   // The Windows wsl.exe itself, from this Ubuntu: DIRECTOR_REAL_WSL_TEST=1 to run it.
   it.skipIf(!process.env.DIRECTOR_REAL_WSL_TEST)(

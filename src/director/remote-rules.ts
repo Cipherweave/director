@@ -10,7 +10,11 @@ const CONTROL =
 /** Read at the host without changing anything, outside the queue of changes. */
 export const READS = 'history preview sample models limits'.split(' ')
 export const SCREEN = 'attach size input slash attachment'.split(' ')
-export function refusal(action: string, rights: Rights) {
+export function refusal(action: string, rights: Rights, phone = false) {
+  // A phone reads the team, the list and the chats, and writes to a chat. Nothing else.
+  if (phone && action !== 'send') {
+    return 'Do this at the computer.'
+  }
   if (LOOK.includes(action) || (rights === 'full' && CONTROL.includes(action))) {
     return ''
   }
@@ -35,11 +39,17 @@ function files(v: unknown) {
   return list
 }
 /** A command of a guest, rebuilt from the fields the window itself sends; the tab is never taken from it. */
-export function cleanCommand(raw: unknown): Command {
+export function cleanCommand(raw: unknown, phone = false): Command {
   const c = raw as Record<string, unknown> | null
   const action = text(c?.action, 32)
   if (!c || typeof c !== 'object' || !action) {
     throw new Error('Invalid message.')
+  }
+  if (phone) {
+    if (c.files !== undefined || c.bytes !== undefined) {
+      throw new Error('Send text only from a phone.')
+    }
+    return { action, id: text(c.id, 80), text: text(c.text, 60000) }
   }
   const agent = c.agent === 'claude' || c.agent === 'codex' ? c.agent : undefined
   const clean: Command = {
@@ -67,12 +77,29 @@ export function cleanCommand(raw: unknown): Command {
   }
   return clean
 }
-const NODE =
-  'computer nativeCheck eventIds transcript transcriptCursor notes cutOff news reminder'.split(' ')
+const NODE = `id parent name agent model context line state start end steps kept closing
+background retired archived question helper attached stopped waitsFor worked workingSince pane
+session workspace remote command output item lights folder interactive mapUnavailable terminalIssue
+ready undelivered reported result event askedAt newsSince typedAt exact trouble reopened run history
+idleSince away reloading conversation connectors restored held coming rest cut workingItem messages
+effort heard wake health progress reloadError observed removed alerts writing completedTurn tasks depth
+swapped spent pending screen`.split(/\s+/)
 function cleanNode(n: Chat): Chat {
-  const copy: Record<string, unknown> = { ...n }
+  const copy: Record<string, unknown> = {}
   for (const key of NODE) {
-    delete copy[key]
+    if (Object.hasOwn(n, key)) {
+      copy[key] = n[key as keyof Chat]
+    }
+  }
+  // Only the person's queued words belong in the guest's chat, as on the phone.
+  copy.queued = n.queued?.filter((m) => m.from === 'You')
+  copy.outgoing = n.outgoing?.from === 'You' ? n.outgoing : undefined
+  if (n.deferred) {
+    copy.deferred = { text: '', files: [], returning: n.deferred.returning }
+  }
+  if (n.task) {
+    const { state, at, result, asked, item, files, reads, copy: checkout, waits } = n.task
+    copy.task = { state, at, result, asked, item, files, reads, copy: checkout, waits }
   }
   if (n.history) {
     copy.history = { session: n.history.session, end: n.history.end, path: '' }
@@ -85,7 +112,12 @@ function cleanNode(n: Chat): Chat {
  */
 export function cleanView(v: View): View {
   return {
-    board: { ...v.board, nodes: v.board.nodes.map(cleanNode) },
+    board: {
+      run: v.board.run,
+      areas: v.board.areas,
+      nodes: v.board.nodes.map(cleanNode),
+      finished: v.board.finished?.map((n) => cleanNode(n as Chat))
+    },
     selected: v.selected,
     folder: v.folder,
     available: v.available,

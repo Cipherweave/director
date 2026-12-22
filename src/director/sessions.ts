@@ -1,7 +1,8 @@
 import { nativeEvents, releaseChildren } from './native'
 import { endPartial, reflect, output, settle, properties } from './stream'
 import { automaticLimits } from './quota'
-import { reload, duringReload } from './handover'
+import { reload } from './handover'
+import { duringReload } from './handover-during'
 import { launcher } from './session-launch'
 import { cli, root, roleText } from './runtime'
 import { cancelStart } from './start-queue'
@@ -106,14 +107,7 @@ export function sessions(
         line: e.failure
       })
       tell(n, e.failure)
-      afterEnd(
-        n,
-        working,
-        e.failure,
-        report.tell,
-        () => wake([n], { launch, say }, update),
-        up
-      )
+      afterEnd(n, working, e.failure, report.tell, () => wake([n], { launch, say }, update), up)
     }
     update()
   }
@@ -149,7 +143,7 @@ export function sessions(
     if (session) {
       session.ask(
         !n.interactive && !n.parent && view.draft
-          ? [roleText(view.roles.director, view.folder, n.agent), text].filter(Boolean).join('\n\n')
+          ? [roleText(view.roles.director, view.folder), text].filter(Boolean).join('\n\n')
           : text,
         files
       )

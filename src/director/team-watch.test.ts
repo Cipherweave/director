@@ -176,7 +176,7 @@ describe('a plan and free work, through the whole watch', () => {
     expect(ask).toHaveBeenCalledTimes(1)
     expect(w.heard).toHaveLength(1)
     expect(w.heard[0]).toMatch(
-      /^Web pages: Room for \d+ more\. 2 items have no agent: “Tent”, “Food”\./
+      /^Web pages: 2 open items, nobody on them, room for \d+ more: “Tent”, “Food”\./
     )
   })
 })

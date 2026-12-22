@@ -174,7 +174,11 @@ export function dialog(screen: string) {
   if (/cloud memor/i.test(screen)) {
     return `Claude is asking about cloud memory${instructions}`
   }
-  if (/trust (?:the |this |these )?(?:files|folder|directory|project)|folder trust/i.test(screen)) {
+  if (
+    /trust (?:the |this |these )?(?:files|folder|directory|project|repository)|folder trust/i.test(
+      screen
+    )
+  ) {
     return `Open Claude once to trust this folder.`
   }
   if (/sign[ -]?in|log[ -]?in|authentication required|authenticate/i.test(screen)) {

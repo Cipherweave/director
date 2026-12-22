@@ -1,4 +1,4 @@
-// The push: "Room for 4 more. 7 items have no agent: ...", said to whoever answers for those items.
+// The push: "7 open items, nobody on them, room for 4 more: ...", said to whoever answers for those items.
 // It is the only voice about free items while there is room; open-work.ts speaks when there is
 // none. `spoke` below makes the two share one key: a list said with room is never said again, one
 // said without room is said once more when there is some.
@@ -40,8 +40,9 @@ export function text(room: number, items: { text: string }[]) {
     .map((c) => quoted(c.text, 60))
     .join(', ')
   const more = items.length > SHOWN ? ` and ${items.length - SHOWN} more` : ''
-  const no = items.length === 1 ? '1 item has' : `${items.length} items have`
-  return `Room for ${room} more. ${no} no agent: ${shown}${more}. Start helpers for what fits; for the rest mark why: --waits "who: what" or --after "item". ${ONLY_NAMES}`
+  const open = `${items.length} open item${items.length === 1 ? '' : 's'}`
+  const them = items.length === 1 ? 'it' : 'them'
+  return `${open}, nobody on ${them}, room for ${room} more: ${shown}${more}. ${ONLY_NAMES}`
 }
 
 /**

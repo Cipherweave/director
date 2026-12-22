@@ -5,8 +5,8 @@ import { saveBoard, type Board, type Chat } from './shared'
 import { newsForHook } from './news'
 
 const minute = 60000
-const ALONE =
-  'Alone 20 min, 10 open items. Start a helper now for each independent item: worker-start --item "words".'
+const FACT = 'Alone 20 min, 10 open items, no helper.'
+const ALONE = FACT
 function setup() {
   const node = (id: string, parent: string | null, extra: Partial<Chat> = {}) =>
     ({ id, name: id, parent, state: 'Idle', messages: [], agent: 'claude', ...extra }) as Chat
@@ -45,7 +45,7 @@ it('reports measured solo work once per interval, without adding a prompt, and s
   tick(20 * minute + 1)
   tick(20 * minute + 2)
   expect(m.news).toEqual([ALONE])
-  expect(d.news).toEqual([`Garden: ${ALONE}`])
+  expect(d.news).toEqual([`Garden: ${FACT}`])
   expect([m.queued, d.queued, m.outgoing, d.outgoing]).toEqual([
     undefined,
     undefined,

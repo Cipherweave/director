@@ -6,7 +6,7 @@ import {useHover,type Over} from './Hover'
 import {ClaudeIcon,OpenAIIcon} from '@/components/status-bar/accounts/provider-icons'
 import gemini from '@/../../shared/agent-icons/gemini.png'
 import type {AgentNode} from '@/../../shared/agent-map/types'
-import {placed,reading,type Cell} from '@/../../shared/agent-map/branches'
+import {placed,reading,type Cell,type Halves} from '@/../../shared/agent-map/branches'
 import type {Place as Spot} from '@/../../shared/agent-map/motion'
 import {useMotion} from './motion-hook'
 import {duration,rowFacts,rowMark,rowTime,withTasks,type RowMark} from '@/../../shared/agent-map/layers'
@@ -22,7 +22,7 @@ export function Logo({agent}:{agent:string}){
  return <Bot size={16}/>
 }
 export const MEANS:Record<RowMark,string>={working:'Working',idle:'Idle',paused:'Paused',done:'Finished',asks:'Waiting for you',failed:'Failed'}
-function Mark({mark,says}:{mark:RowMark;says?:string}){
+export function Mark({mark,says}:{mark:RowMark;says?:string}){
  return <span className="map-mark" data-mark={mark} role="img" aria-label={says??MEANS[mark]}>{mark==='done'&&<Check strokeWidth={2.25}/>}</span>
 }
 /** From the middle of a mark to its edge: where a line touches it. */
@@ -36,7 +36,7 @@ function Branch({cell}:{cell:Place}){
  const b=cell.branch
  if(!b)return null
  const vars={'--up':b.rows,'--from':cell.from+'px','--over':b.indent,'--apart':cell.apart+'px'} as CSSProperties
- return <span className="map-branch" data-kind={b.kind} style={vars}>{(b.kind==='across'||cell.side===1&&!cell.rest)&&<><i className="map-over"/><i className="map-turn"/></>}<i className="map-bend"/></span>
+ return <span className="map-branch" data-kind={b.kind} style={vars}>{(b.kind==='across'||!cell.rest)&&<><i className="map-over"/><i className="map-turn"/></>}<i className="map-bend"/></span>
 }
 export type RowActions={
  select:(n:AgentNode)=>void
@@ -154,6 +154,8 @@ export function Rows({nodes,finished=NO_FINISHED,selected,now,recall,...act}:{no
  useLayoutEffect(()=>{const el=list.current;if(!el)return
  const fit=()=>{const zoom=(el as {currentCSSZoom?:number}).currentCSSZoom??1;setWidth(el.getBoundingClientRect().width/zoom);setPx(1/(devicePixelRatio*zoom))};fit()
  const seen=new ResizeObserver(fit);seen.observe(el);addEventListener('resize',fit);return ()=>{seen.disconnect();removeEventListener('resize',fit)}},[])
+ // Which half each helper has: it keeps it while others come and go.
+ const halves=useRef<Halves>(new Map())
  const groups=finishedGroups(nodes,finished)
  const groupsById=new Map([...groups].map(([parent,helpers])=>[`finished:${parent}`,helpers]))
  const legacy=finished.filter(n=>n.kept&&!nodes.some(active=>active.id===n.id))
@@ -163,11 +165,11 @@ export function Rows({nodes,finished=NO_FINISHED,selected,now,recall,...act}:{no
  })
  // Whoever is going is out of the count at once: the map moves on while it fades. It waits for those under it.
  const going=(n:AgentNode,deep=0):boolean=>deep<16&&!!(n.retired||(n as any).leaving)&&nodes.every(c=>c.parent!==n.id||going(c,deep+1))
- const {cells,rows}=placed([...withTasks([...nodes,...legacy].filter(n=>!going(n)),all),...toggles],width),marks=new Map(cells.map(c=>[c.node.id,edgeOf(c.node)]))
+ const {cells,rows}=placed([...withTasks([...nodes,...legacy].filter(n=>!going(n)),all),...toggles],width,halves.current),marks=new Map(cells.map(c=>[c.node.id,edgeOf(c.node)]))
  // How far a half stands from its agent's left edge, both on whole pixels as the page rounds them.
  const edges=new Map(cells.map(c=>[c.node.id,Math.round((c.left.share*width+c.left.px)/px)*px])),apart=(c:Cell<AgentNode>)=>edges.get(c.node.id)!-(edges.get(c.node.parent??'')??0)
  const order=reading(cells).flatMap(({node:{id}})=>[id,...(groupsById.get(id)??[]).map(n=>n.id)]),turn=new Map(order.map((id,i)=>[id,i]))
- const spots=cells.map(c=>({...c,turn:turn.get(c.node.id)!,apart:apart(c),edge:edgeOf(c.node),from:marks.get(c.node.parent??'')??marks.get(nodes[0].id)??5}))
+ const spots=cells.map(c=>({...c,turn:turn.get(c.node.id)!,apart:apart(c),x:edges.get(c.node.id)!,edge:edgeOf(c.node),from:marks.get(c.node.parent??'')??marks.get(nodes[0].id)??5}))
  const motion=useMotion(list,spots,rows,px,width>0)
  // On the page the rows stay in the order they were made: a row that gets another manager is never put in anew.
  const made=useRef(new Map<string,number>()),count=useRef(0)
@@ -175,6 +177,7 @@ export function Rows({nodes,finished=NO_FINISHED,selected,now,recall,...act}:{no
  const age=(id:string)=>made.current.get(id)??Infinity
  const shown=motion.rows.map(r=>({...r.place,leaving:r.leaving,rest:motion.rest})).sort((a,b)=>age(a.node.id)-age(b.node.id)||0)
  useEffect(()=>{const here=new Set(shown.map(c=>c.node.id));for(const id of made.current.keys())if(!here.has(id)&&!nodes.some(n=>n.id===id))made.current.delete(id)})
+ useEffect(()=>{const here=new Set([...cells.map(c=>c.node.id),...nodes.map(n=>n.id)]);for(const id of halves.current.keys())if(!here.has(id))halves.current.delete(id)})
  const oldGroups=useRef(new Map<string,AgentNode[]>())
  for(const [id,helpers] of groupsById)oldGroups.current.set(id,helpers)
  useEffect(()=>{const ids=new Set(shown.map(c=>c.node.id));for(const id of oldGroups.current.keys())if(!ids.has(id))oldGroups.current.delete(id)})

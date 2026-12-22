@@ -41,7 +41,7 @@ export function truth(board: Board, n: Chat): Truth {
   if (workingHelpers(board.nodes, n).length) {
     return 'background'
   }
-  return isHelper(n) && handedIn(board, n) ? 'handed in' : 'at prompt'
+  return isHelper(n) && handedIn(n) ? 'handed in' : 'at prompt'
 }
 
 const agents = (board: Board) =>
@@ -107,8 +107,11 @@ export async function teamOne(board: Board, top: Chat, name: string, folder: str
     throw new Error('No agent of your team has that name. See them all: team --json')
   }
   const last = await lastAnswer(n, n.folder || folder)
-  if (n.result && !n.result.seen?.includes(top.id)) {
-    n.result.seen = [...(n.result.seen ?? []), top.id]
+  const before = (n.answers ?? []).filter((a) => !a.seen?.includes(top.id))
+  for (const a of [...before, ...(n.result ? [n.result] : [])]) {
+    if (!a.seen?.includes(top.id)) {
+      a.seen = [...(a.seen ?? []), top.id]
+    }
   }
   return {
     name: n.name,
@@ -120,6 +123,8 @@ export async function teamOne(board: Board, top: Chat, name: string, folder: str
     item: item(board, n),
     task: isHelper(n) ? (n.task?.state ?? 'open') : undefined,
     result: last && { at: iso(last.at), questions: questions(last.text).length, answer: last.text },
+    // Those not read before, oldest first; with --name each can be read in full.
+    ...(before.length && { earlier: before.map((a) => ({ at: iso(a.at), answer: a.text })) }),
     helpers: children(board, n).map((c) => ({
       name: c.name,
       state: truth(board, c),

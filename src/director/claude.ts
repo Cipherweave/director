@@ -55,7 +55,11 @@ export function claudeFrame(
     }
   }
   if (f.type === 'result') {
-    receive(f.is_error ? { failure: failure(f) } : { done: true })
+    receive(
+      f.is_error
+        ? { failure: failure(f) }
+        : { done: true, ended: { answer: typeof f.result === 'string' ? f.result : undefined } }
+    )
   }
   if (f.type === 'control_request') {
     const request = f.request

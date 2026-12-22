@@ -4,6 +4,7 @@ import { turns } from './turns'
 import { audit } from './signals'
 import { startup } from './startup'
 import { editSettings } from './settings-actions'
+import { choiceOf } from './model-choices'
 import { initial as base } from './preferences'
 import {
   warmCommand,
@@ -248,10 +249,7 @@ export function workspace(
         }
         const result = await e.act(c)
         if (['folder', 'configure', 'send', 'warm', 'connect', 'start'].includes(c.action)) {
-          const root = e.view.board.nodes[0]
-          if (root) {
-            preference = { agent: root.agent, model: root.model, effort: root.effort }
-          }
+          preference = choiceOf(e.view.board.nodes[0]) ?? preference
           recent = rememberFolder(recent, e)
           limits.refresh(e.view, e.host.clients)
           update()

@@ -1,6 +1,29 @@
 import { statusText } from './connectors-data'
 import type { Board, Chat } from './shared'
 import { shortModel, stoppedEarly } from '../shared/agent-map/layers'
+
+/** Why work on an item is not going on: interrupted, failed, cut off, or waiting for an answer. */
+export function itemStopped(n: Chat) {
+  const early = stoppedEarly(n)
+  if (early) {
+    return early
+  }
+  if (n.state === 'Failed' || n.outgoing?.failed) {
+    return `${n.name} failed${n.line ? `: ${n.line}` : ''}`
+  }
+  if (n.state === 'Connection lost') {
+    return `${n.name} lost its connection`
+  }
+  if (n.state === 'Stopped') {
+    return `${n.name} was stopped`
+  }
+  if (n.state === 'Paused' && n.held) {
+    return `${n.name} is paused`
+  }
+  if (n.state === 'Waiting for you' || n.question) {
+    return `${n.name} waits for an answer in its terminal`
+  }
+}
 import {
   areaAtWork,
   atWork,
@@ -22,7 +45,7 @@ function row(n: Chat, item?: string) {
     item,
     stopped,
     waitsFor: queued ? n.line : n.state === 'Paused' ? n.rest?.words : undefined,
-    line: n.reloading ? 'Reloading' : (stopped ?? statusText(n)),
+    line: n.reloading ? 'Reloading' : (stopped ?? n.undelivered ?? statusText(n)),
     state:
       n.closing || n.reloading
         ? 'Working'
@@ -73,13 +96,12 @@ export function mapBoard(board: Board, now: number) {
           mark: itemMark(board, a, c),
           // Finished and not checked yet: who looks at it next.
           waitsIn: waiter(board, c)?.name,
-          checker:
-            (!!c.maker && !!c.waits) || ['ready', 'confirm'].includes(itemMark(board, a, c))
-              ? checker(board, c)?.name
-              : undefined,
+          checker: ['ready', 'confirm'].includes(itemMark(board, a, c))
+            ? checker(board, c)?.name
+            : undefined,
           // Begun by an agent that ended in the middle of it.
           stopped: [...givenTo(board, c), ...(c.state === 'doing' && agent ? [agent] : [])]
-            .map(stoppedEarly)
+            .map(itemStopped)
             .find(Boolean),
           // Whose item it is while it is worked on: the map lights that agent's row.
           by: itemMark(board, a, c) === 'doing' ? itemOwner(board, a, c)?.id : undefined,

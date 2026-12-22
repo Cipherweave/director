@@ -15,7 +15,8 @@ const KEPT = 30
 /** Fewer measured agents than this say little: the careful value stays the least that is planned. */
 const ENOUGH = 5
 export const HEAVY_COST = 2560 * mib
-export const START_PEAK = 2048 * mib
+/** 2.75 GB: a Codex chat in a terminal was measured at 2.3 to 2.7 GB while it starts. */
+export const START_PEAK = 2816 * mib
 /** An agent nobody can measure is taken to be fully grown after this long. */
 export const GROWING = 180000
 /** A start that never became a running program stops counting. */
@@ -83,19 +84,24 @@ export type Run = {
   at: number
 }
 /**
- * Bytes it will still take: up to the typical size while it is young, or by its age when nobody
- * can measure it. A measured agent that has run for GROWING has settled: what it holds is in the
+ * Bytes it will still take: the gap up to the typical size while it is young, fading out over
+ * the second half of GROWING when measured, over all of it when not. A measured agent that has run for GROWING has settled: what it holds is in the
  * free memory reading already. The typical size is the most an agent ever took (builds and tests
  * included), so charging every settled agent up to it forever counted memory nobody was using:
  * eight idle agents of 120 to 230 MB left room for none with 8 GB free in Ubuntu and in Windows.
  */
 export function growth(run: Run, size: number, now: number) {
   const age = now - run.since
-  return run.measured
-    ? age < GROWING
-      ? Math.max(0, size - run.memory)
-      : 0
-    : size * Math.max(0, 1 - age / GROWING)
+  // A measured agent keeps its whole gap to the typical size through the first half of GROWING
+  // (startup, restarts and replacements are young by definition), then gives it back linearly. It
+  // used to hold the whole gap until the last second: five idle agents of 110 to 195 MB, 160 s old,
+  // were charged 5 x (1.25 GB - 0.15 GB) = 5.5 GB and left room 0 with 6.9 GB free. An unmeasured
+  // one has no reading to trust, so it fades from the first second.
+  if (!run.measured) {
+    return size * Math.max(0, 1 - age / GROWING)
+  }
+  const left = Math.min(1, Math.max(0, (2 * (GROWING - age)) / GROWING))
+  return Math.max(0, size - run.memory) * left
 }
 
 /** A start the app let through, until its program is seen running. */
@@ -311,18 +317,23 @@ export function roomBook(sizes = noSizes()) {
   return book
 }
 
-/** The largest heavy step waiting, and what the running ones will still take. */
+/**
+ * What the running heavy steps will still take. A waiting one uses nothing: its host starts it only
+ * when its memory is there. Once nothing runs it is next, so the largest one is held for it.
+ */
 export function heavyNeed(sizes: Sizes, steps: HeavyStep[]) {
   let waiting = 0
   let running = 0
+  let runs = false
   for (const s of steps) {
     // Its host learns every command by itself; only an older one leaves the size open.
     const size = s.need ?? typical(sizes, 'heavy', s.project).size
     if (s.waiting) {
       waiting = Math.max(waiting, size)
     } else {
+      runs = true
       running += Math.max(0, size - (s.memory ?? 0))
     }
   }
-  return waiting + running
+  return runs ? running : waiting
 }

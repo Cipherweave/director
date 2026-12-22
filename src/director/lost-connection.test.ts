@@ -1,3 +1,4 @@
+import { outputOf } from './hook-answer-fixture'
 // The whole way inside the app: the hosts of all agents go silent at once, Ubuntu does not answer
 // twice, then it does. Only the programs, the check of Ubuntu and the clock are stand-ins.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -94,7 +95,7 @@ async function hear(n: Chat, started: Start, sent = true) {
       (done) => receipts.push(done)
     )
     receipts.forEach((done) => done(sent))
-    return answer?.hookSpecificOutput.additionalContext
+    return outputOf(answer)?.additionalContext
   } finally {
     off?.()
   }

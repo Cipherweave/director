@@ -4,16 +4,16 @@
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, writeFileSync, chmodSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { writeFileSync, chmodSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { createRequire } from 'node:module'
 import { setTimeout as wait } from 'node:timers/promises'
+import { testFolder } from './test-folder.mjs'
 
 const helper = process.argv[2]
 assert.ok(helper, 'Give the path of the Linux helper.')
-const dir = mkdtempSync(join(tmpdir(), 'director-jobs-shell-'))
+const dir = testFolder('director-jobs-shell-')
 const load = async (name) => {
   const outfile = join(dir, `${name}.cjs`)
   await build({ bundle: true, platform: 'node', entryPoints: [`src/director/${name}.ts`], outfile })
@@ -28,10 +28,10 @@ chmodSync(join(dir, 'p5b.sh'), 0o700)
 // The wrapper of the real program: far longer than what the helper keeps of one argument.
 const wrapper =
   `source /home/u/.claude/shell-snapshots/snapshot-bash-x.sh 2>/dev/null || true && ` +
-  `export CODEX_COMPANION_SESSION_ID='00000000-0000-4000-8000-000000000000' ` +
-  `CODEX_COMPANION_TRANSCRIPT_PATH='/home/u/.claude/projects/-home-u-Code/00000000-0000-4000-8000-000000000000.jsonl' ` +
-  `CLAUDE_PLUGIN_DATA='/home/u/.claude/plugins/data/example-plugin' && ` +
-  `{ \\builtin test -x /bin/sh && \\builtin export PATH=/home/u/.claude/guard/00000000000000000000000000000000:$PATH; } 2>/dev/null || : && ` +
+  `export CODEX_COMPANION_SESSION_ID='11111111-2222-4333-8444-555555555555' ` +
+  `CODEX_COMPANION_TRANSCRIPT_PATH='/home/u/.claude/projects/-home-u-Code/11111111-2222-4333-8444-555555555555.jsonl' ` +
+  `CLAUDE_PLUGIN_DATA='/home/u/.claude/plugins/data/codex-openai-codex' && ` +
+  `{ \\builtin test -x /bin/sh && \\builtin export PATH=/home/u/.claude/rm-guard/0123456789abcdef0123456789abcdef:$PATH; } 2>/dev/null || : && ` +
   `eval '${command}' < /dev/null && pwd -P >| ${dir}/cwd && wait`
 assert.ok(wrapper.length > 480, 'the wrapper is longer than the helper keeps')
 writeFileSync(join(dir, 'wrapper.sh'), wrapper)

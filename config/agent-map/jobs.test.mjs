@@ -1,21 +1,21 @@
 // A session's own process owner must list a worker that detached from the program, the map must
 // show it as one row with its model and its last output line, and the row must go when it ends.
-// Usage: node config/agent-map/jobs.test.mjs <path to the Linux director helper>
+// Usage: node config/agent-map/jobs.test.mjs <path to the Linux or Mac director helper>
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { createServer } from 'node:net'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
 import { setTimeout as wait } from 'node:timers/promises'
+import { testFolder } from './test-folder.mjs'
 
 const helper = process.argv[2]
 assert.ok(helper, 'Give the path of the Linux helper.')
-const dir = mkdtempSync(join(tmpdir(), 'director-jobs-'))
+const dir = testFolder('director-jobs-')
 const outfile = join(dir, 'observed-jobs.cjs')
 await build({
   bundle: true,
@@ -113,19 +113,28 @@ const { jobs } = createRequire(import.meta.url)(outfile)
 }
 
 // A stand in for the worker program: says one line, works for a while, ends.
-writeFileSync(join(dir, 'codex'), '#!/bin/bash\necho "Reading the brief"\nsleep 6\n')
+const mac = process.platform === 'darwin'
+writeFileSync(
+  join(dir, 'codex'),
+  mac
+    ? `#!${process.execPath}\nconsole.log('Reading the brief'); setTimeout(() => {}, 6000)\n`
+    : '#!/bin/bash\necho "Reading the brief"\nsleep 6\n'
+)
 chmodSync(join(dir, 'codex'), 0o755)
+// macOS has no setsid command.
+const detach = mac ? `/usr/bin/perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV or die'` : 'setsid'
 // A stand in for the program: starts the worker detached (as a launcher does), keeps one
 // long lived child of its own (as it keeps its servers), and stays open.
 writeFileSync(
   join(dir, 'program.sh'),
   `cd ${JSON.stringify(dir)}
-( setsid ./codex exec -m gpt-6.2-sol "Do the job." > worker.log 2>&1 & )
+( ${detach} ./codex exec -m gpt-6.2-sol "Do the job." > worker.log 2>&1 & )
 sleep 40 &
 sleep 40
 `
 )
 const child = spawn(helper, ['--host', 'session', '/bin/bash', join(dir, 'program.sh')], {
+  env: { ...process.env, DIRECTOR_CALLER: 'jobs-test' },
   stdio: ['pipe', 'ignore', 'pipe']
 })
 const follow = jobs()

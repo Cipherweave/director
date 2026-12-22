@@ -1,0 +1,33 @@
+/* The system draws its own three buttons at the left; the right edge is free. */
+html[data-mac] {
+  & .am-list .am-title,
+  & .chat > header,
+  & .am-team > .am-toolbar {
+    padding-right: 12px !important;
+  }
+}
+html[data-mac='window'] {
+  & .chat > header,
+  & .settings-page header {
+    padding-left: 84px !important;
+  }
+}
+@container chat-pane (max-width: 460px) {
+  html[data-mac='window'] .chat .reload[data-slot] {
+    font-size: 0;
+    gap: 0;
+    padding-inline: 6px;
+    margin-left: 0;
+  }
+}
+/* The three buttons take the room of a tab's name. */
+@media (min-width: 760px) and (max-width: 1099px) {
+  html[data-mac='window'] main[data-cut] {
+    grid-template-columns: min(42%, 100% - 596px) minmax(0, 1fr) !important;
+  }
+}
+@media (max-width: 759px) {
+  html[data-mac='window'] .am-team > .am-toolbar {
+    padding-left: 84px !important;
+  }
+}

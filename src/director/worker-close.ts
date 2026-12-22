@@ -1,6 +1,6 @@
 import { add, type Chat, type View } from './shared'
 import { releaseChildren, retire } from './native'
-import { keepHandedIn, toRead } from './answer'
+import { keepHandedIn } from './answer'
 import type { provider } from './provider'
 import { letGo } from './claims'
 import { removeCopy } from './copies'
@@ -83,7 +83,6 @@ export function closers(
   /** At once, not when its program is closed: the parent may go on with it now. */
   function handed(n: Chat, report: string) {
     keepHandedIn(n, report)
-    toRead(n)
     update()
   }
   return { finish, handed }

@@ -1,3 +1,4 @@
+import type { Owed } from './receipts'
 import type { Plan } from './optimize-report'
 import { unsentStart } from './queue'
 import type { Health } from './health'
@@ -5,7 +6,7 @@ import type { Preferences } from './preferences'
 import type { ShareState } from './remote-state'
 import type { RemoteInfo } from './remote-guest'
 import type { Tab } from '../../design/agent-map/Tabs'
-import { defaultRoles as defaults } from '../shared/agent-map/roles'
+import { defaultRoles as defaults, type Roles } from '../shared/agent-map/roles'
 export { defaults }
 import type { AgentBoard, AgentNode } from '../shared/agent-map/types'
 import type { Resources } from '../shared/agent-map/resources'
@@ -33,22 +34,23 @@ export type Chat = AgentNode & {
   }
   ready?: boolean
   outgoing?: { text: string; from: string; files?: Stored[]; failed?: boolean }
+  /** Handed about its team, not yet shown by its own chat (receipts.ts). */
+  owed?: Owed[]
+  /** Those of its waiting news that a child sent: they wake it. */
+  newsWakes?: string[]
+  /** Since when each message to it waits, and what the map says once that is long. */
+  waitingSince?: Record<string, number>
+  undelivered?: string
   /** Messages sent while the session was mid turn: delivered, oldest first, at its next idle prompt. */
   queued?: { text: string; from: string; at: number; files?: Stored[]; held?: boolean }[]
   reported?: { model?: string; effort?: string }
-  /** When it was last asked to mark the item it works on. */
-  nudged?: number
   /** What this parent last read about each of its team: only changes are told again. */
   teamSeen?: Record<string, string>
   unstaffedSubjectsSeen?: string
   /** The last answer of its last finished turn, and which of its parents have read of it. */
   result?: { text: string; at: number; by?: string; handed?: boolean; seen?: string[] }
-  /** What the checklist was last brought up to date from: an answer, a message it was asked. */
-  read?: { answer?: number; ask?: number; tries?: number; next?: number }
-  /** Its answer waits to be read for the checklist, or is read now. Never saved. */
-  reading?: 'waits' | 'now'
-  /** Finished work in its last answer that fits no item, or that this answer could not be read. */
-  loose?: string
+  /** The answers before that one, oldest first: a newer answer takes none away from a parent. */
+  answers?: NonNullable<Chat['result']>[]
   /** What the app itself has to say of it to its parent: it stopped, it was opened again. */
   event?: { text: string; at: number; seen?: string[] }
   /** Since when a question stands on its screen. */
@@ -57,6 +59,10 @@ export type Chat = AgentNode & {
   newsSince?: number
   /** When the person last typed in its message box. */
   typedAt?: number
+  /** The person chose exactly this older model: it does not move up with its family. */
+  exact?: boolean
+  /** What a manager was started to do, in full. */
+  brief?: string
   /** Its first task, until its program has taken it (first-task.ts). */
   first?: { text: string; at: number; again?: boolean; told?: boolean }
   /** The open items it was told of, whether there was room for helpers then, and whether its parent heard. */
@@ -139,10 +145,14 @@ export type Chat = AgentNode & {
   heard?: number
   wake?: { at: number; text: string; interval?: number; left?: number }
   health?: Health
+  /** Done / next / blockers, kept from its own reports; first thing a fresh session reads. */
+  progress?: import('./progress-note').Progress
   context?: number
   reloadError?: string
   /** Reload was asked for while helpers were working: it runs once they have finished. */
   reloadWhenFree?: boolean | 'now'
+  /** Reloads in a row that new work cancelled. */
+  reloadTries?: number
   observed?: string
   deferred?: { text: string; returning: boolean; files: Stored[] }
   notes?: string[]
@@ -187,7 +197,7 @@ export type View = {
   build?: string
   blocked?: string
   draft?: boolean
-  preference?: { agent: Program; model: string; effort?: string }
+  preference?: { agent: Program; model: string; exact?: boolean; effort?: string }
   closedAt?: number
   /** A manager was told of room for more: the person is told once that the app does this. */
   pushed?: boolean
@@ -200,9 +210,10 @@ export type View = {
   >
   available: Program[]
   windows?: boolean
+  mac?: boolean
   wsl?: boolean
   version?: string
-  roles: typeof defaults
+  roles: Roles
   theme: string
   unknownTheme?: boolean
   error?: string
@@ -233,18 +244,22 @@ export type Command = {
   paste?: boolean
   agent?: Program
   model?: string
-  /** The checklist item a helper is started for, or the words of a new one. */
-  item?: string
+  /** Keep this older Opus or Sonnet instead of the newest one. */
+  exact?: boolean
+  /** The checklist items a helper is started for. */
+  items?: string[]
   /** Of a helper that starts: what it will change, or that it only reads. */
   changes?: string
   reads?: boolean
   add?: string
+  /** Set by Director only: the program came from the person's own helper or manager setting. */
+  chosen?: boolean
   effort?: string
   name?: string
   force?: boolean
   /** Share although Windows Firewall seems to block it. */
   anyway?: boolean
-  roles?: typeof defaults
+  roles?: Roles
 }
 export type Sample = Resources & { diskChange?: string; miss: Record<string, number> }
 export function saveBoard(board: Board) {
@@ -255,10 +270,21 @@ export function saveBoard(board: Board) {
       return {
         ...n,
         deferred,
+        // A process still in the launch queue must rejoin admission after a restart.
+        task:
+          n.coming === 'queued' &&
+          n.task?.state === 'open' &&
+          n.task.wish &&
+          !n.archived &&
+          !n.removed &&
+          !n.retired
+            ? { ...n.task, waits: n.task.waits ?? { for: 'room' as const, since: n.start } }
+            : n.task,
         pending: undefined,
         slot: undefined,
         startSide: undefined,
         reloadWhenFree: undefined,
+        reloadTries: undefined,
         reloading: undefined,
         // The stretch it is working on now counts as worked time when the app closes.
         worked: (n.worked ?? 0) + (n.workingSince ? Math.max(0, Date.now() - n.workingSince) : 0),

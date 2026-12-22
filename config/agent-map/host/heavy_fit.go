@@ -19,6 +19,8 @@ const (
 	patience = 10 * time.Minute
 	// Part of the processor that heavy steps and everything else may use together.
 	ceiling = 0.85
+	// A new step is still loading this long: until then its first guess counts.
+	settling = 30 * time.Second
 )
 
 type room struct {
@@ -38,6 +40,26 @@ type verdict struct {
 }
 
 func (s step) quick() bool { return s.Known && s.Seconds <= quickly.Seconds() }
+
+// plan is what a step is counted to take in all. What it uses now is missing from the free memory
+// already, so the app and the next step hold back only the rest. Memory can grow late (a build, a
+// test suite), so a running step always keeps a margin over the most it was seen to take.
+func (s step) plan(now time.Time) uint64 {
+	high := max(s.High, s.Memory)
+	switch {
+	case s.Began == 0:
+		return s.Need
+	case s.Known:
+		base := max(s.Need, high)
+		return base + max(base/4, gib/4)
+	case high == 0:
+		// Nobody could measure it: the careful value stays.
+		return s.Need
+	case now.Sub(time.Unix(s.Began, 0)) < settling:
+		return max(s.Need, high+max(high/2, gib))
+	}
+	return high + max(high/2, gib)
+}
 
 func running(all []step) (n int) {
 	for _, s := range all {
@@ -70,7 +92,7 @@ func turn(me step, all []step, r room, alone time.Duration) verdict {
 		// A step larger than the computer must be able to run at some time: alone it is enough when
 		// half of the memory is free.
 		need := min(me.Need, r.total/2)
-		if r.free >= need+least || (alone >= patience && r.free >= least) {
+		if r.free >= need+least || (alone >= patience && r.free >= need/2+least) {
 			return verdict{start: true}
 		}
 		return later(0, now, fmt.Sprintf("memory (it may need %s, %s is free)", gb(me.Need), gb(r.free)))
@@ -82,8 +104,8 @@ func turn(me step, all []step, r room, alone time.Duration) verdict {
 		allKnown = allKnown && s.Known
 		long = long || !s.quick()
 		quick = quick || s.quick()
-		if s.Need > s.Memory {
-			grow += s.Need - s.Memory
+		if planned := s.plan(time.Now()); planned > s.Memory {
+			grow += planned - s.Memory
 		}
 		planned += max(s.Cores, s.CPU)
 		theirs += s.CPU

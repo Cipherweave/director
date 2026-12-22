@@ -1,6 +1,6 @@
 import { historyPage } from './history'
 import { subPage } from './sub-transcript'
-import { effortFor } from './shared'
+import { effortFor, pickedExact } from './model-choices'
 import { preview as imagePreview, saveUploads } from './upload'
 import { account } from './accounts'
 import type { BrowserWindow } from 'electron'
@@ -75,6 +75,16 @@ export function controller(
         return n ? host.team.control.end(n, true) : undefined
       case 'rename':
         return n ? host.team.control.rename(n, text) : undefined
+      case 'agentPause':
+      case 'agentResume':
+      case 'agentStop':
+        // The agents page: one agent, the same steps the Director has by command.
+        return n
+          ? host.team.control.person(
+              n,
+              c.action.slice(5).toLowerCase() as 'pause' | 'resume' | 'stop'
+            )
+          : undefined
       case 'recall':
         // Older remote clients can still select a previously folded manager.
         break
@@ -110,26 +120,34 @@ export function controller(
         view.error = undefined
         break
       case 'configure': {
+        // The pickers are the same in every panel: they change the agent whose panel it is.
         const first = view.board.nodes[0]
+        const chosen = n?.parent ? n : first
+        const draft = view.draft && !chosen?.parent
         if (!c.agent || !view.available.includes(c.agent)) {
           throw new Error('Choose an available provider.')
         }
         const options = {
           agent: c.agent,
           model: c.model ?? '',
+          exact: pickedExact(c.model, chosen),
           effort: effortFor(c.model ?? '', c.agent, c.effort)
         }
-        if (first && !view.draft) {
+        // A helper that waits to start has no session yet: it only takes the choice.
+        if (chosen && !draft && !(chosen.parent && chosen.task?.waits)) {
           // A new model means a new session: the same rule as Reload, helpers are never cut off.
-          const helpers = workingHelpers(view.board.nodes, first).length
+          const helpers = workingHelpers(view.board.nodes, chosen).length
           if (helpers) {
             throw new Error(`${helpersText(helpers)}. Change the model when they finish.`)
           }
-          host.reload(first, options)
+          host.reload(chosen, options)
           return
         }
-        if (first) {
-          Object.assign(first, options)
+        if (chosen) {
+          Object.assign(chosen, options)
+        }
+        if (chosen?.parent) {
+          return
         }
         view.preference = options
         await jobs.prepare(c)
@@ -298,5 +316,11 @@ export function controller(
       n.restored = true
     }
   }
-  return { view, host, jobs: { ...jobs, sweep: () => (jobs.sweep(), gate.tick()) }, act, stop }
+  return {
+    view,
+    host,
+    jobs: { ...jobs, sweep: () => (jobs.sweep(), gate.tick()) },
+    act,
+    stop
+  }
 }

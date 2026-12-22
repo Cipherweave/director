@@ -34,6 +34,8 @@ type step struct {
 	Memory uint64  `json:"memory"`
 	CPU    float64 `json:"cpu"`
 	High   uint64  `json:"high"`
+	// The most it may take, set when it starts.
+	Limit uint64 `json:"limit"`
 }
 
 type queue struct {
@@ -42,6 +44,8 @@ type queue struct {
 	me       step
 	// Processor seconds of everything the step started, told by the system at its end.
 	used float64
+	// It went over its limit.
+	cut bool
 }
 
 func queueFolder() (string, error) {
@@ -290,7 +294,7 @@ func heavyRows() []map[string]any {
 	rows := []map[string]any{}
 	if dir, err := queueFolder(); err == nil {
 		for _, s := range (&queue{dir: dir}).steps(false) {
-			rows = append(rows, map[string]any{"id": fmt.Sprint(s.Place), "pid": s.PID, "name": s.Name, "project": s.Project, "waiting": s.Began == 0, "memory": s.Memory, "need": s.Need})
+			rows = append(rows, map[string]any{"id": fmt.Sprint(s.Place), "pid": s.PID, "name": s.Name, "project": s.Project, "waiting": s.Began == 0, "memory": s.Memory, "need": s.plan(time.Now())})
 		}
 	}
 	return rows

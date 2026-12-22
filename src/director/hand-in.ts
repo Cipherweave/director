@@ -80,6 +80,18 @@ export async function notTaken(
   }
 }
 
+/** Not taken after all: no message of the chat yet, and first in the queue again. */
+export function waitAgain(node: Chat, lost: Waiting[]) {
+  for (const { text, from } of lost) {
+    const i = node.messages.findLastIndex((m) => m.text === text && m.from === from)
+    node.messages = node.messages.filter((_, j) => j !== i)
+  }
+  node.queued = [
+    ...lost.map(({ text, from, files, at }) => ({ text, from, files, at })),
+    ...(node.queued ?? [])
+  ]
+}
+
 /** The messages one session was handed mid turn, until its transcript shows that it took them. */
 export function handing(
   node: Chat,
@@ -108,15 +120,7 @@ export function handing(
       const lost = list.length ? await notTaken(node, folder, f, list).catch(() => []) : []
       if (lost.length) {
         record(`${lost.length} handed message not taken`)
-        // It waits again, so it is not a message of the chat yet.
-        for (const { text, from } of lost) {
-          const i = node.messages.findLastIndex((m) => m.text === text && m.from === from)
-          node.messages = node.messages.filter((_, j) => j !== i)
-        }
-        node.queued = [
-          ...lost.map(({ text, from, files, at }) => ({ text, from, files, at })),
-          ...(node.queued ?? [])
-        ]
+        waitAgain(node, lost)
         changed()
       }
     }

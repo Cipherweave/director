@@ -149,7 +149,7 @@ export function holds(board: Board, n: Chat, now: number): Entry[] {
   if (!isHelper(n)) {
     return files.filter((f) => now - f.at < LAPSE)
   }
-  return handedIn(board, n) ? [] : files
+  return handedIn(n) ? [] : files
 }
 
 type Found = { taken: Held[]; also: Held[] }
@@ -173,7 +173,7 @@ function search(
         ask.before !== undefined && wait && wait.since < ask.before && !who.archived && !who.retired
       const entries = ahead ? (who.task!.files ?? []) : holds(board, who, now)
       const own = who.task?.copy
-      const busy = own && isHelper(who) && !who.archived && !who.retired && !handedIn(board, who)
+      const busy = own && isHelper(who) && !who.archived && !who.retired && !handedIn(who)
       for (const path of ask.files) {
         const shared = !ask.virtual || !inside(path, ask.virtual, mac)
         const same = entries.find((e) => shared && overlap(path, e.path, mac))

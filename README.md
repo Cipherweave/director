@@ -36,6 +36,12 @@ Download `Director-x64.AppImage`, allow it to run as a program in its file prope
 
 If you already use these programs inside Ubuntu, choose **Change program** and turn on **Ubuntu (WSL)**. You can change this later under **Settings → Accounts → Use Ubuntu programs**.
 
+### Mac test download
+
+Download the disk image for your Mac from a successful [Director on a Mac build](https://github.com/Cipherweave/director/actions/workflows/director-mac.yml), under **Artifacts**, then open the downloaded zip and disk image and drag Director to Applications.
+Director is signed only for itself and has not been checked by Apple.
+If macOS blocks it and you trust this download, try opening Director once, then go to **System Settings → Privacy & Security → Open Anyway** and confirm **Open**, as described in [Apple’s help](https://support.apple.com/en-us/102445).
+
 ## Using it
 
 Use **+** to open a new Director or a plain terminal in another tab. Director shows usage limits automatically when the program makes them available. Open **Settings** to change your default folder, model, appearance or notifications.

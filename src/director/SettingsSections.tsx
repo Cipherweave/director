@@ -50,7 +50,7 @@ export function Accounts({ view }: { view: View }) {
           </strong>
           <p>
             {view.available.includes(agent)
-              ? `Found in ${view.wsl ? 'Ubuntu' : view.windows ? 'Windows' : 'Linux'} · `
+              ? `Found in ${view.wsl ? 'Ubuntu' : view.windows ? 'Windows' : view.mac ? 'Mac' : 'Linux'} · `
               : ''}
             {status[agent] ?? 'Checking…'}
           </p>
@@ -88,7 +88,10 @@ export function Roles({ view }: { view: View }) {
     toggle(disabled)
     const value = disabled ? '' : text
     if (roleFits(value)) {
-      void command({ action: 'roles', roles: { director: value, manager: value } }).catch(report)
+      void command({
+        action: 'roles',
+        roles: { director: value, manager: value, helper: value }
+      }).catch(report)
     }
   }
   return (

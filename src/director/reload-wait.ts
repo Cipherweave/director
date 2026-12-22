@@ -64,6 +64,8 @@ export function reloadGate(
       if (n.reloading) {
         return { waiting: true, helpers: workingHelpers(view.board.nodes, n).length }
       }
+      // The person asked: earlier cancelled tries no longer count.
+      n.reloadTries = undefined
       if (mode === 'cancel') {
         n.reloadWhenFree = undefined
         update()
@@ -84,22 +86,6 @@ export function reloadGate(
     /** Called on the app's regular sweep: reload the sessions whose helpers have all finished. */
     tick() {
       for (const n of view.board.nodes) {
-        // Repeated failures are evidence of decline; a compaction alone is normal.
-        if (
-          n.kept &&
-          !n.archived &&
-          !n.closing &&
-          !n.removed &&
-          !n.retired &&
-          !n.held &&
-          !n.reloadWhenFree &&
-          !n.reloading &&
-          !n.reloadError &&
-          ((n.health?.failed ?? 0) >= 3 || (n.health?.reopened ?? 0) >= 2)
-        ) {
-          n.reloadWhenFree = true
-          update()
-        }
         if (!n.reloadWhenFree) {
           continue
         }

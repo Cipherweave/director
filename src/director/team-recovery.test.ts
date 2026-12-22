@@ -21,7 +21,7 @@ it('keeps a completed helper report for the Director independently of its manage
   expect(teamNote(saved, saved.nodes[0], t0 + 3 * 86400000)).toBeUndefined()
 })
 
-it('refreshes a deteriorating manager once at a safe prompt and preserves working helpers', () => {
+it('reloads a failing manager only when asked, and after its working helpers finish', () => {
   const m = manager('Computer', { state: 'Working', health: { failed: 3 } })
   const h = chat('inside', m.id, { observed: 'process', state: 'Working' })
   const w = world(m, h)
@@ -35,6 +35,14 @@ it('refreshes a deteriorating manager once at a safe prompt and preserves workin
     () => false,
     () => {}
   )
+  gate.tick()
+  m.state = 'Idle'
+  h.state = 'Done'
+  gate.tick()
+  expect(refreshed).toEqual([])
+  m.state = 'Working'
+  h.state = 'Working'
+  gate.request(m)
   gate.tick()
   expect(refreshed).toEqual([])
   m.state = 'Idle'

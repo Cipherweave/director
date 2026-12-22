@@ -59,7 +59,8 @@ func main() {
 		}
 	}
 	if sid == "" {
-		panic("Only a Claude interactive demo session is supported")
+		// Started as a Codex helper: no session id is given, so the stand-in makes its own.
+		sid = fmt.Sprintf("demo-%d", time.Now().UnixNano())
 	}
 	transcript := filepath.Join(home, ".claude", "projects", "demo", sid+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {

@@ -1,5 +1,6 @@
 // Pure rules for what a map row says and where it sits. Shared by the app, the drawing and tests.
 import type { AgentNode, ItemMark, MapCheck } from './types'
+import { familyModel } from './newest-model'
 
 export const sameName = (a = '', b = '') => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -30,12 +31,6 @@ export function layer(nodes: Pick<AgentNode, 'id' | 'parent'>[], id: string) {
   return n
 }
 
-const FAMILIES: Record<string, string> = {
-  haiku: 'claude-haiku-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  opus: 'claude-opus-5-5',
-  fable: 'claude-fable-5-2'
-}
 /**
  * The model a helper really runs: the one it names, a family name ("opus") as the program's
  * current model of that family, and nothing or "inherit" as the model of whoever started it.
@@ -45,7 +40,7 @@ export function resolveModel(named = '', inherited = '') {
   if (!id || /^inherit$/i.test(id)) {
     return inherited
   }
-  return FAMILIES[id.toLowerCase()] ?? id
+  return familyModel(id) ?? id
 }
 
 /** A model id as people say it: "Opus 5.5", "Sonnet 5.5", "GPT 6.2 Sol". Unknown: nothing. */
@@ -136,30 +131,32 @@ export function itemWords(
     waitsIn?: string
   }
 ) {
+  if (mark === 'started') {
+    const why = item.stopped ?? (item.waits && `Waiting: ${item.waits}`)
+    return why ? `Started. ${why}` : 'Started'
+  }
   if (mark !== 'open') {
     return {
       doing: item.waits ? `Waiting: ${item.waits}` : 'Being worked on',
       confirm: `Installed, ${item.checker ?? 'owner'} confirms with proof`,
       asks: askWords(item),
       ready: item.builtIn
-        ? `Built and tested in ${item.builtIn}, waiting for installation`
-        : `Finished, ${item.checker ?? 'Director'} checks this`,
+        ? `Built and tested in ${item.builtIn}, waiting for the check`
+        : `Finished, waiting for the check`,
       update: `In the next update${item.release && item.release !== 'next' ? ` (${item.release})` : ''}`,
       done: 'Done'
     }[mark]
   }
-  if (item.stopped) {
-    return item.stopped
-  }
-  // Begun and left is not the same as never begun.
-  return item.state === 'doing' || item.progress ? 'Started, nobody is on it now' : 'Not started'
+  return 'Not started'
 }
 
 /** What the person is waited for: the question itself, or where it is asked. */
-export const askWords = (item: { question?: string; waitsIn?: string }) =>
+export const askWords = (item: { question?: string; waitsIn?: string; waits?: string }) =>
   item.question
     ? `Waits for you: “${item.question}”`
-    : `Waits for you${item.waitsIn ? ` in ${item.waitsIn}` : ''}`
+    : item.waits
+      ? `Waits for you: ${item.waits}`
+      : `Waits for you${item.waitsIn ? ` in ${item.waitsIn}` : ''}`
 
 /** A section's items in plain words: "2 to check, 3 working, 8 open". Zeros and done ones are left out. */
 export function itemCounts(marks: ItemMark[]) {
@@ -170,7 +167,8 @@ export function itemCounts(marks: ItemMark[]) {
       ['confirm', 'to confirm'],
       ['update', 'in the next update'],
       ['doing', 'working'],
-      ['open', 'open']
+      ['started', 'started'],
+      ['open', 'not started']
     ] as const
   )
     .map(([mark, word]) => [marks.filter((m) => m === mark).length, word] as const)

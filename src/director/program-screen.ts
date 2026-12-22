@@ -311,6 +311,12 @@ export function programScreen(
       record('ignored: question pending')
       return
     }
+    if (name === 'SessionStart' && agent === 'codex' && outbound.active()) {
+      // Codex opens its session with the first prompt: that prompt is going in, not lost.
+      record('session opened by the prompt')
+      begun = true
+      return
+    }
     // An idle report during an open turn counts only once the busy line is gone (interrupted).
     const turning = working && turn.shown()
     if (name === 'idle_prompt' && (manual || outbound.active() || turning)) {

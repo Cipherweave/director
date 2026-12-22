@@ -10,7 +10,6 @@ export function finishedHelper(view: View, n: Chat) {
     n.id !== view.selected &&
     n.state === 'Done' &&
     n.task?.state !== 'open' &&
-    !n.reading &&
     !n.first &&
     !n.trouble &&
     !n.reloading &&

@@ -1,3 +1,4 @@
+import { held, onMac } from './mac-keys'
 import type { Chat } from './shared'
 import { Motion } from './Motion'
 import { terminalReply } from './terminal-dialog'
@@ -164,14 +165,16 @@ export function Shell({
         e.preventDefault()
         return false
       }
-      if (e.ctrlKey && !e.altKey && (e.key === 'Tab' || /^[1-9]$/.test(e.key) || e.key === ',')) {
+      const app = held(e) && (/^[1-9]$/.test(e.key) || e.key === ',')
+      if (!e.altKey && (app || (e.ctrlKey && e.key === 'Tab'))) {
         return false
       }
-      if ((e.ctrlKey || e.metaKey) && !e.altKey && e.type === 'keydown') {
+      if ((held(e) || (e.metaKey && !onMac())) && !e.altKey && e.type === 'keydown') {
         const key = e.key.toLowerCase()
         // Ctrl+C copies a selection and interrupts the program when there is none;
-        // Ctrl+Shift+C always copies. Ctrl+V and Ctrl+Shift+V paste.
-        if (key === 'c' && copy.copy(e.shiftKey)) {
+        // Ctrl+Shift+C always copies. Ctrl+V and Ctrl+Shift+V paste. On a Mac Cmd+C and Cmd+V do
+        // that, and Ctrl+C and Ctrl+V go to the program.
+        if (key === 'c' && copy.copy(e.shiftKey || onMac())) {
           e.preventDefault()
           return false
         }

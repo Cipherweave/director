@@ -3,6 +3,7 @@ set -euo pipefail
 umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")"
 root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
 export HOME="$root" ORCA_BACKGROUND_LAUNCH=1
 mkdir -p "$root/bin" "$root/data/programs" "$root/other"
 cp agent "$root/bin/"

@@ -80,7 +80,7 @@ describe('map row words', () => {
     expect(shortModel('claude-fable-5-2[1m]')).toBe('Fable 5.2')
     expect(shortModel('gpt-6.2-sol')).toBe('GPT 6.2 Sol')
     expect(shortModel('gpt-5.4-mini')).toBe('GPT 5.4 Mini')
-    expect(shortModel('sonnet')).toBe('Sonnet 5.5')
+    expect(shortModel('sonnet')).toBe('Sonnet 5.6')
     for (const unknown of ['', 'default', '<synthetic>']) {
       expect(shortModel(unknown)).toBe('')
     }
@@ -102,18 +102,21 @@ describe('the marks of the checklist in words', () => {
       ...Array.from({ length: 8 }, () => 'open' as const),
       'done' as const
     ]
-    expect(itemCounts(marks)).toBe('15 to check, 3 working, 8 open')
-    expect(itemCounts(['open', 'ready', 'open'])).toBe('1 to check, 2 open')
+    expect(itemCounts(marks)).toBe('15 to check, 3 working, 8 not started')
+    expect(itemCounts(['open', 'ready', 'open'])).toBe('1 to check, 2 not started')
     expect(itemCounts(['doing'])).toBe('1 working')
     expect(itemCounts(['done'])).toBe('')
     expect(itemCounts([])).toBe('')
   })
   it('never calls an item that was begun "Not started"', () => {
     expect(itemWords('open', { state: 'open' })).toBe('Not started')
-    expect(itemWords('open', { state: 'doing' })).toBe('Started, nobody is on it now')
-    expect(itemWords('open', { state: 'open', progress: 'Half way' })).toMatch(/^Started/)
+    expect(itemWords('started', { state: 'doing' })).toBe('Started')
+    expect(itemWords('started', { state: 'doing', waits: 'Sam: the price' })).toBe(
+      'Started. Waiting: Sam: the price'
+    )
+    expect(itemCounts(['started', 'open', 'started'])).toBe('2 started, 1 not started')
     expect(itemWords('doing', { state: 'doing' })).toBe('Being worked on')
-    expect(itemWords('ready', { state: 'open' })).toBe('Finished, Director checks this')
+    expect(itemWords('ready', { state: 'open' })).toBe('Finished, waiting for the check')
     expect(itemWords('done', { state: 'done' })).toBe('Done')
   })
 })

@@ -177,6 +177,7 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
         text,
         state,
         assignee: node.id,
+        started: old?.started ?? (state === 'doing' ? at : undefined),
         created: old?.created ?? at,
         completed: state === 'done' ? (old?.completed ?? at) : undefined,
         revision: old?.revision ?? 0

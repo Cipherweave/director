@@ -56,7 +56,7 @@ export function soloWork(board: Board, update: () => void) {
         continue
       }
       watch.told = period
-      const fact = `Alone ${Math.floor(elapsed / 60000)} min, ${open} open items. Start a helper now for each independent item: worker-start --item "words".`
+      const fact = `Alone ${Math.floor(elapsed / 60000)} min, ${open} open items, no helper.`
       queueNews(n, fact)
       const director = board.nodes.find((c) => !c.parent && !c.removed && !c.archived)
       if (director) {

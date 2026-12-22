@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./signals', () => ({ recorder: () => () => undefined }))
-import { CONTINUE, COVER, paused, resume, sleepers, uncovers, wake } from './resume'
+import { CONTINUE, COVER, opens, paused, resume, sleepers, uncovers, wake } from './resume'
 import type { Chat } from './shared'
 
 const node = (name: string, parent: string | null, extra: Partial<Chat> = {}) =>
@@ -135,4 +135,13 @@ it('neither bulk restore nor Continue can bypass a waiting start or a memory hol
   expect(queued.task?.waits).toEqual({ for: 'room', since: 1 })
   expect(queued.held).toBeUndefined()
   expect(h.launched).toEqual([])
+})
+
+it('a helper that waited through a restart is an ordinary one once its program opens', () => {
+  const waited = { restored: true } as Chat
+  opens(waited, false)
+  expect(waited.restored).toBe(false)
+  const saved = { restored: true } as Chat
+  opens(saved, true)
+  expect(saved.restored).toBe(true)
 })

@@ -11,6 +11,18 @@ import type { Chat } from './shared'
 const MOST = 40000
 const SHORT = 160
 const ENOUGH = 40
+/** Received answers kept beside the newest one; unread answers stay until received. */
+const KEPT = 20
+/** One turn may report its end twice. */
+const TWICE = 2000
+function setAside(n: Chat) {
+  if (n.result) {
+    const answers = [...(n.answers ?? []), n.result]
+    const received = (a: NonNullable<Chat['result']>) => !n.parent || a.seen?.includes(n.parent)
+    const kept = new Set(answers.filter(received).slice(-KEPT))
+    n.answers = answers.filter((a) => !received(a) || kept.has(a))
+  }
+}
 /** What a new session says to take over after a Reload (handover.ts): no result of its work. */
 const RECEIVED = /^RECEIVED [\da-f-]{36}$/
 
@@ -71,10 +83,12 @@ export function keepAnswer(n: Chat, answer?: string, now = Date.now()) {
   }
   const text =
     answer?.trim() || n.messages.findLast((m) => m.from === n.name && !m.tool)?.text.trim() || ''
-  if (RECEIVED.test(text)) {
+  const kept = text.slice(0, MOST)
+  if (RECEIVED.test(text) || (n.result?.text === kept && now - n.result.at < TWICE)) {
     return
   }
-  n.result = { text: text.slice(0, MOST), at: now, by: asker(n) }
+  setAside(n)
+  n.result = { text: kept, at: now, by: asker(n) }
 }
 /** Both ways a turn ends: with the program's own last words, or as a plain "done". */
 export function turnAnswer(n: Chat, e: Event) {
@@ -83,7 +97,18 @@ export function turnAnswer(n: Chat, e: Event) {
   }
 }
 export function keepHandedIn(n: Chat, text: string, now = Date.now()) {
-  n.result = { text: text.trim().slice(0, MOST), at: now, handed: true }
+  const note = text.trim()
+  const before = n.result
+  // `worker-done` comes by here twice: the second time it says nothing new.
+  if (before?.handed && before.text.includes(note) && now - before.at < TWICE) {
+    return
+  }
+  // An answer the note carries is the hand-in itself. A different one stays beside it: a note can
+  // leave out what was only said in the chat.
+  if (before?.text && !(!before.handed && note.includes(before.text.trim()))) {
+    setAside(n)
+  }
+  n.result = { text: note.slice(0, MOST), at: now, handed: true }
 }
 
 /** The words of an answer in one line of a transcript; undefined for any other line. */
@@ -146,11 +171,4 @@ export async function lastAnswer(n: Chat, folder: string) {
   }
   const m = n.messages.findLast((m) => m.from === n.name && !m.tool)
   return m && { text: m.text, at: m.at }
-}
-
-/** There is a new answer, and the checklist waits for it: until it is read its item is in work. */
-export function toRead(n: Chat) {
-  if (n.result && n.result.at !== n.read?.answer) {
-    n.reading ??= 'waits'
-  }
 }

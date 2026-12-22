@@ -17,6 +17,8 @@ import { heavySteps, noteHeavy } from './heavy-steps'
 import { collectSubtree } from './process-index'
 
 const native = process.platform === 'win32'
+// Only the session's own host knows which orphans are its own there: neither system tells.
+const hosted = native || process.platform === 'darwin'
 export const jobRows = new Map<number, Computer['agents'][number]['processes']>()
 export function ubuntuMemory(now = Date.now()) {
   return ubuntu && now - ubuntu.at < 30000 ? ubuntu : undefined
@@ -232,7 +234,7 @@ async function agents(): Promise<AgentLoad[]> {
   if (!roots.length) {
     return []
   }
-  const index = native
+  const index = hosted
     ? undefined
     : await enumerateHostProcesses({ trackCpu: true, withStartTimes: true })
   recentIndex = index

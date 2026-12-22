@@ -4,6 +4,8 @@ export type Preset = {
   ubuntuFolder?: string
   agent?: Program
   model?: string
+  /** The person chose exactly this older Opus or Sonnet: it stays when a newer one comes out. */
+  exact?: boolean
   effort?: string
 }
 
@@ -30,7 +32,6 @@ export type Preferences = {
   claudeContext?: boolean
   realTerminal?: boolean
   /** Read the answers of the agents and keep the checklist current; costs a small call each. */
-  keepList?: boolean
   codexAutoReview?: boolean
   force: boolean
   size: string
@@ -59,7 +60,6 @@ export const initial: Preferences = {
   recordSignals: false,
   claudeContext: false,
   realTerminal: true,
-  keepList: true,
   force: false,
   size: 'Normal',
   motion: 'System',
@@ -82,7 +82,6 @@ export function validSettings(p: Preferences) {
     (p.recordSignals === undefined || typeof p.recordSignals === 'boolean') &&
     (p.claudeContext === undefined || typeof p.claudeContext === 'boolean') &&
     (p.realTerminal === undefined || typeof p.realTerminal === 'boolean') &&
-    (p.keepList === undefined || typeof p.keepList === 'boolean') &&
     (p.codexAutoReview === undefined || typeof p.codexAutoReview === 'boolean') &&
     [p.force, p.waiting, p.done].every((v) => typeof v === 'boolean') &&
     [p.director, p.manager, p.helper].every(
@@ -106,7 +105,10 @@ export function teamOf(p?: Partial<Preferences> | null): Team {
   return {
     mode,
     atMost: typeof n === 'number' && Number.isInteger(n) && n >= 1 ? n : undefined,
-    keep: typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 90 ? Math.round(k) : KEEP_DEFAULT
+    keep:
+      typeof k === 'number' && Number.isFinite(k) && k >= 0 && k <= 90
+        ? Math.round(k)
+        : KEEP_DEFAULT
   }
 }
 /**
@@ -119,18 +121,26 @@ export function turnDownOnly(now: Team, ask: Partial<Team>): Team {
   const mode = ask.mode && rank(ask.mode) < rank(now.mode) ? ask.mode : now.mode
   const cap = (n?: number) => (typeof n === 'number' && n >= 1 ? Math.floor(n) : undefined)
   const asked = cap(ask.atMost)
-  const atMost = asked !== undefined && (now.atMost === undefined || asked < now.atMost) ? asked : now.atMost
+  const atMost =
+    asked !== undefined && (now.atMost === undefined || asked < now.atMost) ? asked : now.atMost
   const keep =
-    typeof ask.keep === 'number' && Number.isFinite(ask.keep) && ask.keep > now.keep && ask.keep <= 90
+    typeof ask.keep === 'number' &&
+    Number.isFinite(ask.keep) &&
+    ask.keep > now.keep &&
+    ask.keep <= 90
       ? Math.round(ask.keep)
       : now.keep
   return { mode, atMost, keep }
 }
 /** How many more agents to show: the computer's room, held under the person's cap. */
 export function roomShown(room: number, running: number, t: Team) {
-  return t.mode === 'off' || t.atMost === undefined ? room : Math.max(0, Math.min(room, t.atMost - running))
+  return t.mode === 'off' || t.atMost === undefined
+    ? room
+    : Math.max(0, Math.min(room, t.atMost - running))
 }
 export const FIRST_PUSH =
   'Director now counts how many agents the computer can carry and tells your managers when items have no agent. It never invents work and never ends a running command. Choose how much it does by itself:'
 export const AUTOMATIC_LINE =
   'Automatic: Director counts the room, tells your managers about items without an agent, queues starts that do not fit and holds helpers when memory is short.'
+/** Every agent runs the program the same way: its own terminal, unless Real terminal is off. */
+export const inTerminal = (p?: Partial<Preferences>) => p?.realTerminal !== false

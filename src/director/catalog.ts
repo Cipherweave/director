@@ -5,6 +5,8 @@ import {
   CLAUDE_MODEL_LIST_STDIN,
   parseClaudeModelList
 } from '../shared/agent-session/options/model-catalog/claude-model-list-probe'
+import { learnModels } from '../shared/agent-map/newest-model'
+import { choicesMoveUp } from './model-choices'
 import {
   efforts,
   known,
@@ -23,7 +25,12 @@ export function catalog(view: View, agent: Program) {
   const key = JSON.stringify([view.folder, agent, view.wsl])
   let list = lists.get(key)
   if (!list) {
-    list = discover(view.folder, agent).catch(() => [])
+    list = discover(view.folder, agent)
+      .then((rows) => {
+        choicesMoveUp(view)
+        return rows
+      })
+      .catch(() => [])
     lists.set(key, list)
   }
   return list
@@ -60,6 +67,7 @@ function discover(folder: string, agent: Program) {
       if (claude) {
         const rows = parseClaudeModelList(line)
         if (rows.length) {
+          learnModels(rows.map((r) => r.resolvedModel ?? r.id))
           finish(rows.map(({ id, label }) => ({ id, label })))
         }
         return

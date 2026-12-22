@@ -1,11 +1,11 @@
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { copyFileSync, readFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { copyFileSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
+import { testFolder } from './test-folder.mjs'
 
-const dir = mkdtempSync(join(tmpdir(), 'Director Dev usage '))
+const dir = testFolder('Director Dev usage ')
 const portable = process.argv[2] === '--portable'
 const win = process.platform === 'win32'
 const require = createRequire(import.meta.url)

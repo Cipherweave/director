@@ -37,7 +37,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
   function save(patch: Partial<Preferences>) {
     void command({ action: 'settings', settings: { ...s, ...patch } }).catch(report)
   }
-  const toggle = (k: 'force' | 'done' | 'waiting' | 'keepList', label: string) => (
+  const toggle = (k: 'force' | 'done' | 'waiting', label: string) => (
     <label className="line">
       {label}
       <Switch aria-label={label} checked={s[k]} onCheckedChange={(v) => save({ [k]: v })} />
@@ -89,7 +89,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 </span>
                 <Switch
                   aria-label="Automatic Codex review"
-                  checked={s.codexAutoReview !== false}
+                  checked={s.codexAutoReview === true}
                   onCheckedChange={(v) => save({ codexAutoReview: v })}
                 />
               </label>
@@ -129,7 +129,6 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 )
               })}
               {toggle('force', 'Start anyway when the computer is full')}
-              {toggle('keepList', 'Keep the checklist current from what agents answer')}
             </>
           )}
           {page === 'Roles' && <RoleSettings view={view} />}
@@ -209,8 +208,8 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 />
               </label>
               <p>
-                New Directors, managers and helpers open the program’s own screen. Existing sessions
-                keep their current mode.
+                Directors, managers and helpers open the program’s own screen. Turning this off
+                applies to new sessions.
               </p>
               <label className="line">
                 Record signals

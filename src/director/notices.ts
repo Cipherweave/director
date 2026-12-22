@@ -1,6 +1,3 @@
-import { listKeeper } from './keep-list'
-import { caller } from './read-call'
-import { recorder } from './signals'
 import { queueNews } from './news'
 import { STOPPED } from '../shared/agent-map/layers'
 import { openWork } from './open-work'
@@ -38,10 +35,9 @@ export function listeners(nodes: Chat[], n: Chat) {
 export function notices(view: View, update: () => void) {
   const asking = new Map<string, { at: number; told?: boolean }>()
   const alone = soloWork(view.board, update)
-  const list = listKeeper(view, caller(view), update, recorder('checklist'))
   function tell(n: Chat, text: string) {
     for (const parent of listeners(view.board.nodes, n)) {
-      queueNews(parent, untagged(`${n.name}: ${text}`))
+      queueNews(parent, untagged(`${n.name}: ${text}`), true)
     }
     update()
   }
@@ -54,7 +50,6 @@ export function notices(view: View, update: () => void) {
     ask,
     tick(now: number) {
       alone(now)
-      list.tick(now)
       openWork(view, now, ask)
       for (const n of view.board.nodes) {
         n.askedAt = n.question ? (n.askedAt ?? now) : undefined

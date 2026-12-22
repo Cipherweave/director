@@ -1,3 +1,4 @@
+import { choiceOf } from './model-choices'
 import { teamWatch } from './team-watch'
 import { track } from './worktime'
 import { detachChat, watchTabs } from './attach'
@@ -22,7 +23,7 @@ export async function nextView(
 ) {
   const previous = source.board.nodes[0]
   if (previous) {
-    preference = { agent: previous.agent, model: previous.model, effort: previous.effort }
+    preference = choiceOf(previous)
   }
   const old = c.action === 'openRun'
   const v: View | undefined = old
@@ -45,6 +46,7 @@ export async function nextView(
           ? {
               agent: settings.director.agent,
               model: settings.director.model ?? '',
+              exact: settings.director.exact,
               effort: settings.director.effort ?? preference?.effort
             }
           : preference

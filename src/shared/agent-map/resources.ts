@@ -122,7 +122,7 @@ export type Need = Who & {
   peak?: number
   /** Bytes the running agents and the starts on their way will still take. */
   growth?: Partial<Record<Side, number>>
-  /** Bytes the largest waiting heavy step takes, and what a running one will still take. */
+  /** Bytes the running heavy steps will still take, or else the waiting one that is next. */
   heavy?: number
   /** Where the new agent runs. */
   side?: Side

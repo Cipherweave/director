@@ -33,3 +33,10 @@ func TestGuestProviderDiscovery(t *testing.T) {
 		t.Fatalf("found %q instead of Claude in a mixed tools folder", found)
 	}
 }
+
+func TestAgentKeepsWindowsFoldersLast(t *testing.T) {
+	got := agentPath([]string{"/usr/bin"}, "/mnt/c/Windows:/usr/bin:/mnt/c/Tools")
+	if !slices.Equal(got, []string{"/usr/bin", "/mnt/c/Windows", "/mnt/c/Tools"}) {
+		t.Fatal(got)
+	}
+}

@@ -17,6 +17,7 @@ import { PanelSize } from './PanelSize'
 import { usePanelPrefs, zoomOf } from './panel-prefs'
 import { command, send } from './client'
 import { Manager } from './Manager'
+import { Agents } from './Agents'
 import { Strip } from './Strip'
 import { mapBoard } from './board'
 import { contextMenu } from './Copy'
@@ -48,6 +49,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
   }, [])
   const [drafts, set] = useState<Record<string, string>>({})
   const [small, toggle] = useState(true)
+  const [listing, list] = useState(false)
   const board = view.board
   const director = board.nodes[0]
   const node =
@@ -107,6 +109,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           node={node}
           settings={about}
           back={() => toggle(false)}
+          open={pick}
         />
         {view.remote && !!director && <RemoteState remote={view.remote} bare={false} />}
         {notice && (
@@ -116,7 +119,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
         )}
         <div
           className="shells"
-          hidden={!term && !(showing && (node.screen || lasting(view, node)))}
+          hidden={listing || (!term && !(showing && (node.screen || lasting(view, node))))}
         >
           {tabs
             .filter((t) => t.terminal)
@@ -151,7 +154,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           ))}
           {showing && lasting(view, node) && <LastScreen key={node.id} node={node} font={font} />}
         </div>
-        {showing && (
+        {showing && !listing && (
           <ProgramFooter
             gear={gear}
             node={node}
@@ -159,8 +162,17 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
             chat={() => chooseView({ ...views, [node.id]: false })}
           />
         )}
+        {listing && (
+          <Agents
+            view={view}
+            now={now}
+            close={() => list(false)}
+            open={(id) => (pick(id), list(false))}
+          />
+        )}
         {!term &&
           !showing &&
+          !listing &&
           (node ? (
             <Conversation
               gear={gear}
@@ -186,6 +198,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           ))}
         {!term &&
           !showing &&
+          !listing &&
           (!node || node.archived || node.helper || node.closing || node.removed) &&
           gear}
       </section>
@@ -200,7 +213,10 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           select={(n) => pick(n.id)}
           tell={(item) => {
             pick(director.id)
-            set((all) => ({ ...all, [director.id]: `${(all[director.id] ?? '') + item.text}\n` }))
+            set((all) => ({
+              ...all,
+              [director.id]: `${(all[director.id] ?? '') + item.text}\n`
+            }))
           }}
           listControls={<PanelSize id="list" />}
           controls={
@@ -209,7 +225,15 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
               {director && !term ? (
                 <Manager key={view.board.run} view={view} pick={pick} reason={reason} />
               ) : null}
-              <Button variant="ghost" size="sm" className="short" onClick={() => toggle(true)}>
+              <Button variant="ghost" size="sm" className="short" onClick={() => list((x) => !x)}>
+                Agents
+              </Button>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="short"
+                onClick={() => (list(false), toggle(true))}
+              >
                 Chat
               </Button>
               <Button

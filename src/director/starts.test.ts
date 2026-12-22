@@ -38,7 +38,7 @@ import { open, waiting } from './starts'
 import { workers } from './workers'
 import { flags } from './commands'
 import type { Hook } from './program-events'
-import type { Chat, View } from './shared'
+import { saveBoard, type Chat, type View } from './shared'
 
 let folder = ''
 const git = (at: string, ...args: string[]) =>
@@ -124,6 +124,24 @@ async function later(team: ReturnType<typeof setup>['team'], ms = 11000) {
 }
 const clock = () => vi.useFakeTimers({ toFake: ['Date'] })
 
+it('an older Opus or Sonnet named by habit starts as the newest one and says so; an exact one stays', async () => {
+  const s = setup({ helper: { agent: 'claude', model: 'claude-sonnet-4-5', exact: true } })
+  const moved = await s.start('One', '--reads', 'yes', '--model', 'claude-opus-5-5')
+  expect(moved).toMatchObject({
+    model: 'Opus 5.6',
+    moved: expect.stringContaining('Opus 5.5 is an older version')
+  })
+  await s.start('Two', '--reads', 'yes', '--model', 'claude-opus-4-7', '--exact', 'yes')
+  await s.start('Three', '--reads', 'yes')
+  await s.start('Four', '--reads', 'yes', '--model', 'claude-haiku-4-5')
+  expect(['One', 'Two', 'Three', 'Four'].map((n) => [s.of(n).model, s.of(n).exact])).toEqual([
+    ['claude-opus-5-6', undefined],
+    ['claude-opus-4-7', true],
+    ['claude-sonnet-4-5', true],
+    ['claude-haiku-4-5', undefined]
+  ])
+})
+
 it('no room: it waits in the order it came, and starts by itself', async () => {
   clock()
   const s = setup()
@@ -159,7 +177,7 @@ it('without git one writer per file: the second waits until the first hands in',
   )
   expect((await s.start('Cleo', '--files', 'Notes.docx')).waiting).toBeUndefined()
   expect((await s.start('Dan', '--reads', 'yes')).waiting).toBeUndefined()
-  handIn(s.view.board, s.of('Ana'), 'done')
+  handIn(s.of('Ana'), 'done')
   await later(s.team)
   expect(s.launched.map((l) => l.split(':')[0])).toEqual(['Ana', 'Cleo', 'Dan', 'Ben'])
 })
@@ -269,4 +287,62 @@ it('a waiting helper does not look at its git project at every round, and again 
   expect(looks.project).toBe(3)
   const ana = s.of('Ana')
   expect(git(ana.folder!, 'rev-parse', 'HEAD')).toBe(git(at, 'rev-parse', 'HEAD'))
+})
+
+it('saves process-queued assignments back into admission and starts each once after reopening', async () => {
+  clock()
+  const s = setup()
+  for (const name of ['One', 'Two', 'Three']) {
+    await s.start(name, '--reads', 'yes')
+    const n = s.of(name)
+    n.coming = 'queued'
+    n.deferred = { text: n.task!.wish!.spec, returning: false, files: [] }
+  }
+  const saved = JSON.parse(JSON.stringify(saveBoard(s.view.board)))
+  expect(saved.nodes.slice(2).map((n: Chat) => [n.name, n.task?.waits?.for])).toEqual([
+    ['One', 'room'],
+    ['Two', 'room'],
+    ['Three', 'room']
+  ])
+  expect(s.view.board.nodes.slice(2).every((n) => !n.task?.waits)).toBe(true)
+  open.delete(s.view)
+  const next = setup()
+  next.view.board = saved
+  full.why = 'Memory is full.'
+  await later(next.team)
+  expect(next.launched).toEqual([])
+  expect(waiting(next.view).map((n) => n.name)).toEqual(['One', 'Two', 'Three'])
+  full.why = ''
+  for (let i = 0; i < 4; i++) await later(next.team)
+  expect(next.launched.map((text) => text.split(':')[0])).toEqual(['One', 'Two', 'Three'])
+  expect(waiting(next.view)).toEqual([])
+})
+it("the person's helper program with no model picked starts on that program's own default", async () => {
+  const s = setup({ helper: { agent: 'codex' } })
+  s.view.available.push('codex')
+  // Found on a clean computer: a Claude manager, told to leave the program out, was refused ten
+  // times ("Specify --model") and did the work alone.
+  await s.start('One', '--reads', 'yes')
+  expect(s.of('One')).toMatchObject({ agent: 'codex', model: '', parent: 'Web' })
+  expect(s.launched).toEqual([expect.stringMatching(/^One: do One/)])
+  // An agent that switches the program itself still names the model.
+  await expect(s.start('Two', '--agent', 'codex', '--reads', 'yes')).rejects.toThrow(
+    'Specify --model when changing providers.'
+  )
+})
+
+it('managers and helpers open in a terminal like the Director', async () => {
+  for (const [settings, terminal] of [
+    [{}, true],
+    [{ realTerminal: false }, false]
+  ] as const) {
+    open.clear()
+    const { team, view } = setup(settings)
+    await team.route(
+      view.board.nodes[1],
+      'worker-start',
+      flags(['--task-title', 'Pond', '--spec', 'Fill it', '--reads', 'yes', '--model', 'haiku'])
+    )
+    expect(view.board.nodes.at(-1)!.interactive).toBe(terminal)
+  }
 })
