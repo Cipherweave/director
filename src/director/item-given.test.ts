@@ -98,14 +98,6 @@ describe('an item belongs to the helper started for it', () => {
     expect(n.task?.state).toBe('handed in')
     expect(board.areas[0].checks).toHaveLength(4)
   })
-  it('a line an earlier version made from its task goes when it marks an item itself', () => {
-    board.areas[0].checks.forEach((c) => (c.state = 'done'))
-    const n = start('Job 7', { add: 'Job 7' })
-    board.areas[0].checks.at(-1)!.auto = true
-    board.areas[0].checks[2].state = 'open'
-    checklist(board, n, flags(['--doing', 'Menu']))
-    expect(rows()).toEqual({ Header: 'done', Footer: 'done', Menu: 'doing', Login: 'done' })
-  })
   it('a helper that waits for its own command is at work; what still runs after it handed in is not', () => {
     const n = start('Menu', { item: 'Menu' })
     const command = chat('build', n.id, 3, { helper: 'Process', start: Date.now() })

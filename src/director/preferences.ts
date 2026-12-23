@@ -47,7 +47,6 @@ export type Preferences = {
   keep?: number
   /** Percent of memory kept free for the person's own programs (2 to 50); unset = default rule. */
   memoryFree?: number
-  teamTold?: boolean
 }
 export type TeamMode = 'automatic' | 'tell' | 'off'
 export type Team = { mode: TeamMode; atMost?: number; keep: number }
@@ -69,8 +68,7 @@ export const initial: Preferences = {
   done: false,
   minutes: 5,
   team: 'automatic',
-  keep: KEEP_DEFAULT,
-  teamTold: false
+  keep: KEEP_DEFAULT
 }
 export function validSettings(p: Preferences) {
   return (
@@ -138,9 +136,7 @@ export function roomShown(room: number, running: number, t: Team) {
     ? room
     : Math.max(0, Math.min(room, t.atMost - running))
 }
-export const FIRST_PUSH =
-  'Director now counts how many agents the computer can carry and tells your managers when items have no agent. It never invents work and never ends a running command. Choose how much it does by itself:'
 export const AUTOMATIC_LINE =
-  'Automatic: Director counts the room, tells your managers about items without an agent, queues starts that do not fit and holds helpers when memory is short.'
+  'Automatic: Director counts the room and queues starts that do not fit.'
 /** Every agent runs the program the same way: its own terminal, unless Real terminal is off. */
 export const inTerminal = (p?: Partial<Preferences>) => p?.realTerminal !== false

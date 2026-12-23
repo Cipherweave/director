@@ -21,7 +21,8 @@ const setLock = unix.F_SETLK
 func adopt() bool { return true }
 
 // remaining: the system knows only our direct children, and the guard is always one of them.
-func remaining(bool) bool { return len(children(os.Getpid())) > 0 }
+// A program that ended after the last reap is in no table any more, but its end is still to be told.
+func remaining(bool) bool { return untold != 0 || len(children(os.Getpid())) > 0 }
 
 func self() string {
 	exe, err := os.Executable()

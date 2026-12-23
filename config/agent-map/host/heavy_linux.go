@@ -1,13 +1,15 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"runtime"
-	"strconv"
-	"strings"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -18,22 +20,34 @@ const rssUnit = 1024
 func self() string { return "/proc/self/exe" }
 
 func readRoom() room {
-	m := numbers("/proc/meminfo", "MemAvailable", "MemTotal")
-	return room{free: m["MemAvailable"], total: m["MemTotal"], cores: runtime.NumCPU()}
+	m := numbers("/proc/meminfo", "MemAvailable", "MemTotal", "MemFree")
+	r := room{free: m["MemAvailable"], total: m["MemTotal"]}
+	if inWindows() {
+		r.held, r.windows = r.free-min(r.free, m["MemFree"]), windowsFree
+	}
+	return r
 }
 
-// busySeconds is the processor time the whole computer has used, waiting left out.
-func busySeconds() float64 {
-	b, _ := os.ReadFile("/proc/stat")
-	line, _, _ := strings.Cut(string(b), "\n")
-	sum := 0.0
-	// user nice system idle iowait irq softirq steal
-	for i, s := range strings.Fields(line) {
-		if n, err := strconv.ParseFloat(s, 64); err == nil && i != 4 && i != 5 && i < 9 {
-			sum += n
-		}
+var windowsAsked time.Time
+var windowsSaid uint64
+
+// windowsFree asks the helper for Windows that lies next to this program, every ten seconds at most.
+// 0: no answer.
+func windowsFree() uint64 {
+	if time.Since(windowsAsked) < 10*time.Second {
+		return windowsSaid
 	}
-	return sum / 100
+	exe, _ := os.Executable()
+	path := filepath.Join(filepath.Dir(exe), "../director.exe")
+	if own := os.Getenv("DIRECTOR_HEAVY_WINDOWS"); own != "" {
+		path = own
+	}
+	ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+	defer stop()
+	out, _ := exec.CommandContext(ctx, path, "--heavy-room").Output()
+	windowsAsked, windowsSaid = time.Now(), 0
+	fmt.Sscan(string(out), &windowsSaid)
+	return windowsSaid
 }
 
 // bindKeeper: the keeper hears when this process ends. The kernel means the thread that started

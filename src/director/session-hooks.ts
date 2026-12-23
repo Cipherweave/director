@@ -92,24 +92,16 @@ export function sessionHooks(
       return
     }
     if (!remember(node, f)) {
-      return subRoom.duplicate(f)
+      return
     }
     if (f.hook_event_name === 'SessionStart') {
       // A new or resumed chat already has its guide; compaction summed it up.
       return !child && f.source === 'compact' ? delivery?.role : undefined
     }
-    turns.note?.(f)
-    const word = f.hook_event_name === 'PreToolUse' ? await turns.edit?.(f) : undefined
-    if (word && typeof word !== 'string') {
-      return word
-    }
-    const room = await subRoom.hook(f)
-    if (room && 'deny' in room) {
-      return room
-    }
+    await subRoom.hook(f)
     await observer?.hook(f)
     if (f.hook_event_name === 'PreToolUse') {
-      return room ?? word
+      return
     }
     if (child || f.agent_id) {
       return

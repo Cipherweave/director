@@ -1,16 +1,11 @@
-import { expect, test, vi } from 'vitest'
+import { expect, test } from 'vitest'
 import { readFileSync } from 'node:fs'
 import * as items from './item-state'
 import * as board from './board'
 import * as team from './team'
 import * as notes from './team-note'
-import * as free from './free-work'
-import * as turn from './turn-note'
-import * as sync from './self-sync'
-import * as work from './open-work'
-import { selfSync as oldSync } from './fixtures/self-sync-before'
-import { board as fixture } from './free-work-fixture'
-import type { Board, View } from './shared'
+import { board as fixture } from './small-board-fixture'
+import type { View } from './shared'
 
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -72,11 +67,7 @@ test('every exported indexed reader accepts a deeply frozen board without writin
     'item-state': items,
     board,
     team,
-    'team-note': notes,
-    'free-work': free,
-    'turn-note': turn,
-    'self-sync': sync,
-    'open-work': work
+    'team-note': notes
   }
   let checked = 0
   for (const [file, exports] of Object.entries(modules)) {
@@ -92,35 +83,4 @@ test('every exported indexed reader accepts a deeply frozen board without writin
     }
   }
   expect(checked).toBeGreaterThan(20)
-})
-
-test('self sync and its immediate repeat match the previous rules across 800 changes', () => {
-  vi.useFakeTimers()
-  vi.setSystemTime(10000000)
-  let seed = 12
-  const random = (n: number) => {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
-    return seed % n
-  }
-  const current = sample(),
-    old = structuredClone(current)
-  for (let i = 0; i < 800; i++) {
-    const at = random(3),
-      state = ['open', 'doing', 'done'][random(3)] as 'open'
-    const patch = {
-      state,
-      waits: ['', 'until 2099-01-01', 'Owner: check reported work', 'Helper: work'][random(4)],
-      question: random(3) ? undefined : 'sample',
-      after: random(3) ? undefined : 'one',
-      started: random(2) ? undefined : 1,
-      ready: random(4) === 0
-    }
-    Object.assign(current.areas[0].checks[at], patch)
-    Object.assign(old.areas[0].checks[at], patch)
-    expect(sync.selfSync(current)).toBe(oldSync(old))
-    expect(current).toEqual(old)
-    expect(sync.selfSync(current)).toBe(oldSync(old))
-    expect(current).toEqual(old)
-  }
-  vi.useRealTimers()
 })

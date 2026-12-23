@@ -9,6 +9,7 @@ const PRINTED = 6 * DRAWN
 
 export function screenTail(drawn = DRAWN, printed = PRINTED) {
   let text = ''
+  let end = ''
   let cut = false
   const modes = new Map<string, string>()
   // What is in force now, which decides how much is worth keeping.
@@ -16,9 +17,11 @@ export function screenTail(drawn = DRAWN, printed = PRINTED) {
   const said = () => [...modes].map(([mode, on]) => `${ESC}[?${mode}${on}`).join('') + text
   return {
     feed(more: string) {
-      const from = Math.max(0, text.length - 16)
       text += more
-      for (const [, list, on] of text.slice(from).matchAll(MODE)) {
+      // Never read `text` itself here: that copies all of it, for every small part.
+      const recent = end + more
+      end = recent.slice(-16)
+      for (const [, list, on] of recent.matchAll(MODE)) {
         if (list.split(';').some((m) => m === '1049' || m === '47' || m === '1047')) {
           whole = on === 'h'
         }

@@ -5,7 +5,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"runtime"
 	"strconv"
 	"syscall"
 
@@ -22,7 +21,7 @@ func readRoom() room {
 	if err != nil || percent > 100 {
 		percent = 0
 	}
-	return room{free: total / 100 * uint64(percent), total: total, cores: runtime.NumCPU()}
+	return room{free: total / 100 * uint64(percent), total: total}
 }
 
 // ownerMark names the keeper's handle that closes when the step's owner ends.

@@ -89,7 +89,7 @@ export function observeAgents(entries: () => Entry[], update: () => void) {
     }
     return null
   })
-  return teamWatch(entries, update)
+  return teamWatch(entries)
 }
 export function closeTabs(list: Entry[]) {
   for (const entry of list) {

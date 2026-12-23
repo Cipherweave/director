@@ -105,9 +105,10 @@ export function received(line: string): { at: number; text: string } | undefined
   return { at: Date.parse(row.timestamp) || 0, text: words(into).join('\n') }
 }
 
-/** Which of these hand-overs the saved chat shows. Undefined when it could not be read. */
+/** Which of these hand-overs the saved chat shows. Undefined when not one line of it can be read. */
 export async function shownIn(path: string, owed: Owed[]) {
   const left = owed.map((o) => new Set(o.lines))
+  let readable = false
   try {
     const { size } = await stat(path)
     const lines = createInterface({
@@ -119,6 +120,7 @@ export async function shownIn(path: string, owed: Owed[]) {
       if (!row) {
         continue
       }
+      readable = true
       owed.forEach((o, i) => {
         if (row.at >= o.at - SLACK) {
           left[i].forEach((l) => row.text.includes(l) && left[i].delete(l))
@@ -128,7 +130,7 @@ export async function shownIn(path: string, owed: Owed[]) {
   } catch {
     return
   }
-  return { gone: owed.filter((_, i) => !left[i].size), left }
+  return readable ? { gone: owed.filter((_, i) => !left[i].size), left } : undefined
 }
 
 /** Looks at one parent's chat: what it shows is forgotten, what is overdue is marked to go again. */

@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto'
 import type { MapArea, MapCheck } from '../shared/agent-map/types'
 import { matching } from './item-words'
 import { sections, todo } from './item-state'
+import { quoted } from './quoted'
 import type { Board, Chat } from './shared'
 
 /** Begun again: what was said of it before no longer counts. */
@@ -44,7 +45,7 @@ export function unlink(item: MapCheck, helper: Chat) {
 
 /**
  * The rows a start names, found before the helper starts so a wrong name refuses the start. The
- * app guesses no row: a helper without one is said to its manager (turn-note.ts).
+ * app guesses no row.
  */
 export function itemFor(board: Board, parent: Chat, { item, items, add }: Ask) {
   const areas = parent.depth <= 1 ? sections(board, parent) : []
@@ -70,13 +71,17 @@ export function itemFor(board: Board, parent: Chat, { item, items, add }: Ask) {
 }
 
 /**
- * It marked another item itself: the line an earlier version of the app made from its task is not
- * needed.
+ * The rows an agent is on, in one line, for whoever started it or hears of it: as they stand in
+ * the checklist, so an old line is seen. The app changes none itself.
  */
-export function dropMade(board: Board, n: Chat, marked: MapCheck) {
-  for (const area of board.areas) {
-    area.checks = area.checks.filter(
-      (c) => c === marked || !c.auto || c.state === 'done' || c.given?.join() !== n.id
-    )
-  }
+export function rowLine(board: Board, n: Chat) {
+  const rows = board.areas
+    .flatMap((a) => a.checks)
+    .filter((c) => c.state !== 'done' && (c.given?.includes(n.id) || c.id === n.workingItem))
+    .map((c) => {
+      const mark = c.failed ? 'failed' : c.ready ? 'ready' : c.state
+      return `${quoted(c.text, 60)} (${mark}${c.progress ? `: ${quoted(c.progress, 60)}` : ''})`
+    })
+  const more = rows.length > 3 ? ` and ${rows.length - 3} more` : ''
+  return rows.length ? `Checklist: ${rows.slice(0, 3).join(', ')}${more}` : undefined
 }

@@ -201,7 +201,7 @@ export function rest(view: View) {
           ['Working', 'Waiting for you'].includes(n.state) ||
           unfinished(view.board, n)
         n.state = 'Paused'
-        n.line = n.rest?.words ?? ''
+        n.line = ''
         n.screen = undefined
         n.ready = false
       } else if (n.question || ['Working', 'Waiting for you', 'Starting'].includes(n.state)) {

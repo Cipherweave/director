@@ -47,7 +47,7 @@ func newBench(t *testing.T) bench {
 
 func (b bench) helper(args ...string) *exec.Cmd {
 	cmd := exec.Command(self(), args...)
-	cmd.Env = append(os.Environ(), "HOST_TEST=1", "DIRECTOR_HEAVY_FOLDER="+b.dir, "LOG="+b.log)
+	cmd.Env = append(os.Environ(), "HOST_TEST=1", "DIRECTOR_HEAVY_FOLDER="+b.dir, "LOG="+b.log, "DIRECTOR_HEAVY_WINDOWS="+b.windows())
 	cmd.SysProcAttr = endsWithUs()
 	// A program left behind holds the output open: that must fail, not wait for ever.
 	cmd.WaitDelay = 10 * time.Second
@@ -99,6 +99,19 @@ func (b bench) known(script string, r run1) {
 	q.learn(r, true)
 }
 
+// large says that a command took so much that no second one fits beside it.
+func (b bench) large(script string) string {
+	b.known(script, run1{readRoom().free / 2})
+	return script
+}
+
+// windows is a Windows with much free memory.
+func (b bench) windows() string {
+	name := filepath.Join(b.dir, "windows")
+	os.WriteFile(name, []byte("#!/bin/sh\necho 99999999999\n"), 0o700)
+	return name
+}
+
 func gone(pid int) bool { _, ok := birth(pid); return !ok }
 func code(cmd *exec.Cmd) int {
 	cmd.Wait()
@@ -139,7 +152,7 @@ func TestThreeInOrderOneAtATime(t *testing.T) {
 	var steps []*exec.Cmd
 	var said []*bytes.Buffer
 	for _, n := range []string{"1", "2", "3"} {
-		c, s := b.step("echo in" + n + " >> $LOG; sleep 0.8; echo out" + n + " >> $LOG")
+		c, s := b.step(b.large("echo in" + n + " >> $LOG; sleep 0.8; echo out" + n + " >> $LOG"))
 		steps, said = append(steps, c), append(said, s)
 	}
 	for i, c := range steps {
@@ -157,11 +170,12 @@ func TestThreeInOrderOneAtATime(t *testing.T) {
 	}
 }
 
-func TestTenAtTheSameMomentNeverOverlap(t *testing.T) {
+func TestTenLargeOnesAtTheSameMomentNeverOverlap(t *testing.T) {
 	b := newBench(t)
 	steps := []*exec.Cmd{}
+	script := b.large("mkdir $LOG.one || echo two >> $LOG; sleep 0.1; rmdir $LOG.one; echo ran >> $LOG")
 	for range 10 {
-		c := b.helper("orchestration", "heavy", "--", "bash", "-c", "mkdir $LOG.one || echo two >> $LOG; sleep 0.1; rmdir $LOG.one; echo ran >> $LOG")
+		c := b.helper("orchestration", "heavy", "--", "bash", "-c", script)
 		if c.Start() != nil {
 			t.Fatal("not started")
 		}
@@ -179,9 +193,9 @@ func TestTenAtTheSameMomentNeverOverlap(t *testing.T) {
 
 func TestAKilledWaiterLeaves(t *testing.T) {
 	b := newBench(t)
-	first, _ := b.step("sleep 2; echo first >> $LOG")
-	second, _ := b.step("echo second >> $LOG")
-	third, said := b.step("echo third >> $LOG")
+	first, _ := b.step(b.large("sleep 2; echo first >> $LOG"))
+	second, _ := b.step(b.large("echo second >> $LOG"))
+	third, said := b.step(b.large("echo third >> $LOG"))
 	time.Sleep(400 * time.Millisecond)
 	second.Process.Kill()
 	second.Wait()
@@ -195,22 +209,18 @@ func TestAKilledWaiterLeaves(t *testing.T) {
 	}
 }
 
-func TestAShortBuildPassesALongTest(t *testing.T) {
+func TestTwoThatFitRunTogether(t *testing.T) {
 	b := newBench(t)
-	mb := uint64(1 << 20)
-	test, second, build := "echo test >> $LOG; sleep 6; echo tested >> $LOG", "echo second >> $LOG", "echo build >> $LOG"
-	b.known(test, run1{50 * mb, 14, 1200})
-	b.known(second, run1{50 * mb, 14, 1200})
-	b.known(build, run1{50 * mb, 10, 2})
-	long, _ := b.step(test)
-	b.until("the test runs", b.logged("test"))
-	waits, _ := b.step(second)
-	short, said := b.step(build)
-	if got := code(short); got != 0 || b.read() != "test\nbuild\n" {
-		t.Errorf("gave %d: %q, it said %q", got, b.read(), said)
+	script := func(me, other string) string {
+		return "echo " + me + " >> $LOG; for i in $(seq 100); do grep -q " + other + " $LOG && exit 0; sleep 0.1; done; exit 1"
 	}
-	if code(long) != 0 || code(waits) != 0 || b.read() != "test\nbuild\ntested\nsecond\n" {
-		t.Errorf("then: %q", b.read())
+	one, two := script("one", "two"), script("two", "one")
+	b.known(one, run1{50 << 20})
+	b.known(two, run1{50 << 20})
+	first, _ := b.step(one)
+	second, _ := b.step(two)
+	if code(first) != 0 || code(second) != 0 {
+		t.Errorf("they did not run at the same time: %q", b.read())
 	}
 }
 
@@ -223,8 +233,8 @@ func TestAStepInsideAStepDoesNotWaitForItself(t *testing.T) {
 		t.Errorf("gave %d: %q %q", got, b.read(), said)
 	}
 	// The mark of a step that is over does not let anybody pass.
-	holder, _ := b.step("sleep 1.5; echo holder >> $LOG")
-	late := b.helper("orchestration", "heavy", "--", "bash", "-c", "echo late >> $LOG")
+	holder, _ := b.step(b.large("sleep 1.5; echo holder >> $LOG"))
+	late := b.helper("orchestration", "heavy", "--", "bash", "-c", b.large("echo late >> $LOG"))
 	late.Env = append(late.Env, turnMark+"=12345")
 	if code2(late) != 0 || code(holder) != 0 || b.read() != "inner\nholder\nlate\n" {
 		t.Errorf("%q", b.read())
@@ -269,7 +279,7 @@ func TestTheAppIsToldThePlannedSize(t *testing.T) {
 	}
 	// Another process reads it, as the host does: its own open file cannot take the lock.
 	rows := heavyRows()
-	if len(rows) != 1 || rows[0]["need"] != uint64(5<<20)+gib {
+	if len(rows) != 1 || rows[0]["need"] != uint64(5<<20) {
 		t.Errorf("%v", rows)
 	}
 }

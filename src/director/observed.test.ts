@@ -146,7 +146,7 @@ describe('background processes on the map', () => {
     const follow = jobs()
     const frames = follow(
       [
-        { pid: 10, ppid: 1, start: 1, top: true, cmd: 'bash /home/u/bin/cxm.sh sol brief.md' },
+        { pid: 10, ppid: 1, start: 1, top: true, cmd: 'bash /home/u/bin/helper.sh sol brief.md' },
         { pid: 11, ppid: 10, start: 2, cmd: 'node /x/codex exec -m gpt-6.2-sol "Do it."' },
         { pid: 12, ppid: 11, start: 3, cmd: '/x/vendor/codex exec -m gpt-6.2-sol "Do it."' }
       ],
@@ -262,7 +262,7 @@ describe('a background task is named by the sentence its agent gave it', () => {
   it('names a worker by the call it runs in, else by its task', () => {
     const known = calls()
     const follow = jobs(known)
-    const command = 'bash cxm.sh sol brief.md'
+    const command = 'bash helper.sh sol brief.md'
     known.note(bash('t4', command, 'Second opinion on the map', true))
     const frames = follow(
       [

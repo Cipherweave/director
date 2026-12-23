@@ -4,9 +4,6 @@ import { largeBoard } from './fixtures/board-speed'
 import { mapBoard } from './board'
 import { teamNote } from './team-note'
 import { teamList } from './team'
-import { freeBy } from './free-work'
-import { turnNote } from './turn-note'
-import { selfSync } from './self-sync'
 
 test('measures a generated large board through its change readers', () => {
   const board = largeBoard()
@@ -18,15 +15,12 @@ test('measures a generated large board through its change readers', () => {
     read()
     parts[name] = performance.now() - start
   }
-  time('selfSync', () => selfSync(board, now))
   time('window', () => mapBoard(board, now))
   time('notes', () =>
     agents.forEach((n) => {
       teamNote(board, n, now)
-      turnNote(board, n, now)
     })
   )
-  time('freeWork', () => freeBy(board, agents))
   time('team', () => teamList(board, agents[0]))
   const total = Object.values(parts).reduce((a, b) => a + b, 0)
   const result = { parts, total, longestBlock: total, bytes: JSON.stringify(board).length }

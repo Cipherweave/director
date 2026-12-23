@@ -56,8 +56,6 @@ export type MapCheck = {
   assignee?: string
   /** The helpers started for it. It is worked on exactly while one of them works. */
   given?: string[]
-  /** Made by the app from the task of a helper no item was named for. */
-  auto?: boolean
   why?: string
   doneWhen?: string
   /** Explicit failure and its reason, kept until work begins again or finishes. */
@@ -85,11 +83,7 @@ export type MapCheck = {
   marked?: number
   /** Nobody can go on with it now: a person is needed ("Sam: the price"). */
   waits?: string
-  /**
-   * Who set the wait and when. A wait is a claim, not a fact: it clears by itself when the one it
-   * waits for acts, when its setter reports again without saying it again, or when its setter is
-   * gone (self-sync.ts).
-   */
+  /** Who set the wait and when. It stands until an agent clears it or marks the row anew. */
   waitsBy?: string
   waitsAt?: number
   /** The words of the item that comes first. */

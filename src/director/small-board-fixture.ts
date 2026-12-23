@@ -1,14 +1,14 @@
-// A small board for the tests of free-work and push.
-import type { Mark } from './free-work'
+// A small board for tests.
+import type { MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
 
 export const board = (
-  checks: Partial<Mark>[],
+  checks: Partial<MapCheck>[],
   nodes: Partial<Chat>[] = [],
-  more: { id: string; manager?: string; checks: Partial<Mark>[] }[] = []
+  more: { id: string; manager?: string; checks: Partial<MapCheck>[] }[] = []
 ) => {
   const base = { messages: [], agent: 'claude', completedTurn: true }
-  const item = (c: Partial<Mark>, i: number) => ({
+  const item = (c: Partial<MapCheck>, i: number) => ({
     id: c.id ?? `i${i}`,
     text: c.text ?? `Item ${'abcdefgh'[i]}`,
     state: 'open',

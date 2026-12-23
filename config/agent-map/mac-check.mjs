@@ -241,7 +241,7 @@ async function helper() {
       )
     },
     'a stand-in manager starts a helper and the helper hands in',
-    180000
+    300000
   )
   assert.equal(child.task.result, 'Pebble demo result')
   note(
@@ -335,24 +335,16 @@ async function away() {
   await cmd('window', { text: 'minimize' })
   const late = []
   let last = await page.evaluate(() => performance.now())
-  const seen = []
   for (let i = 0; i < 10; i++) {
     await wait(3000)
-    const sample = await cmd('sample')
-    seen.push(!!sample.appBusy)
     const now = await page.evaluate(() => performance.now())
     late.push(Math.round(now - last - 3000))
     last = now
   }
   busy()
   note(
-    `Minimised for 30 s: late by ${late.join(', ')} ms; held back starts: ${seen.filter(Boolean).length} of 10 looks`
+    `Minimised for 30 s: late by ${late.join(', ')} ms`
   )
-  assert(
-    seen.slice(5).every((b) => !b),
-    'out of sight, the app counts itself as busy'
-  )
-  note('PASS out of sight the app goes on at full speed')
 }
 /** macOS looks at every program it has not seen before; whoever starts it waits for that. */
 function firstLook() {

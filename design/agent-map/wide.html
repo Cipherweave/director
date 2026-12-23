@@ -2467,7 +2467,7 @@ textarea{resize:none;outline:none;display:block;width:100%;height:3rem;color:var
 .am-tree{max-height:70%;flex-shrink:2}
 .am-list{flex:1 1 30%;min-height:min(30%,150px)}
 .am-team{font:12.5px/20px Geist,sans-serif}.am-team svg{flex:none}.am-team .am-toolbar{font-size:14px}@media(max-width:760px){.am-team .short{display:inline-flex}}
-/* manager review 2C (12-17): adopt these in the app */
+/* text sizes and room around the marks */
 .am-team{--text-xs:11.5px;--text-sm:14px;--text-2xs:11px}
 .am-team small{font-size:11.5px}
 @media(min-width:1900px){.am-scroll{zoom:1.2}}
@@ -2475,14 +2475,14 @@ textarea{resize:none;outline:none;display:block;width:100%;height:3rem;color:var
 .am-team .am-box>button{width:16px;height:16px;min-width:0;min-height:0;margin:0}
 .am-team .am-task{line-height:28px}.am-team .am-box{align-self:center}
 
-/* manager review 2D (12-17): one icon size, one line weight, no dots in the shimmer */
+/* one icon size, one line weight, no dots in the shimmer */
 .am-team .am-box svg,.am-team .am-box button svg{width:16px!important;height:16px!important}
 .am-team .am-box>button{display:grid;place-items:center;padding:0}
 .am-team .am-box>button svg{width:12px!important;height:12px!important}
 
-/* manager review 2E (12-17): no fill behind the open agent (it reads as a box): its name is bright, the others rest a little */
+/* no fill behind the open agent (it reads as a box): its name is bright, the others rest a little */
 
-/* 12-17: chat 40%, agent map 40%, checklist 20% as its own column on the right; under 1100 px the checklist goes back under the map */
+/* chat 40%, agent map 40%, checklist 20% as its own column on the right; under 1100 px the checklist goes back under the map */
 @media(min-width:1100px){
 main{grid-template-columns:minmax(0,2fr) minmax(0,3fr)!important}
 .am-scroll{flex-direction:row!important;align-items:stretch}
@@ -2499,7 +2499,7 @@ main{grid-template-columns:minmax(0,2fr) minmax(0,3fr)!important}
 }
 @media(min-width:1900px){.am-list .am-title{height:33.334px;font-size:11.667px}.am-list .am-title svg{width:15px;height:15px}}
 @media(min-width:1900px) and (max-width:2299px){.am-scroll{zoom:1}.am-list .am-title{height:40px;font-size:14px}}
-/* 2F (12-17 16:15): equal header lines, indent, hover, limits and computer */
+/* 2F: equal header lines, indent, hover, limits and computer */
 main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:border-box!important;height:48px!important;min-height:48px!important;padding-top:0!important;padding-bottom:0!important;border-bottom:1px solid var(--border)}
 .am-team .am-toolbar,.am-team .am-title,.sys-h{font-size:14px!important}
 @media(min-width:2300px){.am-list .am-title{height:40px!important;min-height:40px!important;border-bottom-width:.8334px;font-size:11.667px!important}}
@@ -2554,7 +2554,7 @@ main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:bo
 .am-task:before{right:0}
 /* one unbroken line from a manager to its first helper */
 
-/* 16:50: Computer runs along the bottom of the map, Limits under the checklist; one strip, the column line goes straight through */
+/* Computer runs along the bottom of the map, Limits under the checklist; one strip, the column line goes straight through */
 .sys{container-type:normal;display:block}.sys-a,.sys-c{container-type:inline-size;min-width:0}
 @media(min-width:1100px){
 .sys{position:relative!important;right:auto;bottom:auto;width:auto;max-height:52%!important;flex:none;display:grid;grid-template-columns:66.667% 33.333%;border-left:0;overflow:auto}
@@ -2609,7 +2609,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 @media(min-width:2300px){.am-detail{zoom:1.12;--z:1.12}}
 @media(prefers-reduced-motion:reduce){.am-detail{animation:none!important}.am-detail rect{animation:none!important}}
 
-/* 2I: he chose the two by two gauges with the limits one under the other, at every size */
+/* two by two gauges, and the limits one under the other, at every size */
 @container(min-width:800px){.sys-grid{grid-template-columns:1fr 1fr;gap:12px 32px}}
 .sys-c .sys-l{grid-template-columns:1fr!important}
 /* finished teams close, the rest glides; in the end only the Director stays */
@@ -2617,7 +2617,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 .am-team .am-task .am-text{flex:0 1 auto}
 .am-detail footer button[data-slot]{height:28px!important;padding:0 8px!important;font:500 12.5px/1 Geist,sans-serif!important;border-radius:7px!important}
 
-/* 2J (he: the grey slab looks like AI slop): thin bars, one per sample, no fill, no stretched line */
+/* thin bars, one per sample, no fill, no stretched line */
 .sys-s{height:24px!important;margin-top:4px;overflow:hidden;cursor:default}
 .sys-s rect{fill:color-mix(in srgb,var(--foreground) 24%,var(--background));transform-box:fill-box;transform-origin:bottom}
 .sys-s rect.now{fill:var(--c)}.sys-s rect[data-on]{fill:var(--foreground)}
@@ -2633,7 +2633,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 
 /* an area that is not being worked on keeps its mark, quiet, so the names line up */
 
-/* 18:35: stretch the panes. Three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
+/* stretch the panes: three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
 .drag{position:fixed;z-index:60;touch-action:none;background:transparent}
 .drag:after{content:"";position:absolute;background:var(--foreground);opacity:0;transition:opacity 120ms ease}
 .drag.x{width:9px;margin-left:-4px;cursor:col-resize}.drag.x:after{left:4px;top:0;bottom:0;width:1px}
@@ -2650,11 +2650,11 @@ main[data-cut]{grid-template-columns:minmax(0,calc(var(--chat)*1%)) minmax(0,1fr
 }
 @media(max-width:1099px){.drag{display:none}}
 
-/* 18:50: the line between chat and map is the same line as every other one (it was the page colour showing through a gap, nearly white in light) */
+/* the line between chat and map is the same line as every other one: no page colour shows through a gap */
 main{gap:0!important}main>aside{border-left:1px solid var(--border)}
 @media(max-width:1099px){main>aside{border-left:0;border-top:1px solid var(--border)}}
 
-/* 18:55: managers started by hand stay on until removed */
+/* managers started by hand stay on until removed */
 .am-team .am-add[data-slot]{gap:4px}.am-team .am-add svg{width:14px;height:14px}
 .am-new-manager{width:min(320px,calc(100vw - 16px))!important;left:auto!important;display:grid;gap:10px;padding:14px 16px 12px!important}
 .am-new-manager>strong{font-size:14px}
@@ -4785,7 +4785,7 @@ function build(team){const sys=el("div","sys");
   a.r.forEach(([n,v,when,warn])=>{const r=el("div","sys-r"),q=el("p"),m=el("div","sys-m"),i=el("i"),s=el("span");s.append(el("b","",(100-v)+"% used")," · ",el(warn?"em":"span","",when));q.append(el("span","",n),s);i.style.width=(100-v)+"%";i.style.setProperty("--c",left(v));m.append(i);r.append(q,m);x.append(r)});l.append(x)});b2.append(l);
  const sa=el("div","sys-a"),sc=el("div","sys-c");sa.append(h1,b1);sc.append(h2,b2);sys.append(sa,sc);document.body.append(tip);team.append(sys);
  const fit=()=>team.style.setProperty("--sysh",sys.offsetHeight/(innerWidth>=2300?1.2:1)+"px");new ResizeObserver(fit).observe(sys);addEventListener("resize",fit);fit();
- const base={Memory:86,CPU:34,GPU:12},amp={Memory:1.2,CPU:16,GPU:7};setInterval(()=>{if(document.hidden)return;D.forEach(d=>{if(!(d.k in base))return;const n=Math.max(2,Math.min(99,d.v+(base[d.k]-d.v)*.45+(Math.random()-.5)*amp[d.k]));if(d.k==="Memory")d.free=((100-n)/100*23.8).toFixed(1)+" GB free";d.add(n)})},2000);
+ const base={Memory:86,CPU:34,GPU:12},amp={Memory:1.2,CPU:16,GPU:7};setInterval(()=>{if(document.hidden)return;D.forEach(d=>{if(!(d.k in base))return;const n=Math.max(2,Math.min(99,d.v+(base[d.k]-d.v)*.45+(Math.random()-.5)*amp[d.k]));if(d.k==="Memory")d.free=((100-n)/100*32).toFixed(1)+" GB free";d.add(n)})},2000);
  go.onclick=()=>{go.disabled=true;go.textContent="";const s=sv("svg",{viewBox:"0 0 16 16",fill:"currentColor"});[[1,9,0],[9,9,.25],[1,1,.5],[9,1,.75]].forEach(([x,y,t])=>{const r=sv("rect",{x,y,width:6,height:6,rx:1});r.style.animationDelay=t+"s";s.append(r)});go.append(s,"Optimizing");
   const tell=d=>dispatchEvent(new CustomEvent("speed",{detail:d}));
   const st=[["Looking at what is running",""],["Closing 3 finished servers",""],["Clearing old test data",""]];let i=0;const step=()=>{if(i<st.length){const x=st[i++];nb.textContent=x[0];ns.textContent="Speed is working";tell({start:i===1,text:x[0]});if(i===3){base.Memory=61;D[0].add(61)}setTimeout(step,2600)}else{nb.textContent="Room for 4 more agents";ns.textContent="Freed 5.9 GB";tell({done:true,text:"Freed 5.9 GB",say:"Speed freed 5.9 GB. There is room for 4 more agents now."});go.disabled=false;go.textContent="Optimize"}};step()}}

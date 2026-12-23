@@ -2,18 +2,17 @@
 import type * as Fs from 'node:fs'
 import { expect, it, vi } from 'vitest'
 import { comeback } from './comeback'
-import { selfSync } from './self-sync'
 import type { MapCheck } from '../shared/agent-map/types'
-import type { Board, View } from './shared'
+import type { View } from './shared'
 
-const COMMIT = 'ea9ba84f'
+const COMMIT = 'a1b2c3d4'
 vi.mock('node:fs', async (load) => {
   const fs = await load<typeof Fs>()
   // What a packaged build carries beside its program: the commits it holds.
   const identity = JSON.stringify({
     version: '1.0.0',
-    commit: 'ea9ba84f'.padEnd(40, '0'),
-    commits: ['ea9ba84f'.padEnd(40, '0')],
+    commit: 'a1b2c3d4'.padEnd(40, '0'),
+    commits: ['a1b2c3d4'.padEnd(40, '0')],
     versions: [],
     dirty: false
   })
@@ -46,7 +45,6 @@ it('a start after an install of the build that holds a row’s commit leaves the
     () => {},
     () => view
   ).open([{ view, host: {} as never }], 'old-build')
-  selfSync(board as unknown as Board)
   expect(finished).toEqual(before)
   expect([waiting.ready, waiting.state]).toEqual([undefined, 'doing'])
   vi.unstubAllEnvs()

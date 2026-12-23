@@ -36,7 +36,7 @@ vi.mock('./ubuntu-calls', async (actual) => {
   })
   return { ...real, guestRunner: () => runner, disposeGuestRunners: () => runner.dispose() }
 })
-import { git, project } from './copies'
+import { git } from './copies'
 import { innerGitInUbuntu } from './git-run'
 import { disposeGuestRunners } from './ubuntu-calls'
 
@@ -58,12 +58,11 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-it('20 git calls and a project look start one process, and no wsl.exe of their own', async () => {
+it('20 git calls start one process, and no wsl.exe of their own', async () => {
   for (let i = 0; i < 20; i++) {
     const r = await git(dir, 'rev-parse', '--show-toplevel')
     expect(r).toEqual({ code: 0, out: `${dir}\n`, error: '' })
   }
-  expect(await project(dir)).toMatchObject({ copies: true, top: dir, sub: '' })
   expect((await git(dir, 'cat-file', '-e', 'HEAD:nothing')).code).not.toBe(0)
   expect(count).toEqual({ loops: 1, direct: 0 })
 })

@@ -28,7 +28,6 @@ it('a manager answers while a helper works and a command runs: woken within seco
   keepAnswer(m, 'The disk has 90 GB free now.', t0)
   const text = pendingFor(w.board, w.d, SOON)!.text
   expect(text).toContain('Computer answered just now: “The disk has 90 GB free now.”')
-  expect(text).toContain('Helpers: 1 working.')
 })
 
 it('two answers before the parent reads: both, oldest first, once each', () => {

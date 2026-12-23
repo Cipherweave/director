@@ -1,5 +1,4 @@
 import type { MapCheck } from '../shared/agent-map/types'
-import { dropMade } from './item-given'
 import { givenTo, todo } from './item-state'
 import type { Board, Chat } from './shared'
 
@@ -25,8 +24,8 @@ export function mark(
   if (todo(item)) {
     throw new Error('Use the program’s own todo tool to edit this item.')
   }
-  // Only the Director ticks done. For everyone else finished means: waiting for the check.
-  if (state === 'done' && n.parent) {
+  // A helper keeps no section: its done is ready, for its manager to see.
+  if (state === 'done' && n.depth >= 2) {
     state = 'open'
     ready = true
   }
@@ -37,7 +36,7 @@ export function mark(
       owner.health = { ...owner.health, reopened: (owner.health?.reopened ?? 0) + 1 }
     }
   }
-  item.proof = state === 'done' ? proof : undefined
+  item.proof = (state === 'done' && proof) || undefined
   item.completed = state === 'done' ? Date.now() : undefined
   item.progress = progress || item.progress
   if (state === 'doing' || state === 'done' || ready) {
@@ -79,9 +78,6 @@ export function mark(
     // A helper moves only by its own mark: a note from above does not move it.
     if (owner && (owner.kept || !owner.parent || owner === n)) {
       owner.workingItem = item.id
-    }
-    if (n.depth >= 2) {
-      dropMade(board, n, item)
     }
   }
   item.revision++

@@ -1,4 +1,4 @@
-/* 2F (12-17 16:15): equal header lines, indent, hover, limits and computer */
+/* Equal header lines, indent, hover, limits and computer */
 main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:border-box!important;height:48px!important;min-height:48px!important;padding-top:0!important;padding-bottom:0!important;border-bottom:1px solid var(--border)}
 .am-team .am-toolbar,.am-team .am-title,.sys-h{font-size:14px!important}
 @media(min-width:2300px){.am-list .am-title{height:40px!important;min-height:40px!important;border-bottom-width:.8334px;font-size:11.667px!important}}
@@ -53,7 +53,7 @@ main section>header,.am-team>.am-toolbar,.am-list .am-title,.sys-h{box-sizing:bo
 .am-task:before{right:0}
 /* one unbroken line from a manager to its first helper */
 
-/* 16:50: Computer runs along the bottom of the map, Limits under the checklist; one strip, the column line goes straight through */
+/* Computer runs along the bottom of the map, Limits under the checklist; one strip, the column line goes straight through */
 .sys{container-type:normal;display:block}.sys-a,.sys-c{container-type:inline-size;min-width:0}
 @media(min-width:1100px){
 .sys{position:relative!important;right:auto;bottom:auto;width:auto;max-height:52%!important;flex:none;display:grid;grid-template-columns:66.667% 33.333%;border-left:0;overflow:auto}
@@ -108,7 +108,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 @media(min-width:2300px){.am-detail{zoom:1.12;--z:1.12}}
 @media(prefers-reduced-motion:reduce){.am-detail{animation:none!important}.am-detail rect{animation:none!important}}
 
-/* 2I: he chose the two by two gauges with the limits one under the other, at every size */
+/* two by two gauges, and the limits one under the other, at every size */
 @container(min-width:800px){.sys-grid{grid-template-columns:1fr 1fr;gap:12px 32px}}
 .sys-c .sys-l{grid-template-columns:1fr!important}
 /* finished teams close, the rest glides; in the end only the Director stays */
@@ -116,7 +116,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 .am-team .am-task .am-text{flex:0 1 auto}
 .am-detail footer button[data-slot]{height:28px!important;padding:0 8px!important;font:500 12.5px/1 Geist,sans-serif!important;border-radius:7px!important}
 
-/* 2J (he: the grey slab looks like AI slop): thin bars, one per sample, no fill, no stretched line */
+/* thin bars, one per sample, no fill, no stretched line */
 .sys-s{height:24px!important;margin-top:4px;overflow:hidden;cursor:default}
 .sys-s rect{fill:color-mix(in srgb,var(--foreground) 24%,var(--background));transform-box:fill-box;transform-origin:bottom}
 .sys-s rect.now{fill:var(--c)}.sys-s rect[data-on]{fill:var(--foreground)}
@@ -132,7 +132,7 @@ header .reload[data-slot]{height:28px;padding:0 10px;border-radius:7px;font:500 
 
 /* an area that is not being worked on keeps its mark, quiet, so the names line up */
 
-/* 18:35: stretch the panes. Three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
+/* stretch the panes: three thin drag lines: chat | map, map | checklist, and the top of the Computer strip */
 .drag{position:fixed;z-index:60;touch-action:none;background:transparent}
 .drag:after{content:"";position:absolute;background:var(--foreground);opacity:0;transition:opacity 120ms ease}
 .drag.x{width:9px;margin-left:-4px;cursor:col-resize}.drag.x:after{left:4px;top:0;bottom:0;width:1px}
@@ -149,11 +149,11 @@ main[data-cut]{grid-template-columns:minmax(0,calc(var(--chat)*1%)) minmax(0,1fr
 }
 @media(max-width:1099px){.drag{display:none}}
 
-/* 18:50: the line between chat and map is the same line as every other one (it was the page colour showing through a gap, nearly white in light) */
+/* the line between chat and map is the same line as every other one: no page colour shows through a gap */
 main{gap:0!important}main>aside{border-left:1px solid var(--border)}
 @media(max-width:1099px){main>aside{border-left:0;border-top:1px solid var(--border)}}
 
-/* 18:55: managers started by hand stay on until removed */
+/* managers started by hand stay on until removed */
 .am-team .am-add[data-slot]{gap:4px}.am-team .am-add svg{width:14px;height:14px}
 .am-new-manager{width:min(320px,calc(100vw - 16px))!important;left:auto!important;display:grid;gap:10px;padding:14px 16px 12px!important}
 .am-new-manager>strong{font-size:14px}

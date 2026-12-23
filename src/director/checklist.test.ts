@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { checklist } from './checklist'
 import { matching } from './item-words'
-import { turnNote } from './turn-note'
 import { itemWords } from '../shared/agent-map/layers'
 import { areaAtWork, itemMark } from './item-state'
 import { flags } from './commands'
@@ -93,26 +92,6 @@ describe('every state of an agent against every state of an item', () => {
   })
 })
 
-describe('what an agent is told, through hooks that run anyway', () => {
-  it('gets its open items as a turn starts, with one line that marks one', () => {
-    const { board, m, d } = setup({}, [
-      item('Late quotes', { state: 'doing', progress: 'Reading' }),
-      item('Replay the open'),
-      item('Built', { ready: true }),
-      item('Old', { state: 'done' })
-    ])
-    const note = turnNote(board, m)!
-    expect(note).toContain('- Late quotes (in work: “Reading”)')
-    expect(note).toContain('- Replay the open')
-    expect(note).toContain('--doing, --ready or --failed "words of the item"')
-    expect(note).not.toContain('Old')
-    expect(note.length).toBeLessThan(700)
-    // Nobody stands behind the finished one: the Director is the next to look at it.
-    expect(turnNote(board, d)).toContain('Finished, waits for your check:\n- Built')
-    expect(turnNote(board, node('h', 'Prices'))).toBeUndefined()
-  })
-})
-
 describe('marking by words', () => {
   const list = [
     item('Late quotes never replace newer ones'),
@@ -141,11 +120,7 @@ describe('marking by words', () => {
       state: 'open',
       ready: true
     })
-    expect(() => run(m, '--done "open the doors"')).toThrow(/proof/)
-    // A manager's "done" is still "finished, waiting for the check": only the Director ticks it.
     run(m, '--done "replay" --proof "Ran it"')
-    expect(area.checks[1]).toMatchObject({ state: 'open', ready: true })
-    run(d, '--done "replay" --proof "Ran it"')
     expect(area.checks[1]).toMatchObject({ state: 'done', ready: undefined, proof: 'Ran it' })
     // Said twice is fine, and the Director may mean any section.
     run(m, '--done "Replay the market open" --proof "Ran it"')
@@ -209,8 +184,6 @@ describe('an item that waits shows who it waits for', () => {
       const { s, mark: m } = mark(w)
       expect(m, w).toBe('asks')
       expect(itemWords(m, { ...s.area.checks[0] })).toContain(w)
-      const note = turnNote(s.board, s.m)
-      expect(note ?? '', w).toContain(w.slice(0, 20))
     }
   })
   it('a wait for another agent is neither work nor a question', () => {

@@ -341,17 +341,6 @@ export function checker(board: Board, item: MapCheck) {
     return board.nodes[0]
   })
 }
-/** Finished work this agent is the next to look at. */
-export const toCheck = (board: Board, n: Chat) =>
-  readBoardFacts(board, () =>
-    board.areas
-      .flatMap((a) =>
-        a.checks.filter(
-          (c) => itemMark(board, a, c) === 'confirm' || itemMark(board, a, c) === 'ready'
-        )
-      )
-      .filter((c) => checker(board, c) === n)
-  )
 /** What an agent itself still has to do. */
 export const openItems = (board: Board, n: Chat) =>
   readBoardFacts(board, () =>

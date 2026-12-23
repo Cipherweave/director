@@ -4,7 +4,6 @@ import { itemWords } from '../shared/agent-map/layers'
 import { checklist } from './checklist'
 import { flags } from './commands'
 import { itemFor } from './item-given'
-import { selfSync } from './self-sync'
 import { item, node, setup } from './keep-list-fixture'
 
 const run = (s: ReturnType<typeof setup>, ...args: string[]) => checklist(s.board, s.m, flags(args))
@@ -35,7 +34,6 @@ it('stays "Started" after the app is killed: the start is saved with the row', (
   const { c, s } = begun()
   const saved = structuredClone(s.board)
   saved.nodes = saved.nodes.filter((n) => n.id !== s.h.id)
-  selfSync(saved)
   const row = saved.areas[0].checks[0]
   expect(row.started).toBe(c.started)
   expect(row.started).toBeGreaterThan(0)
@@ -74,16 +72,4 @@ it('the manager can set it', () => {
   const s = setup([c])
   run(s, '--started', 'Cake')
   expect(s.mark(c)).toBe('started')
-})
-
-it('old open rows with an agent or committed work become "Started" once, others not', () => {
-  const rows = [
-    item('Had agent', { given: ['Gone'] }),
-    item('Committed', { builtIn: 'abc1234' }),
-    item('New', { assignee: 'Wedding' })
-  ]
-  const s = setup(rows)
-  selfSync(s.board)
-  expect(rows.map((c) => s.mark(c))).toEqual(['started', 'started', 'open'])
-  expect(selfSync(s.board)).toBe(0)
 })

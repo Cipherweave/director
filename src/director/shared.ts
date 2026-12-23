@@ -47,7 +47,6 @@ export type Chat = AgentNode & {
   reported?: { model?: string; effort?: string }
   /** What this parent last read about each of its team: only changes are told again. */
   teamSeen?: Record<string, string>
-  unstaffedSubjectsSeen?: string
   /** The last answer of its last finished turn, and which of its parents have read of it. */
   result?: {
     text: string
@@ -74,8 +73,6 @@ export type Chat = AgentNode & {
   brief?: string
   /** Its first task, until its program has taken it (first-task.ts). */
   first?: { text: string; at: number; again?: boolean; told?: boolean }
-  /** The open items it was told of, whether there was room for helpers then, and whether its parent heard. */
-  openAsked?: { key: string; told?: boolean; room?: boolean }
   /** Its last turn ended on this, not on its work. */
   trouble?: string
   /** When its program last ended by itself and was opened again. */
@@ -88,17 +85,15 @@ export type Chat = AgentNode & {
     asked?: number
     item?: string
     /** Files it said it will change, or has changed, and since when; only reads when empty. */
-    files?: { path: string; kind: 'planned' | 'changed'; at: number }[]
-    reads?: boolean
     /** Its own copy of a git project: the folder, the branch, and what it was made from. */
     copy?: { folder: string; branch: string; from: string; at: number; joined?: number }
     /** A start that waits: for room, or for the files another agent has. */
     waits?: { for: 'room' | 'files'; who?: string; since: number }
     /** What it was started with, also while it waits: its task, the files it named, only reading. */
-    wish?: { spec: string; text: string; from: string; files?: string; reads?: boolean }
+    wish?: { spec: string; text: string; from: string }
   }
-  /** Measured of it and everything it started: bytes now, the most so far, processor percent. */
-  run?: { memory: number; high: number; cpu: number; at: number }
+  /** Measured of it and everything it started: bytes now. */
+  run?: { memory: number }
   eventIds?: string[]
   history?: { session: string; path: string; end: number }
   /** The program's own transcript of this conversation, as its signals name it. */
@@ -118,8 +113,6 @@ export type Chat = AgentNode & {
   held?: boolean
   /** The app brings it back by itself: it waits for its turn, or its program is opening. */
   coming?: 'waits' | 'opens' | 'queued'
-  /** The app lets it rest, short of memory or of its plan, and opens it again by itself. */
-  rest?: { at: number; why: 'memory' | 'limits'; reset?: number; words: string }
   /** The app closed while it was in the middle of a turn. */
   cut?: boolean
   /** Its background commands that ended with its session, until it was told. */
@@ -210,8 +203,6 @@ export type View = {
   draft?: boolean
   preference?: { agent: Program; model: string; exact?: boolean; effort?: string }
   closedAt?: number
-  /** A manager was told of room for more: the person is told once that the app does this. */
-  pushed?: boolean
   board: Board
   selected?: string
   folder: string
@@ -259,9 +250,6 @@ export type Command = {
   exact?: boolean
   /** The checklist items a helper is started for. */
   items?: string[]
-  /** Of a helper that starts: what it will change, or that it only reads. */
-  changes?: string
-  reads?: boolean
   add?: string
   /** Set by Director only: the program came from the person's own helper or manager setting. */
   chosen?: boolean

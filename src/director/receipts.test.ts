@@ -1,10 +1,11 @@
-import { mkdtemp, rm, writeFile, appendFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile, appendFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { keepAnswer } from './answer'
 import { codexWaker } from './codex-waker'
 import { waiter } from './waiter'
+import { notTaken } from './hand-in'
 import { newsForHook, queueNews } from './news'
 import { again, check, keeper, newsLines, owe, received, waiting } from './receipts'
 import { chat, manager, MIN, t0, world } from './team-world'
@@ -25,7 +26,7 @@ let file = ''
 beforeEach(async () => {
   folder = await mkdtemp(join(tmpdir(), 'receipts-'))
   file = join(folder, 'chat.jsonl')
-  await writeFile(file, '')
+  await writeFile(file, `${hook('Earlier', 0)}\n`)
 })
 afterEach(() => rm(folder, { recursive: true, force: true }))
 
@@ -422,4 +423,43 @@ it('the list of a board saved by step 1 is still read', () => {
   waiting(w.board, saved, t0 + 4 * MIN)
   expect(saved.since).toBeUndefined()
   expect(saved.undelivered).toBe('1 message waiting: it is paused')
+})
+
+it('sends nothing again when the saved chat has another form', async () => {
+  const id = '11111111-2222-4333-8444-555555555555'
+  vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
+  await mkdir(join(folder, 'projects'))
+  const path = join(folder, 'projects', `${id}.jsonl`)
+  const m = manager('m', { state: 'Idle', end: t0 + MIN, conversation: id, agent: 'claude' })
+  owe(m, [LINE], t0)
+  const f = { hook_event_name: 'Stop', session_id: id, transcript_path: path }
+  const handed = [{ text: 'Hello', from: 'You', at: t0, mark: 'abcd1234' }]
+  const look = async () => {
+    await check(w0(m), m, path, t0 + 10 * MIN)
+    return [!!m.owed![0].due, (await notTaken(m, folder, f, handed)).length]
+  }
+  await writeFile(path, `${JSON.stringify({ kind: 'said', at: t0, words: 'Something' })}\n`)
+  expect(await look()).toEqual([false, 0])
+  // The same chat in the form of today: what is missing goes again.
+  await writeFile(path, `${hook('Something', t0)}\n`)
+  expect(await look()).toEqual([true, 1])
+  vi.unstubAllEnvs()
+})
+
+it('a message a busy program never took goes back, however much tool output came after it', async () => {
+  const id = '11111111-2222-4333-8444-666666666666'
+  vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
+  await mkdir(join(folder, 'projects'))
+  const path = join(folder, 'projects', `${id}.jsonl`)
+  const m = manager('m', { state: 'Idle', end: t0 + MIN, conversation: id, agent: 'claude' })
+  const f = { hook_event_name: 'Stop', session_id: id, transcript_path: path }
+  const handed = [{ text: 'Hello', from: 'You', at: t0, mark: 'abcd1234' }]
+  const output = `${JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', output: 'x'.repeat(3e6) } })}\n`
+  await writeFile(path, `${hook('Something', t0)}\n${output.repeat(6)}`)
+  expect(await notTaken(m, folder, f, handed)).toHaveLength(1)
+  await writeFile(path, output)
+  expect(await notTaken(m, folder, f, handed)).toHaveLength(1)
+  await writeFile(path, `${hook('Hello abcd1234', t0)}\n${output.repeat(6)}`)
+  expect(await notTaken(m, folder, f, handed)).toHaveLength(0)
+  vi.unstubAllEnvs()
 })

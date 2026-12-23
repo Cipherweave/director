@@ -8,17 +8,13 @@ import { capacity, capacityNote, percent } from '../shared/agent-map/resources'
 import { OptimizePanel } from './OptimizePanel'
 import { command } from './client'
 import { PanelSize } from './PanelSize'
-import { FirstPush } from './TeamSize'
 import { missingReading, type Sample, type View } from './shared'
 export function Strip({
   view,
   now,
   optimize,
-  onCapacity,
-  firstPush
+  onCapacity
 }: {
-  /** Set by part F when the first push has happened: the person is told once. */
-  firstPush?: boolean
   now: number
   view: View
   optimize: () => void
@@ -117,7 +113,6 @@ export function Strip({
               <small>{sample ? capacityNote(sample) || sample.reason : undefined}</small>
               {offline && <Button onClick={retry}>Retry</Button>}
             </div>
-            <FirstPush s={view.settings} show={firstPush} />
             {sample?.diskChange && <div role="status">{sample.diskChange}</div>}
             {plan && <div role="status">{plan.result ?? plan.step}</div>}
             <div className="sys-grid">

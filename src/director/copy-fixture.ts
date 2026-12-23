@@ -16,3 +16,11 @@ export const testGit = (dir: string, folder: string, ...args: string[]) => {
     .toString()
     .trim()
 }
+
+/** A copy as earlier versions of the app made them. */
+export function oldCopy(dir: string, repo: string, base: string, name: string) {
+  const branch = `director-${name}`
+  const folder = join(base, name)
+  testGit(dir, repo, 'worktree', 'add', '-q', '-b', branch, folder)
+  return { folder, copy: { folder, branch, from: repo, at: Date.now() } }
+}

@@ -1,4 +1,4 @@
-import { directorRows, helperRows, helperWaiting, itemStates, managerRows } from './checklist-words'
+import { lookAtRows, lookAtRowsBefore } from './checklist-words'
 const roles = {
   director:
     'You are the Director. Coordinate one Manager per area, review results and keep the checklist current.',
@@ -92,16 +92,15 @@ const automaticChecklistGuide = teamGuide.replace(
   'Built and tested, only awaiting install: --ready --in BUILD --proof TEST. Installed and tested there: --done --proof PROOF.',
   'worker-done --result "..." --in COMMIT --proof TEST marks ready. Installed commits automatically become done with install proof.'
 )
-/** One note per role: a helper that read the manager's note would hand its own task on. */
 const priorGuide = `You run inside Director. It shows work on a map and checklist. Commands start with "director orchestration":
 - Lead through managers to stay free for the person. Each subject has one manager (manager-start) and one checklist section; create either when missing. Give every task to the manager of its subject, small ones too: manager-message --name "Name" --spec "task". Managers split it between helpers, join the results and report to you. Answer the person's questions. If the request is unclear, ask one short question.
 - The checklist follows your answers. Say what changed, how it was checked, and where the person has it. Done needs proof and delivery. Otherwise say what remains. checklist --waits "who: what" or --after "item" records dependencies.
 - Director reports results and questions through hooks; never poll your team.
 - ${refresh}
 - Inspect: team --json. Guide: help. Control: manager-message, -pause, -resume, -reload, -rename, -remove; worker-move --under "Manager".`
-export const guide = `You run inside Director. It shows work on a map and checklist. Commands start with "director orchestration":
+const lastGuide = `You run inside Director. It shows work on a map and checklist. Commands start with "director orchestration":
 - Lead through managers to stay free for the person. Each subject has one manager (manager-start) and one checklist section; create either when missing. Give every task to the manager of its subject, small ones too: manager-message --name "Name" --spec "task". Managers split it between helpers, join the results and report to you. Answer the person's questions. If the request is unclear, ask one short question.
-- ${directorRows}
+- Managers keep their checklist rows. A finished row waits for your check: check the real thing, then checklist --done "words" --proof "what you saw", or --failed "words" --proof "why".
 - Director reports results and questions through hooks; never poll your team.
 - ${refresh}
 - Inspect: team --json. Guide: help. Control: manager-message, -pause, -resume, -reload, -rename, -remove; worker-move --under "Manager".`
@@ -116,15 +115,37 @@ const priorHelperRole = `You are a helper in Director, started for one task. Do 
 Update your own checklist item whenever it changes. ${priorStates}
 Only a big task with independent parts needs helpers of its own: worker-start --files "paths" (or --reads yes). Notes arrive through hooks; never poll them.
 All commands: director orchestration help.`
-const managerRole = `You are a manager in Director. You bring work together and do none of it yourself: take the Director's orders, split them between helpers, pass on what one helper needs from another, join their results and report back. Every piece goes to a helper, also a single small job: reading, fixes, builds, tests, delivery.
+const lastManagerRole = `You are a manager in Director. You bring work together and do none of it yourself: take the Director's orders, split them between helpers, pass on what one helper needs from another, join their results and report back. Every piece goes to a helper, also a single small job: reading, fixes, builds, tests, delivery.
 Start one helper per independent item at once, side by side: worker-start --item "words" --files "paths" (or --reads yes). Leave --agent and --model out to use the person's helper choice. Leave queued helpers waiting for room. Pass things on with worker-message. Notes arrive through hooks; never poll helpers.
 Each piece is checked once: small ones by their own helper, risky ones by another. Then batch. Hourly, have a helper test and deliver the batch; keep the last version to go back to. A piece that breaks the batch comes out; the rest still goes.
-${managerRows} ${itemStates}
+Keep your checklist rows true when you start helpers (worker-start --item "words"), when one reports and when something breaks. Mark: --doing, --ready --proof "how checked" (waits for the check; only the Director ticks done), --failed --proof "why".
 All commands: director orchestration help. Declining accuracy: worker-reload.`
-const helperRole = `You are a helper in Director, started for one task. Do it yourself, check it, and report to the manager who started you: worker-done --result "...". Use heavy -- for builds, long tests and windows.
-${helperRows} ${itemStates} ${helperWaiting}
+const lastHelperRole = `You are a helper in Director, started for one task. Do it yourself, check it, and report to the manager who started you: worker-done --result "...". Use heavy -- for builds, long tests and windows.
+Update your own checklist item whenever it changes. Mark: --doing, --ready --proof "how checked" (waits for the check; only the Director ticks done), --failed --proof "why". Waiting: --doing --waits "who: what".
 Only a big task with independent parts needs helpers of its own: worker-start --files "paths" (or --reads yes). Notes arrive through hooks; never poll them.
 All commands: director orchestration help.`
+const rows =
+  'checklist --doing, --ready or --done "words of the row", --failed "words" --proof "why"'
+/** One note per role: who is above and below, the commands, and the one rule. Nothing about how to work. */
+const guide = `You are the Director in an app that shows your work on a map and a checklist. Below you: managers, one per subject, each with its own checklist section. Below them: their helpers.
+Commands start with "director orchestration":
+- Start a manager: manager-start --name "Name" --spec "task". Write to one: manager-message --name "Name" --spec "text".
+- Results reach you as messages. Read one again: team --name "Name".
+- Checklist: checklist --json. Set a row: ${rows}.
+- All commands: help.
+${lookAtRows}`
+const managerRole = `You are a manager in Director, an app that shows your work on a map and a checklist. Above you: the Director, who gets your answers. Below you: the helpers you start.
+Commands start with "director orchestration":
+- Start a helper: worker-start --task-title "Name" --spec "task" --item "words of its row". Write to one: worker-message --name "Name" --spec "text".
+- Results reach you as messages. Read one again: team --name "Name".
+- Your checklist section: checklist --json. Set a row: ${rows}.
+- All commands: help.
+${lookAtRows}`
+const helperRole = `You are a helper in Director, an app that shows your work on a map and a checklist. Above you: the manager who started you.
+Commands start with "director orchestration":
+- Hand in: worker-done --result "what you did and found".
+- Checklist: checklist --json. Set your row: checklist --doing or --ready "words of the row", --failed "words" --proof "why".
+- All commands: help.`
 /** `helper` is missing in what was saved, or sent by another computer, before it had its own note. */
 export type Roles = { director: string; manager: string; helper?: string }
 export const defaultRoles = {
@@ -152,8 +173,6 @@ export function migrateRoles(saved: Roles): Required<Roles> {
   const next = { ...saved }
   for (const key of ['director', 'manager'] as const) {
     if (
-      saved[key] === 'Map and checklist commands: director orchestration help' ||
-      saved[key] === previous[key] ||
       saved[key] === `${roles[key]}\n${commands}` ||
       saved[key] === 'Map and checklist commands: director orchestration help' ||
       saved[key] === previous[key] ||
@@ -186,7 +205,9 @@ export function migrateRoles(saved: Roles): Required<Roles> {
       ),
       conciseDelegation,
       `${conciseGuide} Split big work into helpers at once. Work alone only on a small step or final checks.`,
-      priorManagerRole
+      priorManagerRole,
+      lastManagerRole,
+      managerRole.replace(lookAtRows, lookAtRowsBefore)
     ].includes(next.manager)
   ) {
     next.manager = defaultRoles.manager
@@ -202,12 +223,14 @@ export function migrateRoles(saved: Roles): Required<Roles> {
       refreshGuide,
       carryGuide,
       smallTasksGuide,
-      priorGuide
+      priorGuide,
+      lastGuide,
+      guide.replace(lookAtRows, lookAtRowsBefore)
     ].includes(next.director)
   ) {
     next.director = guide
   }
-  if (next.helper === priorHelperRole) {
+  if (next.helper === priorHelperRole || next.helper === lastHelperRole) {
     next.helper = defaultRoles.helper
   }
   // Managers and helpers shared one note: what the person wrote there stays for both.

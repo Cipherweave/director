@@ -1,9 +1,9 @@
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
-import { bare, watchStalls } from './stall-watch'
+import { bare, safe, STEADY, watchStalls } from './stall-watch'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 let dir = ''
@@ -48,7 +48,9 @@ it('has the freeze in the log while it lasts, so an app ended from outside durin
       await wait(500)
     }
     const text = read()
-    expect(text).toMatch(/ stall: main process blocked for \d+ ms so far, still blocked \| [^\n]+\n/)
+    expect(text).toMatch(
+      / stall: main process blocked for \d+ ms so far, still blocked \| [^\n]+\n/
+    )
     expect(text).toMatch(/ stall: main process still blocked after 5 s( in [^\n]+)?\n/)
   } finally {
     child.kill('SIGKILL')
@@ -63,13 +65,14 @@ async function frozen(block: string, line: RegExp) {
   const program = `const w = require(${JSON.stringify(watch)}); w.watchStalls(${JSON.stringify(log)})
     w.noteMemory?.(2 * 1073741824, Date.now())
     ${block}
-    setTimeout(freeze, 300)`
+    setTimeout(freeze, 300)
+    setInterval(() => {}, 1000)`
   const child = spawn(process.execPath, ['--experimental-strip-types', '-e', program], {
     stdio: 'ignore'
   })
   try {
     const read = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
-    for (let t = 0; t < 24 && !line.test(read()); t++) {
+    for (let t = 0; t < 48 && !line.test(read()); t++) {
       await wait(250)
     }
     return read()
@@ -79,7 +82,8 @@ async function frozen(block: string, line: RegExp) {
 }
 
 it('has the functions of a busy main thread in the log 2 s into the freeze', async () => {
-  const line = /still blocked after 2 s in spin .*\| processor \d{3,} ms, page faults \d+ \| free memory [\d.]+ GB, Ubuntu 2\.0 GB \d+ s ago\n/
+  const line =
+    /still blocked after 2 s in spin .*\| waited for: not known \| longest call out: none over 0\.05 s \| processor \d{3,} ms .*\| free memory [\d.]+ GB, Ubuntu 2\.0 GB \d+ s ago\n/
   const text = await frozen(
     'function spin() { const end = Date.now() + 60000; while (Date.now() < end) {} }\n function freeze() { spin() }',
     line
@@ -88,7 +92,8 @@ it('has the functions of a busy main thread in the log 2 s into the freeze', asy
 }, 20000)
 
 it('names who called out when the main thread sits in work outside JavaScript', async () => {
-  const line = /after 2 s in work outside JavaScript \| processor \d{1,3} ms, page faults \d+ \| last call out: execSync sleep by .*waitOutside.*\(inside it now\) \| free memory/
+  const line =
+    /after 2 s in work outside JavaScript \| waited for: program sleep \| longest call out: program sleep \d\.\d s, still running \| processor \d{1,3} ms .*\| last call out: execSync sleep by .*waitOutside.*\(inside it now\) \| free memory/
   const text = await frozen(
     "function waitOutside() { require('node:child_process').execSync('sleep 30', { timeout: 20000 }) }\n function freeze() { waitOutside() }",
     line
@@ -98,8 +103,117 @@ it('names who called out when the main thread sits in work outside JavaScript', 
   expect(text).not.toContain('sleep 30')
 }, 20000)
 
+// What a line says the app waited for, once the standstill is over.
+async function ended(block: string) {
+  const line = /stall: main process blocked \d+ ms in [^\n]*\n/
+  return (await frozen(block, line)).match(line)?.[0] ?? ''
+}
+
+it('says a blocked file read, without the name of the file', async () => {
+  const pipe = join(mkdtempSync(join(tmpdir(), 'fifo-')), 'secret-name.json')
+  execFileSync('mkfifo', [pipe])
+  const writer = spawn('sh', ['-c', `sleep 2.2; echo x > ${pipe}`], { stdio: 'ignore' })
+  const line = await ended(
+    `function freeze() { require('node:fs').readFileSync(${JSON.stringify(pipe)}) }`
+  )
+  writer.kill()
+  rmSync(dirname(pipe), { recursive: true, force: true })
+  expect(line).toMatch(
+    /\| waited for: file read \.json \| longest call out: file read \.json [\d.]+ s \|/
+  )
+  expect(line).not.toContain('secret-name')
+}, 20000)
+
+it('says "not known" for a wait nobody noted', async () => {
+  const line = await ended(
+    'function freeze() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1800) }'
+  )
+  expect(line).toMatch(/\| waited for: not known \| longest call out: none over 0\.05 s \|/)
+  expect(line).not.toContain('page fault')
+}, 20000)
+
+it('gives the processor time of the main thread as a number, and no word for it', async () => {
+  const line = await ended(
+    'function freeze() { const end = Date.now() + 1800; while (Date.now() < end) {} }'
+  )
+  expect(line).toMatch(/\| waited for: not known \|.*\| main thread processor \d{4} ms \|/)
+}, 20000)
+
+it('does not name a call whose note failed, nor an earlier one in its place', async () => {
+  const line = await ended(`
+    const { statSync } = require('node:fs')
+    function freeze() {
+      statSync('/')
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1800)
+      Error.captureStackTrace = () => { throw new Error('noting broke') }
+      statSync('/')
+    }`)
+  expect(line).toMatch(/\| waited for: not known \| longest call out: none over 0\.05 s \|/)
+}, 20000)
+
+it('does not take the computing of another thread for that of the main thread', async () => {
+  const line = await ended(`
+    const { Worker } = require('node:worker_threads')
+    new Worker('for (;;) {}', { eval: true }).unref()
+    function freeze() { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1800) }`)
+  expect(line).toMatch(/\| waited for: not known \|/)
+}, 20000)
+
+it('a note that fails never replaces the result or the error of a call', () => {
+  dir = mkdtempSync(join(tmpdir(), 'stall-'))
+  const stop = watchStalls(join(dir, 'signals.log'))
+  const run = require('node:child_process').execFileSync
+  const real = Buffer.prototype.write
+  let said = ''
+  let status: unknown
+  Buffer.prototype.write = () => {
+    throw new Error('noting broke')
+  }
+  try {
+    said = String(run('sh', ['-c', 'sleep 0.1; echo ok']))
+    run('sh', ['-c', 'sleep 0.1; exit 3'], { stdio: 'ignore' })
+  } catch (error) {
+    status = (error as { status?: number }).status ?? String(error)
+  } finally {
+    Buffer.prototype.write = real
+    stop()
+  }
+  expect([said, status]).toEqual(['ok\n', 3])
+})
+
+it('reads the name and the time of a call together, or not at all', () => {
+  const steady = new Function(`${STEADY}; return steady`)() as <T>(
+    version: Int32Array,
+    read: () => T
+  ) => T | undefined
+  const version = new Int32Array(new SharedArrayBuffer(12))
+  let reads = 0
+  // Another call is written while the first one is read: read again.
+  expect(
+    steady(version, () => {
+      if (++reads === 1) {
+        Atomics.add(version, 2, 2)
+      }
+      return reads
+    })
+  ).toBe(2)
+  Atomics.store(version, 2, 1)
+  expect(steady(version, () => 'half written')).toBeUndefined()
+})
+
+it('names only programs the app itself runs, never one of the person', () => {
+  expect(safe('spawn', 'C:\\Users\\x\\Acme-Payroll.exe')).toBe('other')
+  expect(safe('execSync', 'TOKEN=1 /home/x/acme-tool --run')).toBe('other')
+  expect(safe('spawn', 'C:\\Windows\\System32\\WSL.exe')).toBe('wsl')
+  expect(safe('execFileSync', '/usr/bin/git')).toBe('git')
+})
+
 it('keeps folders out of the log, also with spaces, brackets and Windows paths', () => {
-  expect(bare('    at save (C:\\Users\\Ann Lee\\Program Files (x86)\\app\\main.js:3:9)')).toBe('save (main.js:3:9)')
+  expect(bare('    at save (C:\\Users\\Ann Lee\\Program Files (x86)\\app\\main.js:3:9)')).toBe(
+    'save (main.js:3:9)'
+  )
   expect(bare('    at C:\\Users\\Ann Lee (x)\\app\\main.js:3:9')).toBe('main.js:3:9')
-  expect(bare('    at Object.read (/home/ann lee/app/main.js:1:2)')).toBe('Object.read (main.js:1:2)')
+  expect(bare('    at Object.read (/home/ann lee/app/main.js:1:2)')).toBe(
+    'Object.read (main.js:1:2)'
+  )
 })

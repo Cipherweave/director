@@ -62,7 +62,7 @@ jobs:
         # Apple silicon and Intel: each builds and checks its own download.
         os: [macos-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
         with:
@@ -93,6 +93,14 @@ jobs:
             node "config/agent-map/$1.test.mjs" $2 "$helper" || failed=1
           done
           exit $failed
+      - name: The end of a program is told, ten times in a row
+        if: always()
+        shell: bash
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            echo "== run $i"
+            node config/agent-map/host.test.mjs mac-build/runtime/resources/app/bin/director || exit 1
+          done
       - name: Build a newer version
         if: always() && !inputs.version
         env:

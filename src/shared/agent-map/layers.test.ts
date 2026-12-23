@@ -18,7 +18,7 @@ const gib = 1024 ** 3
 const mib = 1024 ** 2
 const host = (free: number): Computer => ({
   at: 1,
-  memory: { total: 24 * gib, free },
+  memory: { total: 32 * gib, free },
   cpu: 10,
   limits: [],
   agents: []
@@ -95,15 +95,15 @@ describe('map row words', () => {
 })
 
 describe('the marks of the checklist in words', () => {
-  it('counts a section: to check, working, open, without zeros and without what is done', () => {
+  it('counts a section: ready, working, open, without zeros and without what is done', () => {
     const marks = [
       ...Array.from({ length: 15 }, () => 'ready' as const),
       ...Array.from({ length: 3 }, () => 'doing' as const),
       ...Array.from({ length: 8 }, () => 'open' as const),
       'done' as const
     ]
-    expect(itemCounts(marks)).toBe('15 to check, 3 working, 8 not started')
-    expect(itemCounts(['open', 'ready', 'open'])).toBe('1 to check, 2 not started')
+    expect(itemCounts(marks)).toBe('15 ready, 3 working, 8 not started')
+    expect(itemCounts(['open', 'ready', 'open'])).toBe('1 ready, 2 not started')
     expect(itemCounts(['doing'])).toBe('1 working')
     expect(itemCounts(['done'])).toBe('')
     expect(itemCounts([])).toBe('')
@@ -116,7 +116,7 @@ describe('the marks of the checklist in words', () => {
     )
     expect(itemCounts(['started', 'open', 'started'])).toBe('2 started, 1 not started')
     expect(itemWords('doing', { state: 'doing' })).toBe('Being worked on')
-    expect(itemWords('ready', { state: 'open' })).toBe('Finished, waiting for the check')
+    expect(itemWords('ready', { state: 'open' })).toBe('Ready')
     expect(itemWords('done', { state: 'done' })).toBe('Done')
   })
 })
@@ -154,8 +154,8 @@ describe('memory guard', () => {
     const r = assess(host(free))
     return { refuse: capacity(r, started), note: capacityNote(r, started) }
   }
-  it('lets a new agent start with 4.6 GB free', () => {
-    expect(run(4.6 * gib)).toEqual({ refuse: '', note: '' })
+  it('lets a new agent start with 5 GB free', () => {
+    expect(run(5 * gib)).toEqual({ refuse: '', note: '' })
   })
   it('only warns between 700 MB and 1.5 GB', () => {
     expect(run(1.2 * gib).refuse).toBe('')
@@ -168,22 +168,22 @@ describe('memory guard', () => {
     expect(run(1.2 * gib, 2).refuse).toMatch(/free memory/)
   })
   it('lets a person use the reserve, but never an agent', () => {
-    // Ubuntu with 10 GB inside Windows with 24: 2.5 GB stay free in both.
+    // 1 GB stays free in both, and one agent is taken to need 500.
     const pc = (free: number) =>
       assess({
         ...host(free),
-        windows: { total: 24 * gib, free },
-        wsl: { total: 10 * gib, free: 8 * gib }
+        windows: { total: 32 * gib, free },
+        wsl: { total: 12 * gib, free: 8 * gib }
       })
-    expect(pc(4.6 * gib).room).toBe(4)
-    expect(pc(4.6 * gib).summary).toMatch(/^Room for \d+ more agents/)
-    expect(fit(pc(4.6 * gib)).why).toBe('')
-    expect(fit(pc(2.9 * gib)).why).toMatch(/free Windows memory/)
-    expect(capacity(pc(2.9 * gib))).toBe('')
-    expect(pc(2.9 * gib).room).toBe(0)
+    expect(pc(5 * gib).room).toBe(8)
+    expect(pc(5 * gib).summary).toMatch(/^Room for \d+ more agents/)
+    expect(fit(pc(5 * gib)).why).toBe('')
+    expect(fit(pc(0.9 * gib)).why).toMatch(/free Windows memory/)
+    expect(capacity(pc(0.9 * gib))).toBe('')
+    expect(pc(0.9 * gib).room).toBe(0)
   })
   it('counts the tightest of Windows and Ubuntu memory', () => {
-    const r = assess({ ...host(8 * gib), wsl: { total: 10 * gib, free: 500 * mib } })
+    const r = assess({ ...host(8 * gib), wsl: { total: 12 * gib, free: 500 * mib } })
     expect(capacity(r)).toMatch(/free memory/)
     expect(r.room).toBe(0)
   })
@@ -199,8 +199,12 @@ describe('the limit of the plan the agent will use', () => {
     stale: false,
     ...more
   })
-  const ask = (limits: Computer['limits'], agent: string, model = '') =>
-    fit({ ...host(20 * gib), limits }, { agent, model }).why
+  const ask = (limits: Computer['limits'], agent: string, model = '', keep = 5) =>
+    fit({ ...host(20 * gib), limits }, { agent, model, keep }).why
+  it('never waits for a plan when the person keeps no share', () => {
+    const empty = [limit('Claude', '5 hours', 0), limit('OpenAI', 'This week', 0)]
+    expect(['claude', 'codex', ''].map((agent) => ask(empty, agent, '', 0))).toEqual(['', '', ''])
+  })
   it('refuses Claude at 0 although OpenAI has 80 left, and starts OpenAI', () => {
     const limits = [limit('Claude', '5 hours', 0), limit('OpenAI', 'This week', 80)]
     expect(ask(limits, 'claude')).toBe('No usage left on the Claude plan (5 hours).')

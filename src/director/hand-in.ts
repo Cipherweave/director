@@ -6,9 +6,15 @@ import { open } from 'node:fs/promises'
 import { add, type Chat } from './shared'
 import { transcriptPath, type Hook } from './program-events'
 import { terminalContent } from './upload'
+import { received } from './receipts'
 import { reopen } from './task'
 
 type Waiting = NonNullable<Chat['queued']>[number]
+/** So much of a saved chat is read at once, and so often at the most, from its end back. */
+const PART = 8 * 1024 * 1024
+const PARTS = 8
+/** A line of a chat in a form we know, whoever wrote it. */
+const KNOWN = /^\{[^\n]{0,200}"type":"(response_item|assistant)"/m
 /** What a program takes in this way without cutting it short. */
 const LIMIT = 8000
 /** Timers and the app's own "go on" wait for the idle prompt; so does a command. */
@@ -71,10 +77,28 @@ export async function notTaken(
   }
   const handle = await open(path, 'r')
   try {
-    const { size } = await handle.stat()
-    const length = Math.min(size, 8 * 1024 * 1024)
-    const { buffer } = await handle.read(Buffer.alloc(length), 0, length, size - length)
-    return handed.filter((q) => !buffer.includes(q.mark))
+    let missing = handed
+    let cut = Buffer.alloc(0)
+    let known = false
+    // From the end back to the last thing said to it: pages of tool output say nothing.
+    let to = (await handle.stat()).size
+    for (let i = 0; i < PARTS && to > 0 && missing.length; i++) {
+      const from = Math.max(0, to - PART)
+      const { buffer } = await handle.read(Buffer.alloc(to - from), 0, to - from, from)
+      const part = Buffer.concat([buffer, cut])
+      const start = from ? part.indexOf('\n') + 1 || part.length : 0
+      const lines = part.subarray(start)
+      cut = part.subarray(0, start)
+      missing = missing.filter((q) => !lines.includes(q.mark))
+      const text = lines.toString('utf8')
+      if (text.split('\n').some(received)) {
+        return missing
+      }
+      known ||= KNOWN.test(text)
+      to = from
+    }
+    // Not one line in a form we know says nothing about what arrived: nothing goes again.
+    return known ? missing : []
   } finally {
     await handle.close()
   }

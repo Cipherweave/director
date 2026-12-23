@@ -17,7 +17,7 @@ const t = (mode: 'automatic' | 'tell' | 'off', atMost?: number, keep = 15) => ({
 describe('team size settings', () => {
   it('an old settings file loads with the defaults', () => {
     const old = { ...initial }
-    for (const key of ['team', 'atMost', 'keep', 'teamTold'] as const) {
+    for (const key of ['team', 'atMost', 'keep'] as const) {
       delete old[key]
     }
     expect(teamOf(old as Preferences)).toEqual(t('automatic'))

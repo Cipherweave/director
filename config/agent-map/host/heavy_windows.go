@@ -5,7 +5,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"runtime"
 	"sync/atomic"
 	"syscall"
 	"unsafe"
@@ -29,22 +28,7 @@ func readRoom() room {
 	}
 	m.size = uint32(unsafe.Sizeof(m))
 	kernel.NewProc("GlobalMemoryStatusEx").Call(uintptr(unsafe.Pointer(&m)))
-	return room{free: m.free, total: m.total, cores: runtime.NumCPU()}
-}
-
-func seconds(f w.Filetime) float64 {
-	return float64(uint64(f.HighDateTime)<<32|uint64(f.LowDateTime)) / 1e7
-}
-
-// busySeconds is the processor time the whole computer has used, waiting left out.
-func busySeconds() float64 {
-	var idle, system, user w.Filetime
-	ok, _, _ := kernel.NewProc("GetSystemTimes").Call(uintptr(unsafe.Pointer(&idle)), uintptr(unsafe.Pointer(&system)), uintptr(unsafe.Pointer(&user)))
-	if ok == 0 {
-		return 0
-	}
-	// The time of the system holds the idle time.
-	return seconds(system) - seconds(idle) + seconds(user)
+	return room{free: m.free, total: m.total}
 }
 
 // What Windows says on the port of a job when its memory limit was reached.
@@ -170,7 +154,7 @@ func runStep(path string, args []string, q *queue, limit uint64) int {
 		}
 		last := map[uint32]sample{}
 		members := new(membership)
-		q.follow(ended, limit, func() (memory, swapped uint64, cores float64) {
+		q.follow(ended, limit, func() (memory, swapped uint64) {
 			if !members.refresh(job) {
 				return
 			}
@@ -181,7 +165,6 @@ func runStep(path string, args []string, q *queue, limit uint64) int {
 				}
 				if row, s, ok := measure(uint32(id), last); ok {
 					memory += uint64(row.Memory)
-					cores += row.CPU / 100
 					next[row.PID] = s
 				}
 			}
@@ -203,13 +186,6 @@ func runStep(path string, args []string, q *queue, limit uint64) int {
 	close(ended)
 	<-measured
 	if job != 0 {
-		var sum struct {
-			User, Kernel, PeriodUser, PeriodKernel int64
-			Faults, Total, Active, Terminated      uint32
-		}
-		if q != nil && w.QueryInformationJobObject(job, w.JobObjectBasicAccountingInformation, uintptr(unsafe.Pointer(&sum)), uint32(unsafe.Sizeof(sum)), nil) == nil {
-			q.used = float64(sum.User+sum.Kernel) / 1e7
-		}
 		// It ended by itself: what it left running on purpose goes on, as without this program.
 		var none w.JOBOBJECT_EXTENDED_LIMIT_INFORMATION
 		w.SetInformationJobObject(job, w.JobObjectExtendedLimitInformation, uintptr(unsafe.Pointer(&none)), uint32(unsafe.Sizeof(none)))

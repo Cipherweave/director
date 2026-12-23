@@ -2,8 +2,8 @@ import { EventEmitter } from 'node:events'
 import { lifetime } from './program-lifetime'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { assess } from '../shared/agent-map/resources'
-import { cancelStart, roomFor, scheduleCheckedStart } from './start-queue'
-import { checkStart, releaseSlot } from './capacity'
+import { cancelStart, scheduleCheckedStart } from './start-queue'
+import { checkStart } from './capacity'
 import { rooms } from './room-state'
 import { firstTasks } from './first-task'
 import { saveBoard, type Chat, type View } from './shared'
@@ -86,6 +86,15 @@ beforeEach(() => {
   fake.starts = []
   fake.free = 8000
   failed.length = 0
+  // One Codex was seen to open here before, so the next ones may open side by side.
+  const from = Date.now() - 60000
+  rooms.start({ id: 'seen', agent: 'codex', side: 'own' }, from)
+  for (let s = 0; s <= 40; s += 2) {
+    const memory = Math.min(s * 50, 200) * mib
+    const seen = { id: 'seen', name: '', since: from, measured: true, memory, cpu: 0 }
+    rooms.reading(from + s * 1000, [{ ...seen, processes: [] }])
+  }
+  rooms.reading(from + 42000, [])
 })
 afterEach(() => {
   nodes.splice(0).forEach(cancelStart)
@@ -97,90 +106,104 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('fits the next peak exactly on both hosts and keeps the active reservation across samples', () => {
-  const sample = (free: number) =>
-    roomFor({ ...reading(12000), windows: memory(free), wsl: memory(10000) })
-  expect(sample(6816).room).toBe(1)
-  expect(sample(6816).room).toBe(1)
-  expect(sample(6815).room).toBe(0)
-  expect(sample(7316).room).toBe(2)
-  const first = node('a')
-  tab()(first, '')
-  vi.advanceTimersByTime(12000)
-  expect(sample(9631).room).toBe(0)
-  expect(sample(9632).room).toBe(1)
-  cancelStart(first)
-  expect(sample(6816).room).toBe(0)
-  hosts.get('a')!.emit('close')
-  expect(sample(6816).room).toBe(1)
+const flush = () => vi.advanceTimersByTimeAsync(1)
+// Another agent runs, so a start here is never the first one.
+const busy = () =>
+  rooms.reading(Date.now(), [
+    { id: 'other', name: '', since: 0, measured: true, memory: 0, cpu: 0, processes: [] }
+  ])
+
+it('opens side by side whatever fits, and the next as soon as there is memory', async () => {
+  // 1 GB stays, 2816 for each: two fit.
+  fake.free = 1024 + 2 * 2816
+  const launch = tab()
+  launch(node('a'), '1')
+  launch(node('b'), '2')
+  launch(node('c'), '仕事')
+  await flush()
+  expect(fake.starts).toEqual(['a:1', 'b:2'])
+  expect(nodes[2].line).toMatch(/^Queued\. Not enough free memory/)
+  fake.free += 2816
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(fake.starts).toEqual(['a:1', 'b:2', 'c:仕事'])
 })
 
-it('refuses a fresh start one MiB short, honors a manual override and keeps forced starts apart', async () => {
-  fake.free = 6815
+it('opens one that has its place at once, and a forced one without room', async () => {
+  fake.free = 1000
+  busy()
   await expect(checkStart(false, false, { agent: 'codex' })).rejects.toThrow(/memory/)
   const admitted = await checkStart(true, true, { agent: 'codex' })
-  expect(admitted?.room).toBe(0)
-  releaseSlot(admitted?.slot)
-  const launch = tab()
-  launch(node('one'), 'a', false, [], true)
-  launch(node('two'), 'b', false, [], true)
-  await vi.advanceTimersByTimeAsync(19999)
-  expect(fake.starts).toEqual(['one:a'])
-  await vi.advanceTimersByTimeAsync(1)
-  expect(fake.starts).toEqual(['one:a', 'two:b'])
+  const n = node('admitted')
+  n.slot = admitted?.slot
+  tab()(n, 'a')
+  expect(fake.starts).toEqual(['admitted:a'])
+  tab()(node('forced'), 'b', false, [], true)
+  await flush()
+  expect(fake.starts).toEqual(['admitted:a', 'forced:b'])
 })
 
-it('protects a delayed program through its first output even when it asks a human', async () => {
-  silent.add('slow')
-  const first = node('slow')
-  tab()(first, '')
-  expect(roomFor(reading(9631)).room).toBe(0)
-  tab()(node('later'), '仕事')
-  await vi.advanceTimersByTimeAsync(34000)
-  expect(fake.starts).toEqual(['slow:'])
-  first.question = true
-  hosts.get('slow')!.stdout.emit('data', Buffer.from('Hooks need review'))
-  await vi.advanceTimersByTimeAsync(19999)
-  expect(roomFor(reading(9631), true).room).toBe(0)
-  expect(fake.starts).toEqual(['slow:'])
-  hosts.get('slow')!.stdout.emit('data', Buffer.from('Review hooks'))
-  await vi.advanceTimersByTimeAsync(1)
-  expect(fake.starts).toEqual(['slow:', 'later:仕事'])
-  hosts.get('slow')!.emit('close')
-  expect(roomFor(reading(9631)).room).toBe(0)
-})
-
-it('keeps a silent host charged after timeout until closure is confirmed', async () => {
+it('says so when a Codex stays silent, and nobody else waits for it', async () => {
   silent.add('silent')
-  const first = node('silent')
-  tab()(first, '任务')
+  tab()(node('silent'), '任务')
   tab()(node('later'), 'job')
-  fake.free = 6816
-  await vi.advanceTimersByTimeAsync(50000)
-  expect(failed).toEqual(['silent'])
-  expect(first.deferred?.text).toBe('任务')
-  expect(fake.starts).toEqual(['silent:任务'])
-  expect(roomFor(reading(6816), true).room).toBe(0)
-  hosts.get('silent')!.emit('close')
-  await vi.advanceTimersByTimeAsync(3000)
+  await vi.advanceTimersByTimeAsync(44000)
   expect(fake.starts).toEqual(['silent:任务', 'later:job'])
+  expect(failed).toEqual([])
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(failed).toEqual(['silent'])
+  expect(nodes[0].deferred?.text).toBe('任务')
 })
 
-it('rechecks the peak interval if the host clock moves back after output', async () => {
-  tab()(node('first'), '')
-  tab()(node('second'), '')
-  await vi.advanceTimersByTimeAsync(5000)
-  vi.setSystemTime(Date.now() - 1800)
-  await vi.advanceTimersByTimeAsync(16799)
-  expect(fake.starts).toEqual(['first:'])
-  expect(roomFor(reading(9631), true).room).toBe(0)
-  await vi.advanceTimersByTimeAsync(1)
-  expect(fake.starts).toEqual(['first:', 'second:'])
+it('a cancelled start leaves nothing behind, whatever its program still does', async () => {
+  silent.add('gone')
+  busy()
+  const gone = node('gone')
+  tab()(gone, '')
+  await flush()
+  expect(rooms.flying()).toBe(1)
+  cancelStart(gone)
+  expect(rooms.flying()).toBe(0)
+  hosts.get('gone')!.stdout.emit('data', Buffer.from('late'))
+  tab()(node('next'), 'a')
+  await flush()
+  expect(fake.starts).toEqual(['gone:', 'next:a'])
+  await vi.advanceTimersByTimeAsync(60000)
+  hosts.get('gone')!.emit('close')
+  expect(rooms.flying()).toBe(1)
+  expect(failed).toEqual([])
 })
 
-it('holds a fresh task behind a restored chat in another tab until both time and memory allow', async () => {
-  const old = node('old')
-  tab()(old, '', true)
+it('releases a failed start, and restores an untouched task exactly once', async () => {
+  const launch = tab()
+  launch(node('top'), '')
+  launch(node('broken'), 'a')
+  await flush()
+  expect(failed).toEqual(['broken'])
+  expect(rooms.flying()).toBe(1)
+  busy()
+  fake.free = 100
+  const removed = node('removed')
+  launch(removed, 'b')
+  const held = node('held')
+  held.outgoing = { text: 'c', from: 'Manager' }
+  held.first = { text: 'c plus instructions', at: Date.now() }
+  launch(held, held.first.text)
+  const saved = JSON.parse(JSON.stringify(saveBoard(view.board))).nodes.at(-1) as Chat
+  cancelStart(held)
+  cancelStart(removed)
+  nodes.push(saved)
+  saved.state = 'Paused'
+  fake.free = 8000
+  expect(resume(saved, { launch, say: () => undefined })).toBe(true)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(fake.starts).toEqual(['top:', 'broken:a', 'held:c plus instructions'])
+  expect(saved.queued).toBeUndefined()
+  expect(saved.outgoing?.from).toBe('Manager')
+})
+
+it('does not count the wait for memory as the time a first task had', async () => {
+  busy()
+  fake.free = 100
   const fresh = node('new')
   fresh.first = { text: '仕事', at: Date.now() }
   fresh.outgoing = { text: '仕事', from: 'You' }
@@ -191,56 +214,12 @@ it('holds a fresh task behind a restored chat in another tab until both time and
     },
     tell: () => undefined
   })
-  rooms.reading(Date.now() + 1, [
-    {
-      id: old.id,
-      name: old.name,
-      since: old.start,
-      measured: true,
-      memory: 500 * mib,
-      cpu: 0,
-      processes: []
-    }
-  ])
-  fake.free = 6815
   await vi.advanceTimersByTimeAsync(20000)
   expect(fresh.line).toMatch(/memory/)
-  expect(fake.starts).toEqual(['old:'])
-  fake.free = 6816
+  fake.free = 8000
   await vi.advanceTimersByTimeAsync(3000)
-  expect(fake.starts).toEqual(['old:', 'new:仕事'])
-  expect(fresh.first.at).toBe(Date.now())
-})
-
-it('releases a cancelled and a failed start, and restores an untouched task exactly once', async () => {
-  const launch = tab()
-  const top = node('top')
-  launch(top, '')
-  launch(node('broken'), 'a')
-  const removed = node('removed')
-  launch(removed, 'b')
-  const held = node('held')
-  held.outgoing = { text: 'c', from: 'Manager' }
-  held.first = { text: 'c plus instructions', at: Date.now() }
-  launch(held, held.first.text)
-  const saved = JSON.parse(JSON.stringify(saveBoard(view.board))).nodes.at(-1) as Chat
-  cancelStart(held)
-  cancelStart(removed)
-  launch(node('last'), 'd')
-  cancelStart(top)
-  hosts.get('top')!.emit('close')
-  await vi.advanceTimersByTimeAsync(1)
-  expect(failed).toEqual(['broken'])
-  expect(fake.starts).toEqual(['top:', 'broken:a', 'last:d'])
-  nodes.push(saved)
-  saved.state = 'Paused'
-  expect(resume(saved, { launch, say: () => undefined })).toBe(true)
-  await vi.advanceTimersByTimeAsync(19998)
-  expect(fake.starts).toHaveLength(3)
-  await vi.advanceTimersByTimeAsync(1)
-  expect(fake.starts.at(-1)).toBe('held:c plus instructions')
-  expect(saved.queued).toBeUndefined()
-  expect(saved.outgoing?.from).toBe('Manager')
+  expect(fake.starts).toEqual(['new:仕事'])
+  expect(Date.now() - fresh.first.at).toBeLessThan(3000)
 })
 
 it('keeps a chat-mode assignment through dispatch and clears it only on submission', async () => {

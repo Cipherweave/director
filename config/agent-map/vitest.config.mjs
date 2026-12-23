@@ -8,7 +8,11 @@ export default {
   ssr: { resolve: { conditions: ['orca-source', 'node', 'import', 'module', 'default'] } },
   test: {
     environment: 'node',
-    include: ['src/director/**/*.test.ts', 'src/shared/agent-map/*.test.ts'],
+    include: [
+      'src/director/**/*.test.ts',
+      'src/shared/agent-map/*.test.ts',
+      'src/main/memory/old-list.test.ts'
+    ],
     pool: 'forks',
     maxWorkers: process.env.CI ? 2 : 3,
     // Some tests hold a time limit that a slow, shared build computer misses now and then.

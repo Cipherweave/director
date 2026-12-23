@@ -1,130 +1,71 @@
-// Room for agents, counted from readings: what the running ones and the starts on their way will
-// still take, and who may start next.
+// Room for agents: what is free now, less what the programs that still open may take. Nothing else.
 import {
   START_COST,
   plan,
+  possible,
   type AgentLoad,
   type Computer,
+  type Free,
   type Need,
   type Side,
+  type Usage,
   type Who
 } from '../shared/agent-map/resources'
 
 const mib = 1024 ** 2
-const KEPT = 30
-/** Fewer measured sizes than this say little: the careful value stays the least that is planned. */
-const ENOUGH = 5
-export const HEAVY_COST = 2560 * mib
-/** 2.75 GB: a Codex chat in a terminal was measured at 2.3 to 2.7 GB while it starts. */
+/** First guesses, until a few starts were seen on this computer: a heavy step, a Codex. */
+const HEAVY_COST = 2560 * mib
 export const START_PEAK = 2816 * mib
-/** An agent nobody can measure is taken to be fully grown after this long. */
-export const GROWING = 180000
-/** A start that never became a running program stops counting. */
-const LOST = 60000
-const BUSY = 85
+/** So many of the last starts are remembered: three out of four stayed under what one counts. */
+const LAST = 20
+/** So many starts must have been seen: one that stopped at its login says nothing. */
+const ENOUGH = 5
+/** Less than this is not a rise. */
+const RISE = 64 * mib
+/** The first minute of a program shows how high its start goes; a start nobody sees is gone by then. */
+const CALM = 60000
+/** One that has not moved yet is given this long; one that keeps rising is at work by then. */
+const OPENING = 180000
+/** A program is open, and has shown how high it goes, when it rose no further for this long. */
+const SHOWN = 20000
 /** Share of every limit that stays for the person, in percent. */
 export const KEEP = 15
-/** Queued agents start this far apart. */
+/** Agents that go on after a pause do so this far apart. */
 export const APART = 10000
 /** A reading older than this is not a reading: no agent starts another on it. */
 export const FRESH = 12000
 
-/** The most memory each of the last agents and heavy steps of a project took, newest last. */
-export type Sizes = Record<'agents' | 'heavy', Record<string, number[]>>
-export const noSizes = (): Sizes => ({ agents: {}, heavy: {} })
-export function learn(sizes: Sizes, kind: keyof Sizes, project: string, high: number): Sizes {
-  const { [project]: before = [], ...others } = sizes[kind]
-  // Written last, so the projects unused for longest go first.
-  const rows = [...Object.entries(others).slice(-99), [project, [...before, high].slice(-KEPT)]]
-  return { ...sizes, [kind]: Object.fromEntries(rows) }
-}
-/** What was saved earlier, with anything that is not a size left out. */
-export function readSizes(text: string): Sizes {
-  const out = noSizes()
-  try {
-    const saved = JSON.parse(text)
-    for (const kind of ['agents', 'heavy'] as const) {
-      for (const [project, list] of Object.entries(saved?.[kind] ?? {})) {
-        const good = Array.isArray(list) ? list.filter((n) => Number.isFinite(n) && n > 0) : []
-        if (good.length) {
-          out[kind][project] = good.slice(-KEPT)
-        }
-      }
-    }
-  } catch {
-    /* Unreadable: start from the careful values. */
-  }
-  return out
-}
-export function typical(sizes: Sizes, kind: keyof Sizes, project = '') {
-  const careful = kind === 'agents' ? START_COST : HEAVY_COST
-  const list = (sizes[kind][project] ?? []).toSorted((a, b) => a - b)
-  if (!list.length) {
-    return { size: careful, peak: careful, seen: 0 }
-  }
-  const mid = list.length >> 1
-  const median = list.length % 2 ? list[mid] : (list[mid - 1] + list[mid]) / 2
-  const peak = list.at(-1)!
-  return {
-    size: list.length < ENOUGH ? Math.max(careful, median) : median,
-    peak,
-    seen: list.length
-  }
-}
-
-/** One running agent as the readings show it. */
+/** One running agent as the readings show it. Its clocks only run while it is measured. */
 export type Run = {
-  project: string
+  agent?: string
   side: Side
   since: number
   memory: number
+  /** The first look at it, and the last that measured it. */
+  seen: number
+  at?: number
+  /** The lowest since it last rose. */
+  low: number
+  /** How long it has not risen. */
+  calm: number
+  /** How long since it first rose, and the highest of its first minute. */
+  moved?: number
   high: number
-  cpu: number
-  measured: boolean
-  at: number
+  /** It was open once: what it takes from then on is work. */
+  opened?: boolean
+  /** Its start is seen to the end, and counted. */
+  learned?: boolean
 }
-/**
- * Bytes it will still take: the gap up to `size` while it is young, fading out over the second half
- * of GROWING when measured, over all of it when not. A measured agent that has run for GROWING has
- * settled: what it holds is in the free memory reading already.
- */
-export function growth(run: Run, size: number, now: number) {
-  const age = now - run.since
-  // A measured agent keeps its whole gap through the first half of GROWING (startup, restarts and
-  // replacements are young by definition), then gives it back linearly. An unmeasured one has no
-  // reading to trust, so it fades from the first second.
-  if (!run.measured) {
-    return size * Math.max(0, 1 - age / GROWING)
-  }
-  const left = Math.min(1, Math.max(0, (2 * (GROWING - age)) / GROWING))
-  return Math.max(0, size - run.memory) * left
-}
+
+/** Whether it still opens. One that nobody could measure for three minutes is no longer waited for. */
+const opens = (run: Run, now: number) =>
+  run.calm < (run.moved == null ? OPENING : SHOWN) && now - (run.at ?? run.seen) < OPENING
+
+/** A sub-agent inside a running program: no program of its own ever shows up for it. */
+const inside = (id?: string) => !!id?.startsWith('native:')
 
 /** A start the app let through, until its program is seen running. */
-export type Flight = {
-  slot: number
-  at: number
-  project: string
-  side: Side
-  reading?: number
-  id?: string
-  /** A Codex program on its way: it takes START_PEAK while it starts. */
-  codex?: boolean
-}
-
-/** Over 85% without a break for a full minute. One reading below it, or a gap, starts afresh. */
-export function processor() {
-  let since: number | undefined
-  let last = 0
-  return (at: number, cpu?: number) => {
-    if (cpu != null) {
-      since =
-        cpu > BUSY ? (since != null && at >= last && at - last <= 30000 ? since : at) : undefined
-      last = at
-    }
-    return since != null && at - last <= 30000 && last - since >= 60000
-  }
-}
+type Flight = { slot: number; at: number; agent?: string; side: Side; id?: string }
 
 /** Who may start: nothing is pushed on a plan nobody knows the state of, or one billed per use. */
 export function pushable(c: Computer, who: Who, keep = KEEP) {
@@ -132,219 +73,216 @@ export function pushable(c: Computer, who: Who, keep = KEEP) {
   return !!limit && !limit.stale && limit.left > keep
 }
 
-export type Queued = { id: string; at: number; why: string }
-/** The next queued start: the oldest one nothing stops, some time after the last start. */
-export function nextStart(queue: Queued[], last: number, now: number) {
-  return now - last < APART
-    ? undefined
-    : queue.filter((q) => !q.why).toSorted((a, b) => a.at - b.at)[0]
+export type HeavyStep = {
+  project: string
+  waiting: boolean
+  memory?: number
+  /** What it counts as in all: a plan at first, then what it uses or is known to reach. */
+  need?: number
 }
-export function place(queue: Queued[], id: string) {
-  const list = queue.toSorted((a, b) => a.at - b.at)
-  const n = list.findIndex((q) => q.id === id)
-  return n === -1 ? '' : `Waiting for room, ${n + 1} of ${list.length}. ${list[n].why}`.trim()
-}
-
-export type HeavyStep = { project: string; waiting: boolean; memory?: number; need?: number }
 /** What one start needs to say about itself beyond its program and model. */
 export type Start = Who & { project?: string; side?: Side; copy?: number; id?: string }
 
 /** The one count of the app, for all open projects. Readings go in; what a start needs comes out. */
-export function roomBook(sizes = noSizes()) {
+export function roomBook() {
   const runs = new Map<string, Run>()
-  const peaks = new Map<string, Start>()
-  const claimed = new Set<string>()
-  const cpu = processor()
+  /** The highest start of each program here, how high the last whole ones went, and if one showed it. */
+  const starts = new Map<string, { high: number; last: number[]; shown?: boolean }>()
+  /** The last two readings of each memory that can be true. */
+  const free: Record<keyof Free, Usage[]> = { memory: [], wsl: [], windows: [] }
+  /** What the running steps were still counted to take at the last look. */
+  let held = 0
+  /** What was taken without being held back for it, added up: its last minutes, and the largest jump. */
+  const rest: Partial<Record<keyof Free, { last: { at: number; sum: number }[]; jump: number }>> =
+    {}
   let flights: Flight[] = []
-  let busy = false
   let slots = 0
+  let looked = 0
+  const startsOf = (agent = '', side: Side) => {
+    const key = `${agent}:${side}`
+    const known = starts.get(key) ?? { high: 0, last: [], shown: false }
+    starts.set(key, known)
+    return known
+  }
+  function peak(agent: string | undefined, side: Side) {
+    // One whose start nobody saw may be at work since long: it teaches nothing.
+    const { high, last } = agent ? startsOf(agent, side) : { high: 0, last: [] }
+    if (last.length < ENOUGH) {
+      return Math.max(high, agent === 'codex' ? START_PEAK : START_COST)
+    }
+    // Not the highest ever: one agent that ran a test in its first minute would hold back all others.
+    return [...last].sort((a, b) => a - b)[Math.ceil(last.length * 0.75) - 1]
+  }
+  /** One more look at a program that opens. */
+  function follow(run: Run, memory: number, at: number) {
+    const passed = Math.min(FRESH, Math.max(0, at - (run.at ?? at)))
+    const rose = memory > run.low + RISE
+    run.at = at
+    run.memory = memory
+    run.low = rose ? memory : Math.min(run.low, memory)
+    if (run.learned || (run.moved != null && !opens(run, at) && run.moved >= CALM)) {
+      return
+    }
+    if (rose || run.moved != null) {
+      run.moved = run.moved == null ? 0 : run.moved + passed
+    }
+    run.calm = rose && run.moved! < OPENING ? 0 : run.calm + passed
+    const known = startsOf(run.agent, run.side)
+    known.shown ||= run.moved != null && run.calm >= SHOWN
+    if ((run.moved ?? 0) < CALM) {
+      run.high = Math.max(run.high, memory)
+      known.high = Math.max(known.high, memory)
+    } else if (memory > run.high) {
+      // Higher later: slow to load, or at work. Nobody can tell, so it proves no start.
+      run.high = Infinity
+    }
+    // A program may pause before its highest: its whole first minute is seen before it teaches.
+    if (!opens(run, at) && run.moved != null && run.moved >= CALM && run.high < Infinity) {
+      run.learned = true
+      known.last = [...known.last, run.high].slice(-LAST)
+    }
+  }
+  /** Half an hour later a jump counts half. */
+  function jumps(k: keyof Free, u: Usage, expected: number, at: number) {
+    const before = free[k].at(-1)
+    const r = (rest[k] ??= { last: [{ at, sum: 0 }], jump: 0 })
+    const was = r.last.at(-1)!
+    const sum = was.sum + (before ? before.free - u.free - expected : 0)
+    r.last = [...r.last.filter((x) => at - x.at <= OPENING), { at, sum }]
+    const faded = r.jump * 0.5 ** (Math.max(0, at - was.at) / 1800000)
+    r.jump = Math.max(faded, sum - Math.min(...r.last.map((x) => x.sum)))
+  }
   const book = {
-    sizes,
-    peak(id: string, who?: Start) {
-      if (who) {
-        peaks.set(id, who)
-      } else {
-        peaks.delete(id)
-      }
-    },
-    transfer(from: string, to: string) {
-      for (const f of flights) {
-        if (f.id === from) {
-          f.id = to
-        }
-      }
-      const peak = peaks.get(from)
-      if (peak) {
-        peaks.delete(from)
-        peaks.set(to, peak)
-      }
-    },
     /** The person's own settings: percent of the limits kept, and the most agents at once. */
     rules: { keep: KEEP } as { keep: number; most?: number },
     heavy: [] as HeavyStep[],
-    /** Which project (folder) a map row belongs to; set by the app. */
-    project: (_id: string): string | undefined => undefined,
     runs: runs as ReadonlyMap<string, Run>,
     flying: () => flights.length,
-    /** Takes a fresh reading. True when a size was learned, so the sizes are worth saving. */
-    reading(at: number, agents: AgentLoad[], load?: number) {
-      busy = cpu(at, load)
+    reading(at: number, agents: AgentLoad[], c: Free = {}) {
+      looked = at
+      // What was held back for it is no jump: an agent that opens, a step that takes what it plans.
+      const planned = heavyNeed(book.heavy)
+      let expected = Math.max(0, held - planned)
+      held = planned
       const live = new Set<string>()
       for (const a of agents) {
         if (!a.id) {
           continue
         }
         live.add(a.id)
-        const prior = runs.get(a.id)
-        const old = prior && (a.since == null || a.since <= prior.since) ? prior : undefined
-        if (!old) {
-          claimed.delete(a.id)
+        const since = a.since ?? at
+        let run = runs.get(a.id)
+        if (!run || (a.since != null && a.since > run.since)) {
+          const i = flights.findIndex((f) => since >= f.at && (!f.id || f.id === a.id))
+          const [flight] = i === -1 ? [] : flights.splice(i, 1)
+          const low = a.measured ? a.memory : Infinity
+          const side = a.side ?? 'own'
+          run = { agent: flight?.agent, side, since, seen: at, memory: 0, low, calm: 0, high: 0 }
+          runs.set(a.id, run)
         }
-        // For a moment without numbers it keeps its last ones.
-        const memory = a.measured ? a.memory : (old?.memory ?? 0)
-        runs.set(a.id, {
-          project: book.project(a.id) ?? old?.project ?? '',
-          side: a.side ?? 'own',
-          since: old?.since ?? a.since ?? at,
-          memory,
-          high: Math.max(old?.high ?? 0, memory),
-          cpu: a.measured ? a.cpu : (old?.cpu ?? 0),
-          measured: !!a.measured || !!old?.measured,
-          at
-        })
+        if (a.measured) {
+          run.low = Math.min(run.low, a.memory)
+          expected += run.opened ? 0 : a.memory - run.memory
+          follow(run, a.memory, at)
+          run.opened ||= !opens(run, at)
+        }
       }
-      settle(at, live)
-      return finish(at, live)
+      for (const k of ['memory', 'wsl', 'windows'] as const) {
+        const u = c[k]
+        // One report looked at twice is one reading.
+        if (possible(u) && u !== free[k].at(-1)) {
+          jumps(k, u, expected, at)
+          free[k] = [...free[k].slice(-1), u]
+        }
+      }
+      for (const id of runs.keys()) {
+        if (!live.has(id)) {
+          runs.delete(id)
+        }
+      }
+      // Its program never came, or is gone. A look that measured nobody says so only after three
+      // minutes. A sub-agent keeps its seat until its own end is told.
+      const sure = !agents.length || agents.some((a) => a.measured)
+      flights = flights.filter((f) => inside(f.id) || at - f.at < (sure ? CALM : OPENING))
     },
     /** A start goes ahead: it takes its place until its program is seen. */
-    start(who: Start, at: number, reading?: number) {
-      const { project = '', side = 'own' } = who
-      if (who.id) {
-        claimed.delete(who.id)
-      }
-      // A native helper runs inside the program that asked for it: no program starts for it.
-      const codex = who.agent === 'codex' && !who.id?.startsWith('native:')
-      flights.push({ slot: ++slots, at, project, side, reading, id: who.id, codex })
+    start({ id, agent, side = 'own' }: Start, at: number) {
+      flights.push({
+        slot: ++slots,
+        at,
+        side,
+        id,
+        agent: inside(id) ? undefined : agent
+      })
       return slots
     },
-    /** It did not start, or is closed: by its slot, or by the time of the reading it got. */
-    release(key?: number) {
-      const i = flights.findIndex((f) => f.slot === key || f.reading === key)
-      if (key != null && i !== -1) {
-        flights.splice(i, 1)
+    /** It did not start, or is closed. */
+    release(slot?: number) {
+      flights = flights.filter((f) => f.slot !== slot)
+    },
+    /** A replacement takes the name of the chat it follows. */
+    transfer(from: string, to: string) {
+      for (const f of flights) {
+        f.id = f.id === from ? to : f.id
       }
     },
     /** Everything the count needs to know about one more start. */
-    need(who: Start, now: number): Need {
-      const still: Record<Side, number> = { ubuntu: 0, own: 0 }
-      // An agent holds about 300 MB after opening; START_COST is that with a margin. The learned
-      // sizes are the most each agent ever took, builds and tests included (middle 2.45 GB), and
-      // those are counted by their own heavy tickets. So they are kept in the file and charge nobody.
-      const size = START_COST
-      for (const [id, run] of runs) {
-        if (id === who.id) {
-          continue
+    need(who: Start, now = Date.now()): Need {
+      const growth: Record<Side, number> = { ubuntu: 0, own: 0 }
+      const others = [...runs].filter(([id]) => id !== who.id).map(([, run]) => run)
+      const coming = flights.filter((f) => !who.id || f.id !== who.id)
+      const running = others.length + coming.length
+      const agent = inside(who.id) ? undefined : who.agent
+      const side = who.side ?? 'own'
+      // A guess may be far too small. While the first of a kind has not shown how high it goes, it
+      // and the next one count twice. Three minutes at the most: one nobody can measure ends too.
+      const kind = (x: { agent?: string; side: Side }) => `${x.agent}:${x.side}`
+      const first = new Set(
+        [
+          ...others.filter((run) => opens(run, looked)).map((r) => ({ ...r, at: r.since })),
+          ...coming
+        ]
+          .filter((x) => x.agent && now - x.at < OPENING && !startsOf(x.agent, x.side).shown)
+          .map(kind)
+      )
+      const takes = (x: { agent?: string; side: Side }) =>
+        peak(x.agent, x.side) * (first.has(kind(x)) ? 2 : 1)
+      for (const run of others) {
+        if (opens(run, looked)) {
+          growth[run.side] += Math.max(0, takes(run) - run.memory)
         }
-        still[run.side] += peaks.has(id)
-          ? Math.max(0, START_PEAK - run.memory)
-          : growth(run, size, now)
       }
-      // Codex starts go one at a time, so those not yet marked share one starting peak on each side.
-      // Charged one each, a few started by hand would wait for each other for good.
-      const peaking = new Set<Side>()
-      // The one asking is that start itself, so beside a Codex the others count as any agent.
-      if (who.agent === 'codex' && !who.id?.startsWith('native:')) {
-        peaking.add(who.side ?? 'own')
-      }
-      for (const f of flights) {
-        if (f.id === who.id && who.id) {
-          continue
-        }
-        const marked = !!f.id && peaks.has(f.id)
-        const shared = !marked && !!f.codex && !peaking.has(f.side)
-        if (shared) {
-          peaking.add(f.side)
-        }
-        still[f.side] += marked || shared ? START_PEAK : size
-      }
-      for (const [id, start] of peaks) {
-        if (id !== who.id && !runs.has(id) && !flights.some((f) => f.id === id)) {
-          still[start.side ?? 'own'] += START_PEAK
-        }
+      for (const f of coming) {
+        // After a minute the reading of its parent holds a sub-agent's memory.
+        growth[f.side] += inside(f.id) && now - f.at >= CALM ? 0 : takes(f)
       }
       const { keep, most } = book.rules
       return {
         ...who,
-        size,
-        peak: who.agent === 'codex' ? START_PEAK : undefined,
-        growth: still,
-        heavy: heavyNeed(book.sizes, book.heavy),
-        busy,
+        peak: takes({ agent, side }),
+        growth,
+        heavy: heavyNeed(book.heavy),
+        jump: {
+          memory: rest.memory?.jump,
+          wsl: rest.wsl?.jump,
+          windows: rest.windows?.jump
+        },
+        before: { memory: free.memory[0], wsl: free.wsl[0], windows: free.windows[0] },
+        first: !running,
         keep,
-        seats:
-          most == null
-            ? undefined
-            : Math.max(
-                0,
-                most -
-                  [...runs.keys()].filter((id) => id !== who.id).length -
-                  flights.filter((f) => !who.id || f.id !== who.id).length
-              )
+        seats: most == null ? undefined : Math.max(0, most - running)
       }
     }
-  }
-  /** Each start on its way becomes the first program that appeared after it, once. */
-  function settle(at: number, live: Set<string>) {
-    const fresh = [...runs]
-      .filter(([id]) => live.has(id) && !claimed.has(id))
-      .toSorted(([, a], [, b]) => a.since - b.since)
-    flights = flights.filter((f) => {
-      const i = fresh.findIndex(([id, run]) => run.since >= f.at && (!f.id || id === f.id))
-      if (i === -1) {
-        return !!f.id || at - f.at < LOST
-      }
-      const [[id, run]] = fresh.splice(i, 1)
-      claimed.add(id)
-      run.project ||= f.project
-      return false
-    })
-  }
-  /** Those that ended teach the size of their project, if they ran long enough to show it. */
-  function finish(at: number, live: Set<string>) {
-    let learned = false
-    for (const [id, run] of runs) {
-      if (live.has(id)) {
-        continue
-      }
-      if (run.measured && run.at - run.since >= GROWING && run.high >= 50 * mib) {
-        book.sizes = learn(book.sizes, 'agents', run.project, run.high)
-        learned = true
-      }
-      runs.delete(id)
-      claimed.delete(id)
-    }
-    return learned
   }
   return book
 }
 
 /**
- * What the running heavy steps will still take. A waiting one uses nothing: its host starts it only
- * when its memory is there. Once nothing runs it is next, so the largest one is held for it.
+ * What the running heavy steps will still take. After its first moments that is nothing, or what is
+ * missing to the most it took in its last runs (uses in heavy_fit.go). A waiting one uses nothing.
  */
-export function heavyNeed(sizes: Sizes, steps: HeavyStep[]) {
-  let waiting = 0
-  let running = 0
-  let runs = false
-  for (const s of steps) {
-    // Its host learns every command by itself; only an older one leaves the size open.
-    const size = s.need ?? typical(sizes, 'heavy', s.project).size
-    if (s.waiting) {
-      waiting = Math.max(waiting, size)
-    } else {
-      runs = true
-      running += Math.max(0, size - (s.memory ?? 0))
-    }
-  }
-  return runs ? running : waiting
+export function heavyNeed(steps: HeavyStep[]) {
+  return steps
+    .filter((s) => !s.waiting)
+    .reduce((sum, s) => sum + Math.max(0, (s.need ?? HEAVY_COST) - (s.memory ?? 0)), 0)
 }

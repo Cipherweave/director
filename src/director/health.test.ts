@@ -1,14 +1,14 @@
 import { expect, it } from 'vitest'
 import { properties } from './stream'
 import { tool } from './program-events'
-import { teamNote } from './team-note'
+import { healthLine } from './health'
 import type { Board, Chat } from './shared'
 import { checklist } from './checklist'
 import { flags } from './commands'
 import { freshPrompt } from './fresh-prompt'
 import { notesOf, reloadNote } from './readback'
 
-it('counts only matched failures and actual reopen transitions, without exposing inputs or repeating unchanged facts', () => {
+it('counts only matched failures and actual reopen transitions', () => {
   const d = {
     id: 'd',
     name: 'Director',
@@ -42,9 +42,7 @@ it('counts only matched failures and actual reopen transitions, without exposing
   properties(m, event('1', 'PreToolUse'))
   fail('1')
   fail('1')
-  const initial = teamNote(board, d, 1)
-  expect(initial?.text).not.toMatch(/context|failed|compaction/)
-  initial?.read()
+  expect(healthLine(m)).toBe('')
   properties(m, event('2', 'PreToolUse'))
   fail('2')
   properties(m, { native: { type: 'system', subtype: 'compact_boundary' } })
@@ -52,13 +50,9 @@ it('counts only matched failures and actual reopen transitions, without exposing
   for (let i = 0; i < 2; i++) {
     checklist(board, d, flags(['--id', '1', '--set', 'open']))
   }
-  const next = teamNote(board, d, 2)
-  expect(next?.text).toContain(
+  expect(healthLine(m)).toBe(
     'context 76%, 1 compaction, same command failed 2 times, work reopened 1 time'
   )
-  expect(next?.text).not.toContain('private')
-  next?.read()
-  expect(teamNote(board, d, 3)).toBeUndefined()
 })
 const said =
   'Still owed:\n- none\n**Decisions:**\n- Use `__init__`\n  for tabs\n## Rules: none\nAll saved.'

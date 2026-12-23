@@ -12,11 +12,24 @@ const ram = (free: number, more: Partial<Computer> = {}): Computer => ({
   agents: [],
   ...more
 })
+/** One Claude was seen to open here before, so the next ones may open side by side. */
+async function seenOne() {
+  const { rooms } = await import('./room-state')
+  const from = Date.now() - 60000
+  rooms.start({ id: 'seen', agent: 'claude', side: 'own' }, from)
+  for (let s = 0; s <= 40; s += 2) {
+    const memory = Math.min(s * 50, 200) * 1024 ** 2
+    const seen = { id: 'seen', name: '', since: from, measured: true, memory, cpu: 0 }
+    rooms.reading(from + s * 1000, [{ ...seen, processes: [] }])
+  }
+  rooms.reading(from + 42000, [])
+}
 describe('the door every start goes through', () => {
   beforeEach(() => vi.resetModules())
   it('lets ten agents that start at once share no place', async () => {
     const { checkStart, releaseSlot, CapacityError } = await import('./capacity')
-    now.c = ram(4.5 * gib)
+    await seenOne()
+    now.c = ram(3 * gib)
     const all = await Promise.allSettled(
       Array.from({ length: 10 }, () => checkStart(false, false, { agent: 'claude' }))
     )
@@ -29,8 +42,9 @@ describe('the door every start goes through', () => {
   })
   it("forces only the person's own click, which may also use the reserve", async () => {
     const { checkStart } = await import('./capacity')
-    now.c = ram(2 * gib)
-    await expect(checkStart(true, false)).rejects.toThrow(/stays free for your own programs/)
+    now.c = ram(1.3 * gib)
+    await expect(checkStart(true, false)).resolves.toBeTruthy()
+    await expect(checkStart(true, false)).rejects.toThrow(/1 GB stays free/)
     await expect(checkStart(false, true)).resolves.toBeTruthy()
     vi.resetModules()
     const again = await import('./capacity')
@@ -49,6 +63,7 @@ describe('the door every start goes through', () => {
     const { observeStatusLimits } = await import('./usage')
     const week = (used_percentage: number) =>
       observeStatusLimits({ seven_day: { used_percentage, resets_at: Date.now() / 1000 + 86400 } })
+    await seenOne()
     now.c = ram(9 * gib)
     week(84)
     await expect(checkStart(false, false, { agent: 'claude' })).resolves.toBeTruthy()
@@ -68,7 +83,7 @@ describe('the door every start goes through', () => {
   })
   it('rows seen inside a session take no room of their own', async () => {
     const { measure, observedWork } = await import('./usage')
-    now.c = ram(4.5 * gib)
+    now.c = ram(3 * gib)
     observedWork.add('x').add('y')
     expect((await measure()).room).toBe(4)
   })

@@ -98,8 +98,8 @@ function cleanNode(n: Chat): Chat {
     copy.deferred = { text: '', files: [], returning: n.deferred.returning }
   }
   if (n.task) {
-    const { state, at, result, asked, item, files, reads, copy: checkout, waits } = n.task
-    copy.task = { state, at, result, asked, item, files, reads, copy: checkout, waits }
+    const { state, at, result, asked, item, copy: checkout, waits } = n.task
+    copy.task = { state, at, result, asked, item, copy: checkout, waits }
   }
   if (n.history) {
     copy.history = { session: n.history.session, end: n.history.end, path: '' }

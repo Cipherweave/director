@@ -6,7 +6,6 @@ import { setHold } from './go-hold'
 import { step } from './activity'
 import { flags, help } from './commands'
 import { checklist, tellFailed } from './checklist'
-import { selfSync } from './self-sync'
 import { handIn } from './task'
 import { recordNote, recordProgress } from './progress-note'
 import { teamOf, turnDownOnly } from './preferences'
@@ -55,7 +54,6 @@ export function executor(
     if (op === 'checklist') {
       const result = checklist(view.board, actor, arg)
       tellFailed(view.board, actor, arg, result)
-      selfSync(view.board)
       update()
       return result
     }
@@ -110,7 +108,6 @@ export function executor(
       const result = handIn(actor, report, build || proof ? { build, proof } : undefined)
       recordProgress(actor, { done: report, blocker: null })
       team().handed(actor, report)
-      selfSync(view.board)
       update()
       return result
     }

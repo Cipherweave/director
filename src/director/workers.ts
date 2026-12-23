@@ -10,11 +10,10 @@ import { inTerminal, presetFolder } from './preferences'
 import type { notices } from './notices'
 import { enter, leave, open, startQueue, type Entered } from './starts'
 import { add, tell, type Chat, type Command, type Program, type Stored, type View } from './shared'
-import { itemFor } from './item-given'
+import { itemFor, rowLine } from './item-given'
 import { timers } from './timers'
 import { wakeIdle } from './wake-idle'
 import { remover } from './worker-remove'
-import { queueNews } from './news'
 import { keeper } from './receipts'
 import { codexWaker } from './codex-waker'
 import { transcriptPath } from './program-events'
@@ -69,15 +68,8 @@ export function workers(
   }
   const end = closers(view, clients, update, close, changing, report.tell)
   open.add(view)
-  let turn: Promise<unknown> = Promise.resolve()
-  /** One start after the other: several in one step each get their own answer. */
-  function start(...args: Parameters<typeof begin>) {
-    const next = turn.then(() => begin(...args))
-    turn = next.catch(() => undefined)
-    return next
-  }
-  function run(n: Chat, { data, told }: Entered, said: { text: string; from: string }) {
-    const spec = [n.task?.wish?.spec ?? n.first?.text ?? said.text, ...told].join('\n\n')
+  function run(n: Chat, { data }: Entered, said: { text: string; from: string }) {
+    const spec = n.task?.wish?.spec ?? n.first?.text ?? said.text
     n.slot = data?.slot
     n.startSide = data?.side
     n.start = Date.now()
@@ -107,7 +99,7 @@ export function workers(
     },
     update
   )
-  async function begin(actor: Chat, request: Command, token?: string, boss = actor) {
+  async function start(actor: Chat, request: Command, token?: string, boss = actor) {
     if (!actor || actor.depth >= 2 || actor.closing || actor.archived) {
       throw new Error('Only active Directors and Managers can start workers.')
     }
@@ -126,15 +118,16 @@ export function workers(
     if (keep && actor.parent) {
       throw new Error('Choose the Director first.')
     }
-    if (
-      !actor.depth &&
-      view.board.nodes.some(
-        (n) => !n.archived && n.name.toLowerCase() === name.trim().toLowerCase()
-      )
-    ) {
-      throw new Error('Choose another name or message the existing Manager.')
-    }
     const here = () => {
+      // Asked again after the wait below: two starts may run at once.
+      if (
+        !actor.depth &&
+        view.board.nodes.some(
+          (n) => !n.archived && n.name.toLowerCase() === name.trim().toLowerCase()
+        )
+      ) {
+        throw new Error('Choose another name or message the existing Manager.')
+      }
       if (
         !view.board.nodes.includes(actor) ||
         !view.board.nodes.includes(boss) ||
@@ -170,16 +163,16 @@ export function workers(
     if (keep) {
       Object.assign(worker, { brief: text, first: { text, at: Date.now() } })
     } else {
-      const { changes: files, reads } = request
-      const spec = `${text}\n\nWhen it is finished: ${HAND_IN}`
-      worker.task = { state: 'open', at: worker.start, wish: { spec, text, from, files, reads } }
+      const own = 'You can take your own git worktree if you need one.'
+      const spec = `${text}\n\nWhen it is finished: ${HAND_IN}\n\n${own}`
+      worker.task = { state: 'open', at: worker.start, wish: { spec, text, from } }
     }
     const force = manual && (request.force || view.settings?.force)
-    const got = await enter(view, worker, { manual, force, by: [actor, boss] })
+    const got = await enter(view, worker, { manual, force })
     try {
       here()
     } catch (e) {
-      await leave(worker, got)
+      leave(worker, got)
       throw e
     }
     if (got) {
@@ -202,13 +195,15 @@ export function workers(
       announce(`${worker.name} is always on.`, text)
     }
     update()
+    const row = rowLine(view.board, worker)
     return {
       dispatchId: worker.id,
       name: worker.name,
+      ...(row && { row }),
       model: shortModel(worker.model) || `${agent}’s own default`,
       ...moved,
       ...(worker.effort && { effort: worker.effort }),
-      ...(got ? got.told.length && { note: got.told.join(' ') } : { waiting: worker.line }),
+      ...(!got && { waiting: worker.line }),
       ...(got && { resources: got.data?.summary ?? 'Memory unavailable' })
     }
   }
@@ -247,8 +242,6 @@ export function workers(
           ...namedModel(arg, agent, preset),
           effort: arg('effort', false) || preset?.effort,
           items: arg.all('item'),
-          changes: arg('files', false),
-          reads: arg('reads', false) === 'yes',
           add: arg('add', false),
           // The person chose this program in Settings: with no model there, its own default.
           chosen: !named && !!preset?.agent && preset.agent === agent
@@ -303,18 +296,12 @@ export function workers(
     timers(view, changing, say, update)
     wakeIdle(view, changing, say, update, Date.now())
   }
-  /** App notices wait for a running turn's hook, including while its prompt is idle. */
-  const hear = (n: Chat, text: string) => {
-    queueNews(n, text)
-    update()
-  }
   return {
     start,
     route,
     count,
     tick,
     tell: report.tell,
-    hear,
     handed: end.handed,
     finish: end.finish,
     control: team

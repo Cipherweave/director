@@ -12,10 +12,6 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
     'write write write write',
     'No file: it writes text to the screen it keeps in memory.'
   ],
-  'src/director/claims.ts': [
-    'lstat readlink realpath',
-    'Only the tests use this side of it; the app asks claims-async.ts.'
-  ],
   'src/director/comeback.ts': [
     'exists',
     'Start: is a project folder on this computer still there. Folders of Ubuntu are not asked.'
@@ -73,7 +69,6 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
   ],
   'src/director/terminal.ts': ['realpath', "The person opens a terminal: the shell's own file."],
   'src/director/window.ts': ['readFile', 'Start: where the window was.'],
-  'src/main/memory/map-computer.ts': ['exists', 'Is there an NVIDIA tool: measured at 0.1 ms.'],
   'src/main/windows/windows-process-table.ts': [
     'readFile',
     "Once: the app's own add-on for Windows."

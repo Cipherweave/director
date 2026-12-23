@@ -107,7 +107,7 @@ export function assignments(board: Board, n: Chat) {
         {
           section: a.name,
           text: c.text,
-          state: c.ready ? 'needs a check' : c.state === 'doing' ? 'in progress' : c.state,
+          state: c.ready ? 'ready' : c.state === 'doing' ? 'in progress' : c.state,
           owner: names.get(owner ?? '') ?? '',
           progress: c.progress ?? '',
           waits: c.waits ?? ''

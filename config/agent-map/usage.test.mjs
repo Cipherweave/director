@@ -45,49 +45,13 @@ await build({
 })
 const {
   usageScreen,
-  parseUsage,
-  idlePrompt,
   claudeUsage,
   snapshot,
   quotaReader,
-  limitsReader,
   initialize,
   launchProgram,
   discover
 } = require(join(dir, 'director/fixture.cjs'))
-const now = Date.parse('2025-12-17T20:00Z')
-const captured = process.argv[2] && !portable && readFileSync(process.argv[2])
-if (captured) {
-  const screen = usageScreen()
-  let best = []
-  let idle = false
-  for (let offset = 0; offset < captured.length; offset += 37) {
-    await new Promise((done) => screen.feed(captured.subarray(offset, offset + 37), done))
-    const text = screen.text()
-    idle ||= idlePrompt(text)
-    const rows = parseUsage(text, now)
-    if (rows.length === 2 && rows.every((w) => w.resetsAt)) {
-      best = rows
-    }
-  }
-  screen.dispose()
-  assert.ok(idle)
-  const windows = limitsReader()(
-    { claude: { provider: 'claude', updatedAt: now, buckets: best } },
-    now
-  )
-  assert.deepEqual(
-    windows.map((l) => [l.window, l.left, l.reset, l.resetLabel]),
-    [
-      ['This week', 88, Date.parse('2025-12-24T18:00Z'), 'Wed Dec 24, 1 PM'],
-      ['This week, Fable', 82, Date.parse('2025-12-24T18:00Z'), 'Wed Dec 24, 1 PM']
-    ]
-  )
-  console.log(
-    'Captured VT frames',
-    windows.map((x) => [x.window, x.left, x.resetLabel])
-  )
-}
 {
   const fake = join(program, 'fixture.cjs')
   writeFileSync(

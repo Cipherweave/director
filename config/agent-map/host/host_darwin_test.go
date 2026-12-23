@@ -172,6 +172,30 @@ func TestAnOrphanedKeeperIsNotBelowItself(t *testing.T) {
 	}
 }
 
+// The program ends after the host looked for ended children and before it reads the process table:
+// the table no longer has it, and its end must still be told.
+func TestAnEndBetweenReapAndLookIsStillTold(t *testing.T) {
+	cmd := exec.Command("/bin/bash", "-c", "sleep 0.3; exit 4")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	kin.Lock()
+	at, rows, under := kin.at, kin.rows, kin.under
+	// A reading without the program, which stays the newest one.
+	kin.at, kin.rows, kin.under = time.Now().Add(time.Hour), map[int]proc{}, map[int][]int{}
+	kin.Unlock()
+	defer func() {
+		kin.Lock()
+		kin.at, kin.rows, kin.under = at, rows, under
+		kin.Unlock()
+		untold = 0
+	}()
+	untold = cmd.Process.Pid
+	if !stop() || untold != 0 {
+		t.Error("the host was done before it told how the program ended")
+	}
+}
+
 // Another program of the same person that lost its parent is never touched.
 func TestAStrangerIsLeftAlone(t *testing.T) {
 	number := filepath.Join(t.TempDir(), "pid")
@@ -243,14 +267,8 @@ while time.time()<end:
 
 func TestTheComputerIsRead(t *testing.T) {
 	now := readRoom()
-	if now.total < 2*gib || now.free == 0 || now.free > now.total || now.cores < 1 {
+	if now.total < 2*gib || now.free == 0 || now.free > now.total {
 		t.Errorf("%+v", now)
-	}
-	before := busySeconds()
-	for end := time.Now().Add(time.Second); time.Now().Before(end); {
-	}
-	if d := busySeconds() - before; before <= 0 || d < 0.5 || d > 2*float64(now.cores) {
-		t.Errorf("a busy second counted as %.2f after %.0f", d, before)
 	}
 }
 

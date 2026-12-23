@@ -2,7 +2,6 @@ import { add, type Chat, type View } from './shared'
 import { releaseChildren, retire } from './native'
 import { keepHandedIn } from './answer'
 import type { provider } from './provider'
-import { letGo } from './claims'
 import { removeCopy } from './copies'
 import { boards } from './starts'
 /** Its copy goes once everything in it is in the project; until then it stays, and why is said. */
@@ -74,7 +73,6 @@ export function closers(
     if (!automatic && parent) {
       add(parent, `Closed. ${reason}`, n.name)
     }
-    letGo(n)
     retire(view, n, update)
     void dropCopy(view, n, tell)
     update()

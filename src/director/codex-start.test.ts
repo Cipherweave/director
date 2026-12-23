@@ -64,7 +64,7 @@ it('leaves who reviews to Codex until the person has chosen', () => {
   expect(args.join(' ')).not.toContain('approvals_reviewer')
 })
 
-// Read from Codex 0.160.0 on 2026-12-19, as it opened in a terminal of 120 by 40.
+// Codex 0.160.0, as it opened in a terminal of 120 by 40.
 const update = `
   ✨ Update available · 0.160.0 → 0.179.0
 

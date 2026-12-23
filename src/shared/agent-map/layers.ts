@@ -143,9 +143,7 @@ export function itemWords(
       doing: item.waits ? `Waiting: ${item.waits}` : 'Being worked on',
       confirm: `Installed, ${item.checker ?? 'owner'} confirms with proof`,
       asks: askWords(item),
-      ready: item.builtIn
-        ? `Built and tested in ${item.builtIn}, waiting for the check`
-        : `Finished, waiting for the check`,
+      ready: item.builtIn ? `Ready, built in ${item.builtIn}` : 'Ready',
       update: `In the next update${item.release && item.release !== 'next' ? ` (${item.release})` : ''}`,
       done: 'Done'
     }[mark]
@@ -161,12 +159,12 @@ export const askWords = (item: { question?: string; waitsIn?: string; waits?: st
       ? `Waits for you: ${item.waits}`
       : `Waits for you${item.waitsIn ? ` in ${item.waitsIn}` : ''}`
 
-/** A section's items in plain words: "2 to check, 3 working, 8 open". Zeros and done ones are left out. */
+/** A section's items in plain words: "2 ready, 3 working, 8 open". Zeros and done ones are left out. */
 export function itemCounts(marks: ItemMark[]) {
   return (
     [
       ['asks', 'for you'],
-      ['ready', 'to check'],
+      ['ready', 'ready'],
       ['confirm', 'to confirm'],
       ['update', 'in the next update'],
       ['doing', 'working'],

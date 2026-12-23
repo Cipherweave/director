@@ -153,13 +153,3 @@ export const TROUBLE = new Set<Truth>([
   'task not confirmed',
   'waiting for you'
 ])
-/** How many of its own helpers do what, in words. */
-export const count = (board: Board, c: Chat) =>
-  readBoardFacts(board, () => {
-    const own = children(board, c)
-    return (['working', 'queued', 'background', 'at prompt', ...TROUBLE, 'paused'] as Truth[])
-      .map((s) => [own.filter((x) => truth(board, x) === s).length, s] as const)
-      .filter(([k]) => k)
-      .map(([k, s]) => `${k} ${s}`)
-      .join(', ')
-  })

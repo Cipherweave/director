@@ -1,6 +1,6 @@
-# Map motion and panel verification, December 20
+# Map motion and panel verification
 
-Source: `59a1aadf` on `p24-integration`. Verification checkout: `p24-b1220`.
+Checked in a separate checkout of the version under test.
 No application changes were required for the completed checks listed below.
 
 ## Reduced motion
@@ -37,7 +37,7 @@ are placed over the terminal because text shortcuts apply under the pointer.
 
 ## Evidence and limits
 
-Logs and screenshot fixtures are retained under `$HOME/.cache/b1220/`:
+Logs and screenshot fixtures are retained in a local cache folder:
 
 - `logs/motion-dark-reduced.log` and `logs/motion-light-reduced.log`
 - `logs/terminal-{dark,light}-{1936,2560}.log`

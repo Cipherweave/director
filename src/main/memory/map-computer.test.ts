@@ -15,11 +15,11 @@ describe('the Windows reading', () => {
   it('takes the busiest adapter as GPU and keeps the others', () => {
     const r = windowsReading(
       JSON.stringify({
-        cpu: 78.4,
-        gpu: 48,
-        gpus: [48, 21, 0],
-        free: 4.6 * 2 ** 30,
-        total: 24 * 2 ** 30,
+        cpu: 50.5,
+        gpu: 40,
+        gpus: [40, 20, 0],
+        free: 8 * 2 ** 30,
+        total: 32 * 2 ** 30,
         standby: 3 * 2 ** 30,
         zero: 2 ** 30,
         diskFree: 10 * 2 ** 30,
@@ -27,22 +27,44 @@ describe('the Windows reading', () => {
         diskMBps: 3.5
       })
     )
-    expect(r.cpu).toBe(78.4)
-    expect(r.gpu).toBe(48)
-    expect(r.gpus).toEqual([48, 21, 0])
-    expect(r.ram).toEqual({ free: 4.6 * 2 ** 30, total: 24 * 2 ** 30 })
+    expect(r.cpu).toBe(50.5)
+    expect(r.gpu).toBe(40)
+    expect(r.gpus).toEqual([40, 20, 0])
+    expect(r.ram).toEqual({ free: 8 * 2 ** 30, total: 32 * 2 ** 30 })
   })
   it('reads one adapter (PowerShell writes a lone number) and clamps what Windows over-reports', () => {
-    expect(windowsReading('{"cpu":104.2,"gpu":31,"gpus":31}')).toMatchObject({
+    expect(windowsReading('{"cpu":110,"gpu":30,"gpus":30}')).toMatchObject({
       cpu: 100,
-      gpu: 31,
-      gpus: [31]
+      gpu: 30,
+      gpus: [30]
     })
     expect(windowsReading('{"cpu":null,"gpu":null,"gpus":null}')).toMatchObject({
       cpu: undefined,
       gpu: undefined,
       gpus: undefined
     })
+  })
+})
+
+describe('the graphics card on Windows', () => {
+  it('its temperature comes with the Windows reading: the busiest card, never an old card or none', () => {
+    const read = (nvidia: unknown, gpu: unknown = 40) =>
+      windowsReading(JSON.stringify({ gpu, gpus: [40, 20], nvidia }))
+    expect(read('10, 30\r\n50, 60\r\n')).toMatchObject({ gpu: 40, gpuTemperature: 60 })
+    expect(read('50, 60\r\n', null)).toMatchObject({ gpu: 50, gpuTemperature: 60 })
+    expect(read(null)).toMatchObject({ gpu: 40, gpuTemperature: undefined })
+    expect(read('50, [N/A]')).toMatchObject({ gpu: 40, gpuTemperature: undefined })
+  })
+  it('the tool is started inside the reader, beside its answers: the app and the other meters never wait', () => {
+    const side = windowsCounters.indexOf('AddScript({param($nv)')
+    const begun = windowsCounters.indexOf('$side.BeginInvoke()')
+    const start = windowsCounters.indexOf('ProcessStartInfo $exe,')
+    expect(side).toBeGreaterThan(0)
+    expect(start).toBeGreaterThan(side)
+    expect(begun).toBeGreaterThan(start)
+    // Only from its own two places: a program of that name in the present folder is never started.
+    expect(windowsCounters).toContain("[Environment]::SystemDirectory+'\\nvidia-smi.exe'")
+    expect(windowsCounters.match(/nvidia-smi/g)).toHaveLength(2)
   })
 })
 

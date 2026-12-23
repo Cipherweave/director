@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
 import { expectAll, inOrder, lookAgain } from './comeback'
 import { CONTINUE, resume } from './resume'
+import { rooms } from './room-state'
 import { rest } from './setup'
 import type { View } from './shared'
 
@@ -13,7 +14,11 @@ beforeEach(() => {
   process.env.APP_BUILD_STAMP = 'same'
   Object.assign(fake, { starts: [], asked: [], helper: '', have: ['claude'] })
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  // The one count is shared by all tabs: nothing of the last test may still be opening.
+  rooms.reading(Date.now() + 3600000, [])
+  vi.useRealTimers()
+})
 
 describe('opening the app', () => {
   it('brings a team at rest back and says nothing to anyone', async () => {
@@ -93,7 +98,6 @@ describe('opening the app', () => {
       expect(fake.starts.map((s) => [s.id, s.resume, s.prompt])).toEqual([
         ['Director', 'chat-director', '']
       ])
-      expect(by(view, 'Director').rest).toBeUndefined()
       expect([by(view, 'Garden').state, by(view, 'Garden').held]).toEqual(['Paused', true])
       expect(fake.asked).toEqual([])
     }
@@ -362,8 +366,7 @@ it('recovers an older save whose process queue marker was discarded', () => {
         wish: {
           text: 'Original assignment',
           spec: 'Original assignment',
-          from: 'Director',
-          reads: true
+          from: 'Director'
         }
       }
     })

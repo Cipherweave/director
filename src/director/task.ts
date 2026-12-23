@@ -86,9 +86,6 @@ export function handIn(n: Chat, result: string, evidence?: { build: string; proo
   if (!n.parent || n.helper || n.observed) {
     throw new Error('Only a manager or helper can hand in work.')
   }
-  if (evidence && (!evidence.build || !evidence.proof.trim())) {
-    throw new Error('Name the build with --in and the test that passed with --proof.')
-  }
   n.reminder = undefined
   // A manager's report without a build is its ordinary answer.
   if (n.kept && !evidence) {
@@ -96,7 +93,7 @@ export function handIn(n: Chat, result: string, evidence?: { build: string; proo
   }
   // The manager reads this and sets its row: the commit and the test go with the words.
   const said = evidence
-    ? `${result}\nBuilt in ${evidence.build}. Passed: ${evidence.proof}`
+    ? `${result}\n${[evidence.build && `Built in ${evidence.build}.`, evidence.proof && `Passed: ${evidence.proof}`].filter(Boolean).join(' ')}`
     : result
   keepHandedIn(n, said)
   if (!n.kept) {
@@ -114,7 +111,6 @@ export function reopen(n: Chat, from: string) {
     n.task = {
       ...n.task,
       state: 'open',
-      files: undefined,
       result: undefined,
       asked: undefined
     }

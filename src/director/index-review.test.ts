@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from 'vitest'
-import { board as fixtureBoard } from './free-work-fixture'
+import { board as fixtureBoard } from './small-board-fixture'
 const board: typeof fixtureBoard = (...args) => {
   const b = fixtureBoard(...args)
   b.nodes.forEach((n, i) => {
@@ -9,7 +9,6 @@ const board: typeof fixtureBoard = (...args) => {
 }
 import { readBoard, rememberSnapshot } from './board-index'
 import { itemOwner, itemMark, atWork } from './item-state'
-import { waitOver } from './self-sync'
 
 afterEach(() => vi.useRealTimers())
 const fixture = () =>
@@ -115,24 +114,5 @@ test('command mark notices heard crossing one hour within a batch', () => {
   vi.setSystemTime(3600001)
   readBoard(b, () => {
     expect(itemMark(b, a, c)).toBe('started')
-  })
-})
-test('time waits expire on a second read within a batch', () => {
-  const deadline = Date.parse('2026-12-22T20:00:00Z')
-  const b = board([
-      {
-        id: 'task',
-        state: 'doing',
-        assignee: 'm',
-        waitsBy: 'm',
-        waitsAt: 1,
-        waits: 'until 2026-12-22T20:00:00Z'
-      }
-    ]),
-    a = b.areas[0],
-    c = a.checks[0]
-  readBoard(b, () => {
-    expect(waitOver(b, a, c, deadline - 1)).toBeUndefined()
-    expect(waitOver(b, a, c, deadline)).toBe('its time came')
   })
 })

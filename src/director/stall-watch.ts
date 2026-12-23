@@ -6,7 +6,14 @@ import { Worker } from 'node:worker_threads'
 // The last call out of JavaScript (file and program calls that wait), readable from the watching
 // thread while the main thread sits inside it, where no pause can reach.
 const text = Buffer.from(new SharedArrayBuffer(600))
-const call = new Int32Array(new SharedArrayBuffer(8)) // [bytes of text, 1 while inside]
+const call = new Int32Array(new SharedArrayBuffer(12)) // [bytes of text, 1 while inside, version]
+/** [start of the noted call, longest one: ms, its end, bytes of its words, processor time of the
+ *  main thread at the last beat (-1: the system does not say)] */
+const times = new Float64Array(new SharedArrayBuffer(40))
+const longest = Buffer.from(new SharedArrayBuffer(80))
+/** A shorter call explains no standstill: only one this long is kept. */
+const LONG = 50
+let ticked = 0
 /** Free memory of Ubuntu and when it was read; only the main thread's readings know it. */
 const ubuntu = new Float64Array(new SharedArrayBuffer(16))
 export function noteMemory(free: number | undefined, at: number) {
@@ -17,11 +24,51 @@ export function noteMemory(free: number | undefined, at: number) {
 }
 
 const CALLS = [
-  [fs, 'accessSync appendFileSync closeSync copyFileSync cpSync existsSync fsyncSync lstatSync'],
-  [fs, 'mkdirSync openSync readdirSync readFileSync readSync realpathSync renameSync rmSync'],
-  [fs, 'statSync unlinkSync writeFileSync writeSync'],
-  [childProcess, 'execFileSync execSync spawnSync']
+  [fs, 'file check', 'accessSync existsSync lstatSync realpathSync statSync'],
+  [fs, 'file read', 'openSync readdirSync readFileSync readSync'],
+  [fs, 'file write', 'appendFileSync closeSync copyFileSync cpSync fsyncSync mkdirSync renameSync'],
+  [fs, 'file write', 'rmSync unlinkSync writeFileSync writeSync'],
+  [childProcess, 'program', 'execFileSync execSync spawnSync']
 ] as const
+
+const KIND_OF: Record<string, string> = {}
+for (const [, kind, names] of CALLS) {
+  names.split(' ').forEach((name) => (KIND_OF[name] = kind))
+}
+
+/** What is written between two steps of the version is read whole or not at all. */
+export const STEADY = `const steady = (version, read) => {
+  for (let tries = 0; tries < 20; tries++) {
+    const before = Atomics.load(version, 2)
+    if (before % 2) continue
+    const said = read()
+    if (Atomics.load(version, 2) === before) return said
+  }
+}`
+
+/** Keeps the longest call out of the time since the last beat. */
+function keep(name: string, arg: unknown, start: number) {
+  try {
+    const end = Date.now()
+    const ms = end - start
+    // No start: this call was not noted, so nothing is said of it.
+    if (start && ms >= LONG && (ms > times[1] || times[2] < ticked)) {
+      Atomics.add(call, 2, 1)
+      try {
+        times[3] = longest.write(`${KIND_OF[name]} ${safe(name, arg)}`.trim())
+        times[1] = ms
+        times[2] = end
+      } finally {
+        Atomics.add(call, 2, 1)
+      }
+    }
+  } catch {
+    /* Noting never changes a call: its result and its error go on as they are. */
+  }
+}
+
+/** Programs of the system and of the app: any other name may be the person's own. */
+const PROGRAMS = 'claude codex git node wsl powershell pwsh cmd sh bash sleep nvidia-smi'.split(' ')
 
 /** A path's ending can be part of a name ("client.acme"): only these kinds are written. */
 const KINDS = ['.json', '.jsonl', '.log', '.js', '.ts', '.md', '.png', '.exe']
@@ -37,11 +84,12 @@ export function safe(name: string, arg: unknown) {
   // A whole command line: its first word that is no setting, without its folder.
   const words = name === 'execSync' ? arg.trim().split(/\s+/) : [arg]
   const program = words.find((w) => !w.includes('=')) ?? ''
-  return program
+  const base = program
     .split(/[\\/]/)
     .pop()!
-    .replace(/[^\w.-]/g, '')
-    .slice(0, 40)
+    .toLowerCase()
+    .replace(/\.(exe|cmd|bat)$/, '')
+  return PROGRAMS.includes(base) ? base : 'other'
 }
 
 /** "at f (C:\\a b\\x.ts:1:2)" as "f (x.ts:1:2)": no folder goes into the log, it can hold names. */
@@ -66,8 +114,14 @@ function note(name: string, arg: unknown, below: (...args: never[]) => unknown) 
     // Some libraries make this something else than text while they read call sites.
     const stack = typeof by.stack === 'string' ? by.stack : ''
     const from = stack.split('\n').slice(1).map(bare).join(' < ')
-    call[0] = text.write(`${name} ${safe(name, arg)}\n${from}`)
-    Atomics.store(call, 1, 1)
+    Atomics.add(call, 2, 1)
+    try {
+      call[0] = text.write(`${name} ${safe(name, arg)}\n${from}`)
+      times[0] = Date.now()
+      Atomics.store(call, 1, 1)
+    } finally {
+      Atomics.add(call, 2, 1)
+    }
   } catch {
     /* This one call goes without a note. */
   }
@@ -77,7 +131,7 @@ function note(name: string, arg: unknown, below: (...args: never[]) => unknown) 
 function noteCalls() {
   const undo: (() => void)[] = []
   let depth = 0
-  for (const [from, names] of CALLS) {
+  for (const [from, , names] of CALLS) {
     const module = from as unknown as Record<string, (...args: unknown[]) => unknown>
     for (const name of names.split(' ')) {
       const real = module[name]
@@ -85,12 +139,14 @@ function noteCalls() {
         const first = depth++ === 0
         try {
           if (first) {
+            times[0] = 0
             note(name, args[0], noted)
           }
           return real.apply(this, args)
         } finally {
           if (--depth === 0) {
             Atomics.store(call, 1, 0)
+            keep(name, args[0], times[0])
           }
         }
       }
@@ -118,24 +174,41 @@ const { Session } = require('node:inspector')
 const { freemem } = require('node:os')
 const beat = new BigInt64Array(d.beat)
 d.text = Buffer.from(d.text.buffer)
+d.longest = Buffer.from(d.longest.buffer)
+${STEADY}
 const session = new Session()
 session.connectToMainThread()
-let since = 0, cost, where = '', now_in = '', pending = false, last = Date.now(), told = 0, owed = ''
+let since = 0, cost, main = -1, where = '', now_in = '', pending = false, last = Date.now(), told = 0, owed = ''
 const marks = [2000, 5000, 15000, 60000]
 const gb = (bytes) => (bytes / 1073741824).toFixed(1) + ' GB'
 function extra() {
-  const [said, by] = d.text.subarray(0, d.call[0]).toString().split('\\n')
+  const [said, by] = (steady(d.call, () => d.text.subarray(0, d.call[0]).toString()) || '').split('\\n')
   const age = Math.round((Date.now() - d.ubuntu[1]) / 1000)
   return (said ? ' | last call out: ' + said.trim() + ' by ' + by +
       (Atomics.load(d.call, 1) ? ' (inside it now)' : ' (returned)') : '') +
     ' | free memory ' + gb(freemem()) + (d.ubuntu[1] ? ', Ubuntu ' + gb(d.ubuntu[0]) + ' ' + age + ' s ago' : '')
 }
-// Little processor time in a long block: it waited (for memory or a disk), it did not compute.
-const use = () => ({ cpu: process.cpuUsage(), faults: process.resourceUsage().majorPageFault })
-const spent = () => {
-  const { user, system } = process.cpuUsage(cost.cpu)
-  return ' | processor ' + Math.round((user + system) / 1000) + ' ms, page faults ' +
-    (process.resourceUsage().majorPageFault - cost.faults)
+const s = (ms) => (ms / 1000).toFixed(1) + ' s'
+// The longest noted call out within the standstill, also one that is still running.
+const longestCall = (from, to) => steady(d.call, () => {
+  const [start, ms, end, bytes] = d.times
+  const within = (a, b) => Math.min(b, to) - Math.max(a, from)
+  let best = end > from ? { ms: within(end - ms, end), name: d.longest.subarray(0, bytes).toString() } : { ms: 0 }
+  if (Atomics.load(d.call, 1) && start && start < to && within(start, to) > Math.max(best.ms, 49)) {
+    const [name, ext] = d.text.subarray(0, d.call[0]).toString().split('\\n')[0].split(' ')
+    best = { ms: within(start, to), name: (d.kinds[name] + ' ' + ext).trim(), now: true }
+  }
+  return best
+}) || { ms: 0 }
+// Names a call only when it took half of the standstill; anything else is not known. The main
+// thread's processor time can only be read once it beats again.
+const spent = (to, over) => {
+  const { user, system } = process.cpuUsage(cost)
+  const best = longestCall(since, to)
+  return ' | waited for: ' + (best.ms >= (to - since) / 2 ? best.name : 'not known') + ' | longest call out: ' +
+    (best.name ? best.name + ' ' + s(best.ms) + (best.now ? ', still running' : '') : 'none over 0.05 s') +
+    ' | processor ' + Math.round((user + system) / 1000) + ' ms' +
+    (over && main >= 0 ? ' | main thread processor ' + Math.round(d.times[4] - main) + ' ms' : '')
 }
 // Asks where the main thread is now. In a native call the question waits, and is not asked twice.
 const ask = () => {
@@ -162,12 +235,13 @@ setInterval(() => {
   // This thread slept too: the whole computer paused, not the app.
   const asleep = now - last > d.limit
   last = now
+  if (!since && now - seen < 2 * d.every) main = d.times[4]
   if (!since && !asleep && now - seen > d.limit) {
     since = seen
-    cost = use()
+    cost = process.cpuUsage()
     where = ''
     told = 0
-    write('stall: main process blocked for ' + Math.round(now - seen) + ' ms so far, still blocked' + extra())
+    write('stall: main process blocked for ' + Math.round(now - seen) + ' ms so far, still blocked' + spent(now) + extra())
     ask()
   } else if (since && now - seen >= d.limit) {
     const long = now - since
@@ -177,11 +251,11 @@ setInterval(() => {
       const after = 'stall: main process still blocked after ' + Math.round(long / 1000) + ' s in '
       ask()
       // The answer comes within a moment when JavaScript runs; the line never waits longer.
-      setTimeout(() => write(after + (now_in || 'work outside JavaScript') + spent() + extra()), 200)
+      setTimeout(() => write(after + (now_in || 'work outside JavaScript') + spent(Date.now()) + extra()), 200)
     }
   } else if (since) {
     const ms = seen - since - d.every
-    write('stall: main process blocked ' + Math.round(ms) + ' ms in ' + (where || 'work outside JavaScript') + spent() + extra())
+    write('stall: main process blocked ' + Math.round(ms) + ' ms in ' + (where || 'work outside JavaScript') + spent(seen, true) + extra())
     pending = false
     session.post('Debugger.disable')
     since = 0
@@ -192,14 +266,30 @@ setInterval(() => {
 /** Writes every block of the main thread longer than `limit` ms into `log`: start, while it lasts, end. */
 export function watchStalls(log: string, { limit = 1000, every = 100 } = {}) {
   const beat = new BigInt64Array(new SharedArrayBuffer(8))
-  const tick = () => Atomics.store(beat, 0, BigInt(Date.now()))
+  const tick = () => {
+    // Before the beat: who sees the beat also sees this.
+    const used = process.threadCpuUsage?.()
+    times[4] = used ? (used.user + used.system) / 1000 : -1
+    Atomics.store(beat, 0, BigInt((ticked = Date.now())))
+  }
   tick()
   const restore = noteCalls()
   const timer = setInterval(tick, every)
   timer.unref()
   const worker = new Worker(WATCH, {
     eval: true,
-    workerData: { beat: beat.buffer, log, limit, every, text, call, ubuntu }
+    workerData: {
+      beat: beat.buffer,
+      log,
+      limit,
+      every,
+      text,
+      call,
+      ubuntu,
+      times,
+      longest,
+      kinds: KIND_OF
+    }
   })
   worker.unref()
   worker.on('error', () => clearInterval(timer))

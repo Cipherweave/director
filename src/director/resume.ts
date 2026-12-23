@@ -38,7 +38,7 @@ export function tree(nodes: Chat[], top: Chat) {
 // One that ended twice by itself is not opened by a message to somebody above it either: its
 // parent was told and decides.
 const asleep = (n: Chat) =>
-  n.state === 'Paused' && !n.task?.waits && !n.rest && !n.archived && !n.removed && !n.helper
+  n.state === 'Paused' && !n.task?.waits && !n.archived && !n.removed && !n.helper
 
 /** Its row waits for a person, and it has no other in work: no go until that is answered. */
 export function forPerson(board: View['board'], n: Chat) {
@@ -66,20 +66,8 @@ export function unfinished(board: View['board'], n: Chat): boolean {
   if (!n.kept) {
     return n.task?.state === 'open' && !forPerson(board, n)
   }
-  // A manager hands in nothing: a row of its own or of its area that was begun and is not done, or
-  // work under it that is not handed in.
-  return (
-    board.areas.some((a) =>
-      a.checks.some(
-        (c) =>
-          (c.assignee === n.id || a.manager === n.id) &&
-          c.state !== 'done' &&
-          (c.state === 'doing' || !!c.started) &&
-          !c.waits &&
-          !c.ready
-      )
-    ) || board.nodes.some((x) => x.parent === n.id && unfinished(board, x))
-  )
+  // A manager is not woken for rows: only for work under it that is not handed in.
+  return board.nodes.some((x) => x.parent === n.id && unfinished(board, x))
 }
 
 /** What one Continue on `top` wakes: itself, and what the app paused under it. */
@@ -110,7 +98,6 @@ export function resume(n: Chat, host: Host, text = CONTINUE) {
   if (n.archived || n.removed || n.retired || (n.state !== 'Paused' && n.coming !== 'waits')) {
     return false
   }
-  n.rest = undefined
   if (n.task?.waits) {
     n.held = undefined
     n.state = 'Starting'

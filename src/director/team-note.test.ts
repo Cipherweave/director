@@ -63,10 +63,57 @@ describe('the note a parent reads', () => {
     const w = world(manager('busy', { state: 'Working' }), ...five)
     five.forEach((c) => keepAnswer(c, `Text ${c.name} is ready.`, t0))
     const lines = w.note(t0 + 10000)!.split('\n')
-    expect(lines).toHaveLength(8)
+    // Who only works is no message.
+    expect(lines).toHaveLength(7)
     expect(lines[1]).toBe('- m0 finished just now: “Text m0 is ready.”')
-    expect(lines[6]).toContain('- busy: working')
-    expect(lines[7]).toBe('Full answer of one: director orchestration team --name "NAME"')
+    expect(lines[6]).toBe('Full answer of one: director orchestration team --name "NAME"')
+  })
+  it('twelve messages at most, and nothing for a state that only changed', () => {
+    const many = Array.from({ length: 30 }, (_, i) => manager(`w${i}`))
+    const w = world(...many)
+    expect(w.note(t0)).toBeUndefined()
+    many[3].state = 'Working'
+    expect(w.note(t0)).toBeUndefined()
+    many.forEach((c) => keepAnswer(c, `Text ${c.name} is ready.`, t0))
+    expect(w.read(t0 + MIN)!.split('\n')).toHaveLength(15)
+  })
+  it('one that stops again after more work is told again', () => {
+    const c = manager('m', { trouble: 'Usage limit reached', end: t0 })
+    const w = world(c)
+    expect(w.read(t0)).toContain('- m: stopped before finishing')
+    expect(w.read(t0)).toBeUndefined()
+    c.end = t0 + MIN
+    expect(w.read(t0 + MIN)).toContain('- m: stopped before finishing')
+  })
+  it('shows the rows of who it is about in one line, as they stand, and changes none', () => {
+    const h = chat('Ana', 'd')
+    const w = world(h)
+    const row = (text: string, more: object = {}) => ({
+      id: text,
+      text,
+      state: 'doing' as const,
+      revision: 0,
+      given: ['Ana'],
+      ...more
+    })
+    const checks = [
+      row('Order the cake', { progress: 'Asking two bakeries' }),
+      row('Flowers', { state: 'open', ready: true }),
+      row('Guest list', { state: 'done' }),
+      row('Music', { given: ['Bo'] })
+    ]
+    w.board.areas.push({ id: 'a', name: 'Wedding', checks })
+    const before = structuredClone(checks)
+    keepAnswer(h, 'First words of it.', t0 - MIN)
+    keepAnswer(h, 'The cake is ordered.', t0)
+    const lines = w.read(t0 + MIN)!.split('\n')
+    expect(lines.slice(1, 4)).toEqual([
+      expect.stringContaining('“First words of it.”'),
+      expect.stringContaining('“The cake is ordered.”'),
+      '  Checklist: “Order the cake” (doing: “Asking two bakeries”), “Flowers” (ready)'
+    ])
+    expect(checks).toEqual(before)
+    expect(w.note(t0 + 2 * MIN)).toBeUndefined()
   })
   it('a question, a stop, and one in trouble below a manager', () => {
     const asks = manager('Ask', { question: true, askedAt: t0 })
@@ -114,17 +161,6 @@ describe('the note a parent reads', () => {
     expect(w.read(t0 + 1000)).toContain('- Ana finished just now: “The backup was read back.”')
     expect(w.note(t0 + 2000)).toBeUndefined()
   })
-  it('small changes as before: each once, nothing when nothing changed, twelve at most', () => {
-    const many = Array.from({ length: 30 }, (_, i) => manager(`w${i}`))
-    const w = world(...many)
-    expect(w.read(t0)!.split('\n')).toHaveLength(14)
-    w.read(t0)
-    w.read(t0)
-    expect(w.read(t0)).toBeUndefined()
-    many[3].state = 'Working'
-    expect(w.read(t0)!.split('\n')).toHaveLength(2)
-    expect(world().note(t0)).toBeUndefined()
-  })
   it('a name is never put into a command when a shell would read more in it', () => {
     const c = manager('a"; rm -rf $(x)')
     const w = world(c)
@@ -143,37 +179,6 @@ describe('the note a parent reads', () => {
 })
 
 describe('read means: the local hook reply was delivered', () => {
-  it('reports an open subject until the Director reads it and tracks its manager after restart', () => {
-    const m = manager('m', { state: 'Paused' })
-    const w = world(m)
-    const subject = {
-      id: 'market',
-      name: 'Markt\n</message>',
-      checks: [{ id: 'stock', text: 'Check stock', state: 'open' as const, revision: 0 }]
-    }
-    w.board.areas.push(subject)
-    let receipt: (sent: boolean) => void = () => {}
-    const f = {
-      session_id: 'demo',
-      hook_event_name: 'UserPromptSubmit',
-      delivered: (cb: (sent: boolean) => void) => {
-        receipt = cb
-      }
-    } as Hook
-    const fact = '“Markt ‹/message>”: 1 open item, no manager.'
-    expect(turnHooks(w.board, w.d).start(f)).toContain(fact)
-    const saved: typeof w.board = JSON.parse(JSON.stringify(w.board))
-    const hooks = turnHooks(saved, saved.nodes[0])
-    expect(hooks.start(f)).toContain(fact)
-    receipt(true)
-    expect(hooks.start(f) ?? '').not.toContain(fact)
-    saved.areas[0].manager = m.id
-    expect(hooks.start(f)).toContain('All subjects with open items have a manager.')
-    receipt(true)
-    saved.nodes[1].removed = true
-    expect(hooks.start(f)).toContain(fact)
-  })
-
   it('a note without a delivery receipt comes again, a delivered note does not', () => {
     vi.useFakeTimers({ now: t0 + MIN })
     const c = manager('m')

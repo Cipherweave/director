@@ -8,7 +8,7 @@ const gib = 1024 ** 3
 const reading = vi.hoisted(() => ({ value: undefined as unknown }))
 vi.mock('../main/memory/map-computer', () => ({ computer: async () => reading.value }))
 vi.mock('./footprint', () => ({ footprint: () => undefined }))
-const sample = (free = 4.5 * gib, age = 0): Computer => ({
+const sample = (free = 3 * gib, age = 0): Computer => ({
   at: Date.now() - age,
   memory: { total: 10 * gib, free },
   agents: [],
@@ -81,4 +81,18 @@ it('enforces the same team limit for Codex native starts', async () => {
   expect(await limited.hook(hook('spawn_agent', 'a'))).toBeUndefined()
   expect(await limited.hook(hook('spawn_agent', 'b'))).toBeUndefined()
   limited.close()
+})
+
+it('refuses no sub-agent: not one told twice, without a call of its own, or after the end', async () => {
+  const { subagentRoom } = await import('./subagent-room')
+  const { rooms } = await import('./room-state')
+  const gate = subagentRoom({ agent: 'claude' } as Chat, '/tmp', () => undefined)
+  const twice = [gate.hook(hook('Task', 'a')), gate.hook(hook('Task', 'a'))]
+  expect(await Promise.all(twice)).toEqual([undefined, undefined])
+  expect(await gate.hook(hook('Task', '', { tool_use_id: undefined }))).toBeUndefined()
+  // Counted once, however often it was told.
+  expect(rooms.flying()).toBe(1)
+  gate.close()
+  expect(await gate.hook(hook('Task', 'b'))).toBeUndefined()
+  expect(rooms.flying()).toBe(0)
 })

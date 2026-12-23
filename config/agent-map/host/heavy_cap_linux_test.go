@@ -86,7 +86,7 @@ func TestAStepOverItsLimitEndsAlone(t *testing.T) {
 			}
 			// It is remembered as larger than its limit, so next time it waits for more room.
 			for _, s := range (&queue{dir: b.dir}).sizes() {
-				if m, _, _ := s.most(); m < 400<<20 {
+				if m := s.most(); m < 400<<20 {
 					t.Error("remembered as", gb(m))
 				}
 			}

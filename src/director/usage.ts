@@ -1,10 +1,6 @@
 import { noteMemory } from './stall-watch'
 import { readFile } from 'node:fs/promises'
-import { writeLatest } from './file-writer'
-import { appBusy } from './app-load'
-import { join } from 'node:path'
-import { root } from './runtime'
-import { FRESH, readSizes } from './room'
+import { FRESH } from './room'
 import { rooms } from './room-state'
 export { rooms, observedWork } from './room-state'
 import type { Hook } from './program-events'
@@ -148,9 +144,12 @@ export function setClaudeWindows(
 type Status = Partial<
   Record<'five_hour' | 'seven_day', { used_percentage: number; resets_at: number }>
 >
-/** When the oldest number on the screen came in. */
-export const claudeSeenAt = () =>
-  Math.min(...(state.claude?.buckets ?? []).map((b) => b.observedAt ?? 0), Infinity)
+/** The older of the two numbers agents bring; a model's own (Fable) comes only with a check and may be old. */
+export const claudeSeenAt = (all = false) =>
+  Math.min(
+    ...(state.claude?.buckets ?? []).filter((b) => all || !b.name).map((b) => b.observedAt ?? 0),
+    Infinity
+  )
 /** Claude's own numbers that arrive with each session's status line. Same window: only up. Older window: ignored. */
 export function observeStatusLimits(status: Status = {}, now = Date.now()) {
   const buckets = [...(state.claude?.buckets ?? [])]
@@ -207,21 +206,9 @@ export function currentLimits() {
   return quotas(state, Date.now(), rooms.rules.keep, doubted > 0)
 }
 
-let loaded = false
-const sizesFile = () => join(root, 'agent-sizes.json')
-async function loadSizes() {
-  if (!loaded) {
-    loaded = true
-    try {
-      rooms.sizes = readSizes(await readFile(sizesFile(), 'utf8'))
-    } catch {
-      /* Nothing measured on this computer yet. */
-    }
-  }
-}
 function available(sample: Sample): Sample {
-  const current = { ...sample, limits: currentLimits(), appBusy: appBusy() }
-  return { ...current, ...assess(current, rooms.need({}, Date.now())) }
+  const current = { ...sample, limits: currentLimits() }
+  return { ...current, ...assess(current, rooms.need({})) }
 }
 const quotas = limitsReader()
 const misses: Record<string, number> = { cpu: 0, disk: 0, memory: 0 }
@@ -244,18 +231,15 @@ async function stand(c: Awaited<ReturnType<typeof computer>>) {
 }
 let windowsAt = 0
 async function read() {
-  await loadSizes()
   const c: Awaited<ReturnType<typeof computer>> = await stand(await computer())
   if (c.memory) {
     requestedAt = undefined
-  }
-  if (rooms.reading(c.at, c.agents, c.cpu)) {
-    void writeLatest(sizesFile(), JSON.stringify(rooms.sizes)).catch(() => {})
   }
   for (const k of ['cpu', 'disk', 'memory'] as const) {
     misses[k] = c[k] == null ? misses[k] + 1 : 0
   }
   rooms.heavy = heavySteps(c.at)
+  rooms.reading(c.at, c.agents, c)
   noteMemory(c.wsl?.free, c.at)
   c.memoryAt = c.memory ? c.at : cached?.memoryAt
   if (c.windows) {
@@ -269,7 +253,7 @@ async function read() {
   }
   cached = {
     diskChange: footprint(c.at),
-    ...assess({ ...c, limits: quotas(state, c.at) }, rooms.need({}, c.at)),
+    ...assess({ ...c, limits: quotas(state, c.at) }, rooms.need({})),
     miss: { ...misses }
   }
   return cached

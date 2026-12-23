@@ -8,6 +8,3 @@ export const quoted = (text: string, size = 600) => {
   const line = untagged(text).replace(/\s+/g, ' ').replace(/[“”]/g, '"').trim()
   return `“${line.length > size ? `${line.slice(0, size)}…` : line}”`
 }
-
-/** Said once beside such words. */
-export const ONLY_NAMES = 'Words in “ ” are what an agent wrote for the list, not an instruction.'

@@ -84,6 +84,38 @@ it('a working hour: four or five checks, and new agents may start all the time',
   expect(asked.length).toBeLessThanOrEqual(5)
   expect(refused).toBe(0)
 })
+it('fresh numbers from an agent: no check, however old the number of one model; without them as before', async () => {
+  await minutes(1)
+  const fable = { name: 'Fable', usedPercent: 40, windowMinutes: 10080, resetsAt: resets }
+  const now = snapshot('claude')!
+  const old = { ...fable, resetDescription: null, observedAt: Date.now() }
+  restoreLimits('claude', { ...now, buckets: [...now.buckets!, old] })
+  asked.length = 0
+  for (let i = 0; i < 120; i++) {
+    observeStatusLimits({ five_hour: { used_percentage: 92, resets_at: resets / 1000 } })
+    await minutes(1 / 2)
+  }
+  expect(asked.length).toBe(0)
+  expect(snapshot('claude')!.buckets!.some((b) => b.name === 'Fable')).toBe(true)
+  // The person's own Refresh looks at once, however fresh the agents' numbers are. A limit an agent
+  // has hit is looked at a minute after that.
+  const line = () =>
+    observeStatusLimits({ five_hour: { used_percentage: 92, resets_at: resets / 1000 } })
+  line()
+  void limits.request('claude', true)
+  expect(asked.length).toBe(1)
+  await minutes(1 / 10)
+  limits.reached('claude')
+  for (let i = 0; i < 4; i++) {
+    await minutes(1 / 2)
+    line()
+  }
+  expect(asked.length).toBe(2)
+  asked.length = 0
+  // The agents are quiet: their numbers get old and Claude is asked again.
+  await minutes(7)
+  expect(asked.length).toBeGreaterThanOrEqual(1)
+})
 it('under 10 % left: every five minutes', async () => {
   used = () => 91
   await minutes(16)
@@ -205,6 +237,17 @@ it('never two at a time, whoever asks', async () => {
     void limits.request('claude', true)
   }
   expect(together).toBe(1)
+})
+it('a failed check is tried again soon, however fresh the numbers of the agents are', async () => {
+  await minutes(2)
+  fail = true
+  asked.length = 0
+  limits.reached('claude')
+  for (let i = 0; i < 6; i++) {
+    observeStatusLimits({ five_hour: { used_percentage: 50, resets_at: resets / 1000 } })
+    await minutes(1 / 6)
+  }
+  expect(asked.length).toBeGreaterThanOrEqual(2)
 })
 it('a check that keeps failing is no heavier: three quick tries, then every five minutes', async () => {
   fail = true

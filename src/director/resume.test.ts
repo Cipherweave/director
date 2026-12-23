@@ -118,16 +118,14 @@ describe('the last picture over a program that opens', () => {
   })
 })
 
-it('neither bulk restore nor Continue can bypass a waiting start or a memory hold', () => {
+it('neither bulk restore nor Continue can bypass a waiting start', () => {
   const rows = team()
   const queued = node('Queued', 'Site', {
     task: { state: 'open', at: 1, waits: { for: 'room', since: 1 } }
   })
-  const resting = node('Resting', 'Site', { rest: { at: 1, why: 'memory', words: 'Low memory' } })
-  rows.push(queued, resting)
+  rows.push(queued)
   for (const list of [paused(rows), sleepers(rows, rows[0])]) {
     expect(list).not.toContain(queued)
-    expect(list).not.toContain(resting)
   }
   const h = host()
   queued.held = true

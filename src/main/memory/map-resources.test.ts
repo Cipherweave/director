@@ -6,11 +6,11 @@ const gib = 1024 ** 3
 const host = { at: 1, memory: { total: 10 * gib, free: 9 * gib }, cpu: 0, limits: [], agents: [] }
 describe('worker capacity', () => {
   it('counts only what is free above the reserve', () => {
-    // 10 GB: 2.5 GB stay free, 6.5 GB at 500 MB each.
-    expect(assess(host).room).toBe(13)
-    expect(assess({ ...host, memory: { total: 10 * gib, free: 4 * gib } }).room).toBe(3)
-    expect(assess({ ...host, memory: { total: 10 * gib, free: 2.9 * gib } }).room).toBe(0)
-    expect(assess({ ...host, cpu: 98 }).room).toBe(0)
+    // 1 GB stays free, 8 GB at 500 MB each.
+    expect(assess(host).room).toBe(16)
+    expect(assess({ ...host, memory: { total: 10 * gib, free: 4 * gib } }).room).toBe(6)
+    expect(assess({ ...host, memory: { total: 10 * gib, free: 0.9 * gib } }).room).toBe(0)
+    expect(assess({ ...host, cpu: 98 }).room).toBe(16)
     expect(assess({ ...host, memory: undefined }).room).toBe(0)
     expect(
       assess({

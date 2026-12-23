@@ -5,7 +5,7 @@ import "testing"
 func TestTheLimitFollowsTheComputer(t *testing.T) {
 	const mb = uint64(1) << 20
 	tenth := func(n uint64) uint64 { return n * gib / 10 }
-	running := step{Began: 1, Limit: 4 * gib, Memory: 1 * gib}
+	running := step{Began: 1, Known: true, Need: 12 * gib / 5, Memory: 0}
 	for _, c := range []struct {
 		name              string
 		total, free, need uint64

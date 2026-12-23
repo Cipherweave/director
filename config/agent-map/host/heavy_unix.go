@@ -111,13 +111,12 @@ func runStep(path string, args []string, q *queue, limit uint64) int {
 		go func() {
 			defer close(measured)
 			var prev map[int]sample
-			q.follow(ended, limit, func() (memory, swapped uint64, cores float64) {
+			q.follow(ended, limit, func() (memory, swapped uint64) {
 				var rows []point
 				rows, prev = below(keeper, prev, nil)
 				for _, r := range rows {
 					memory += r.Memory
 					swapped += r.Swapped
-					cores += r.CPU / 100
 				}
 				return
 			}, func() {
@@ -135,7 +134,6 @@ func runStep(path string, args []string, q *queue, limit uint64) int {
 	if q != nil {
 		var u unix.Rusage
 		if unix.Getrusage(unix.RUSAGE_CHILDREN, &u) == nil {
-			q.used = float64(u.Utime.Nano()+u.Stime.Nano()) / 1e9
 			// The system's own number for the largest process: a step can end between two looks.
 			q.me.High = max(q.me.High, uint64(u.Maxrss)*rssUnit)
 		}

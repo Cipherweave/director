@@ -1,12 +1,10 @@
 import { mapBoard as beforeMap } from './fixtures/board-before'
 import { mapBoard } from './board'
-import { teamNote as beforeNote } from './fixtures/team-note-before'
-import { teamNote } from './team-note'
 import { expect, test, vi } from 'vitest'
 import { readBoard } from './board-index'
 import * as before from './fixtures/item-state-before'
 import * as after from './item-state'
-import { board as fixture } from './free-work-fixture'
+import { board as fixture } from './small-board-fixture'
 
 test('indexed ownership and marks match the previous rules through random changes', () => {
   vi.useFakeTimers()
@@ -56,13 +54,6 @@ test('indexed ownership and marks match the previous rules through random change
       row.assignee = `h${random(12)}`
       readBoard(board, () => {
         expect(mapBoard(board, Date.now())).toEqual(beforeMap(board, Date.now()))
-        for (const actor of board.nodes.slice(0, 3)) {
-          const old = beforeNote(board, actor, Date.now())
-          const current = teamNote(board, actor, Date.now())
-          expect(
-            current && { text: current.text, wakes: current.wakes, marks: current.marks }
-          ).toEqual(old && { text: old.text, wakes: old.wakes, marks: old.marks })
-        }
         for (const area of board.areas)
           for (const item of area.checks) {
             expect(after.itemOwner(board, area, item)?.id).toBe(
@@ -78,9 +69,6 @@ test('indexed ownership and marks match the previous rules through random change
           expect(after.atWork(board, n.id)).toBe(before.atWork(board, n.id))
           expect(after.openItems(board, n).map((c) => c.id)).toEqual(
             before.openItems(board, n).map((c) => c.id)
-          )
-          expect(after.toCheck(board, n).map((c) => c.id)).toEqual(
-            before.toCheck(board, n).map((c) => c.id)
           )
         }
       })

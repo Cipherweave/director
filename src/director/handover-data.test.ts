@@ -23,7 +23,7 @@ const base = (turns: Turn[], extra = {}) => {
     kept: true,
     conversation: 'sess-1',
     messages: [
-      { from: 'Director', text: 'Read /work/notes/BRIEF15.md and print every page of it.' },
+      { from: 'Director', text: 'Read /work/notes/garden-plan.md and print every page of it.' },
       { from: 'Director app', text: 'Using Bash', tool: true },
       { from: 'Director app', text: 'Labels are glued; folding both boxes next.' }
     ]
@@ -68,7 +68,7 @@ const base = (turns: Turn[], extra = {}) => {
   })
 }
 const chat: Turn[] = [
-  { from: PERSON, text: 'Build the map so every agent shows.', at: Date.UTC(2026, 11, 18, 18, 0) },
+  { from: PERSON, text: 'Build the map so every agent shows.', at: Date.UTC(2026, 2, 5, 10, 0) },
   { from: 'Director', text: 'On it.' },
   { from: PERSON, text: 'Reload is broken. Fix it first.' },
   { from: 'Director', text: 'Found the cause.' }
@@ -83,7 +83,7 @@ describe('what a reloaded session is told', () => {
       'Build the map so every agent shows.',
       'Reload is broken. Fix it first.'
     ])
-    expect(h.lastAsksOfThePerson[0].at).toBe('2026-12-18 18:00')
+    expect(h.lastAsksOfThePerson[0].at).toBe('2026-03-05 10:00')
     expect(h.openWorkInYourOwnWords).toMatch(/Owed: the limits panel/)
     expect(h.you).toEqual({ name: 'Director', folder: '/work/project', model: 'Fable 5.2' })
     expect(h.team).toEqual([
@@ -92,8 +92,8 @@ describe('what a reloaded session is told', () => {
         startedBy: 'Director',
         state: 'Working',
         session: 'sess-1',
-        task: 'Read /work/notes/BRIEF15.md and print every page of it.',
-        brief: '/work/notes/BRIEF15.md',
+        task: 'Read /work/notes/garden-plan.md and print every page of it.',
+        brief: '/work/notes/garden-plan.md',
         lastReport: 'Labels are glued; folding both boxes next.'
       },
       {
@@ -142,7 +142,7 @@ describe('what a reloaded session is told', () => {
     expect(h.goal?.startsWith('Turn 0')).toBe(true)
   })
   it('finds the brief a helper was given', () => {
-    expect(briefPath('Read /a/b/BRIEF16W.md and do that job.')).toBe('/a/b/BRIEF16W.md')
+    expect(briefPath('Read /a/b/BRIEF.md and do that job.')).toBe('/a/b/BRIEF.md')
     expect(briefPath('See "~/notes/plan.txt", then start')).toBe('~/notes/plan.txt')
     expect(briefPath('Fix the footer')).toBeUndefined()
   })

@@ -17,16 +17,6 @@ static int usage_of(int pid, uint64_t *memory, uint64_t *nanos) {
 	return 0;
 }
 
-// Processor time the whole computer has used, in hundredths of a second.
-static uint64_t busy_ticks(void) {
-	static mach_port_t host;
-	if (!host) host = mach_host_self();
-	host_cpu_load_info_data_t load;
-	mach_msg_type_number_t count = HOST_CPU_LOAD_INFO_COUNT;
-	if (host_statistics(host, HOST_CPU_LOAD_INFO, (host_info_t)&load, &count) != KERN_SUCCESS) return 0;
-	return (uint64_t)load.cpu_ticks[CPU_STATE_USER] + load.cpu_ticks[CPU_STATE_SYSTEM] + load.cpu_ticks[CPU_STATE_NICE];
-}
-
 // The ordinary file a process prints to, if it is one.
 static int output_file(int pid, char *path, int size) {
 	struct vnode_fdinfowithpath v;
@@ -47,8 +37,6 @@ func usage(pid int) (memory, nanos uint64, ok bool) {
 	ok = C.usage_of(C.int(pid), &m, &n) == 0
 	return uint64(m), uint64(n), ok
 }
-
-func busySeconds() float64 { return float64(C.busy_ticks()) / 100 }
 
 func outputFile(pid int) string {
 	var path [C.PROC_PIDPATHINFO_MAXSIZE]C.char

@@ -191,9 +191,9 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
               </label>
               <TeamSize s={s} />
               <p>
-                Automatic starts leave 25% of memory free, with a minimum of 2 GB and a maximum of 6
-                GB. All tabs share this reserve. Codex starts take turns with a 2 GB startup
-                allowance.
+                An agent starts as soon as there is memory for it. The app measures what is free and
+                what opening agents may still take. As much stays free as your other programs were
+                seen to need at once, or the share you set.
               </p>
             </>
           )}

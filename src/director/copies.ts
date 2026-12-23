@@ -1,8 +1,8 @@
-// An own git copy and branch for each helper that changes files. A copy is removed only when its
+// The copies earlier versions made for helpers (nothing makes one now). One is removed only when its
 // work is joined and nothing in it would be lost. Every doubt, also a failed check, keeps it.
 import { lstat, readdir } from 'node:fs/promises'
 import { git, innerGitInUbuntu, type Git, type Result } from './git-run'
-import { hostPath, inside, native } from './claims'
+import { hostPath, inside } from './claims'
 import { locateAsync } from './claims-async'
 import type { Board, Chat } from './shared'
 
@@ -11,30 +11,6 @@ export { git, type Git }
 
 const line = (r: Result) => r.out.replace(/\r?\n$/, '')
 const items = (r: Result) => r.out.split('\0').filter(Boolean)
-
-export type Project =
-  | { copies: true; top: string; sub: string; head: string }
-  /** One writer at a time here. */
-  | { copies: false; why: string }
-/** Can a helper get a copy of this folder? */
-export async function project(folder: string, run = git): Promise<Project> {
-  const no = (why: string): Project => ({ copies: false, why })
-  const found = await run(folder, 'rev-parse', '--show-toplevel')
-  if (found.code !== 0 || !line(found)) {
-    return no(/dubious ownership/.test(found.error) ? 'Git does not trust this folder.' : 'No git.')
-  }
-  const top = line(found)
-  const head = await run(folder, 'rev-parse', '--verify', '-q', 'HEAD^{commit}')
-  if (head.code !== 0) {
-    return no('No commit yet.')
-  }
-  const sub = line(await run(folder, 'rev-parse', '--show-prefix')).replace(/\/$/, '')
-  // A folder inside a bigger repository that does not know it: the copy would be without it.
-  if (sub && (await run(top, 'cat-file', '-e', `HEAD:${sub}`)).code !== 0) {
-    return no('Git does not have this folder yet.')
-  }
-  return { copies: true, top, sub, head: line(head) }
-}
 
 /** What is in the folder and not in its last commit: changed, new, ignored, projects inside. */
 async function outside(top: string, run: Git) {
@@ -57,67 +33,6 @@ async function outside(top: string, run: Git) {
 }
 const few = (list: string[], most = 8) =>
   list.slice(0, most).join(', ') + (list.length > most ? ` and ${list.length - most} more` : '')
-
-export type Made = { copy: Copy; folder: string; told: string }
-/** `base`: where the app keeps copies, never inside the project. `id` makes the name its own. */
-export async function makeCopy(
-  from: Extract<Project, { copies: true }>,
-  base: string,
-  who: { name: string; id: string },
-  now: number,
-  run = git
-): Promise<Made> {
-  const root = native(await locateAsync(base, '/'), from.top).replace(/\/$/, '')
-  if (inside(root, from.top)) {
-    throw new Error('Copies cannot be kept inside the project.')
-  }
-  const plain = (text: string) =>
-    text
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '')
-  const name = [
-    plain(who.name.normalize('NFKD').replace(/\p{M}/gu, '')).slice(0, 30),
-    plain(who.id).slice(0, 8)
-  ]
-    .filter(Boolean)
-    .join('-')
-  const folder = `${root}/${name}`
-  const branch = `director-${name}`
-  if (await lstat(hostPath(folder)).catch(() => undefined)) {
-    throw new Error(`${folder} is there already.`)
-  }
-  const lacks = await outside(from.top, run)
-  const made = await run(from.top, 'worktree', 'add', '-b', branch, folder, from.head)
-  if (made.code !== 0) {
-    // A hook of the project that fails says nothing about the copy: look at the copy.
-    const clean = await run(folder, 'status', '--porcelain', '--untracked-files=no')
-    const at = await run(folder, 'symbolic-ref', '-q', 'HEAD')
-    if (clean.code !== 0 || clean.out || line(at) !== `refs/heads/${branch}`) {
-      throw new Error(
-        `Could not make a copy: ${made.error.trim().split('\n').at(-1) || 'no answer'}`
-      )
-    }
-  }
-  const copy: Copy = { folder, branch, from: from.top, at: now }
-  const missing = lacks && [
-    lacks.unsaved.length && `not in a commit: ${few(lacks.unsaved)}`,
-    lacks.ignored.length && `ignored by git: ${few(lacks.ignored)}`,
-    lacks.inner.length && `projects inside it: ${few(lacks.inner)}`
-  ]
-  const list = missing ? missing.filter(Boolean).join('; ') : 'could not be listed'
-  const told = [
-    `You work in your own copy of the project: ${folder}, branch ${branch}.`,
-    list &&
-      `It is the last commit, so it lacks what is only in ${from.top} (${list}). Read that there, never change it there.`,
-    'Commit your work on this branch before you hand in. Your manager joins it.'
-  ]
-  return {
-    copy,
-    folder: from.sub ? `${folder}/${from.sub}` : folder,
-    told: told.filter(Boolean).join(' ')
-  }
-}
 
 export type Joined = { joined: boolean; commits: number; why?: string }
 /** Is every commit of the copy in the branch its project folder is on, also one by one? */

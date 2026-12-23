@@ -5,7 +5,6 @@ import { flags } from './commands'
 import { itemFor } from './item-given'
 import { itemMark, areaAtWork } from './item-state'
 import { item, setup } from './keep-list-fixture'
-import { selfSync } from './self-sync'
 
 it('failure is saved independently of words, stays still and open until explicit work or finish', () => {
   const c = item('Cake')
@@ -15,7 +14,6 @@ it('failure is saved independently of words, stays still and open until explicit
   run('--failed', 'Cake', '--proof', 'Burnt')
   c.progress = 'A later progress note'
   const saved = JSON.parse(JSON.stringify(s.board))
-  selfSync(saved)
   const row = saved.areas[0].checks[0]
   expect(itemMark(saved, saved.areas[0], row)).toBe('failed')
   expect(areaAtWork(saved, saved.areas[0])).toBe(false)

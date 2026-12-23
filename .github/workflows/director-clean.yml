@@ -50,7 +50,7 @@ jobs:
         run: xvfb-run -a node config/agent-map/clean-check.mjs
       - name: Check simulated small and large memory decisions
         if: runner.os == 'Linux'
-        run: pnpm exec vitest run --config config/agent-map/vitest.config.mjs src/shared/agent-map/layers.test.ts src/shared/agent-map/memory-keep.test.ts src/director/room.test.ts src/director/room-starts.test.ts src/director/start-queue.test.ts src/director/slow-start.test.ts
+        run: pnpm exec vitest run --config config/agent-map/vitest.config.mjs src/shared/agent-map/layers.test.ts src/shared/agent-map/memory-keep.test.ts src/director/room.test.ts src/director/capacity.test.ts src/director/start-queue.test.ts src/director/slow-start.test.ts
       - name: Check the row marks after a first install
         if: runner.os == 'Linux'
         shell: bash

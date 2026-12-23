@@ -48,7 +48,7 @@ func eatStep(t *testing.T, more ...string) *exec.Cmd {
 	// As if it had run before and was small, so that it need not wait for the room of a new one.
 	q := &queue{dir: t.TempDir()}
 	_, q.key = identity(step)
-	q.learn(run1{50 << 20, 1, 1}, true)
+	q.learn(run1{50 << 20}, true)
 	cmd := exec.Command(exe, append([]string{"orchestration", "heavy", "--"}, step...)...)
 	cmd.Env = append(append(os.Environ(), "HOST_TEST=1", "DIRECTOR_HEAVY_LIMIT_MB=200", "DIRECTOR_HEAVY_FOLDER="+q.dir), more...)
 	return cmd

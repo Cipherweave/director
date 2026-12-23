@@ -36,7 +36,7 @@ const PREPARES =
   /^(?:cd|ls|cat|echo|printf|export|source|\.|set|unset|mkdir|rm|cp|mv|touch|chmod|head|tail|grep|sed|awk|cut|wc|sort|date|true|test|\[|pwd|which|kill|pkill|then|else|fi|do|done|wait)$/
 const CARRIES =
   /^(?:setsid|nohup|env|exec|time|nice|ionice|stdbuf|sudo|bash|sh|zsh|node|bun|python[\d.]*|npx|pnpm|npm|yarn|run|if|then|do)$/
-/** "Run round.sh": the script or program a command is there for, not what prepares it. */
+/** "Run seeds.sh": the script or program a command is there for, not what prepares it. */
 function runs(command: string) {
   const parts = command
     .replace(/<<-?\s*['"]?(\w+)['"]?[\s\S]*?\n\1\b/g, '')

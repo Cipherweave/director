@@ -1,7 +1,5 @@
 import { queueNews } from './news'
 import { STOPPED } from '../shared/agent-map/layers'
-import { openWork } from './open-work'
-import { soloWork } from './solo-work'
 import { untagged } from './quoted'
 import { isHelper } from './task'
 import { ALREADY_OPEN } from './terminal-report'
@@ -34,7 +32,6 @@ export function listeners(nodes: Chat[], n: Chat) {
 
 export function notices(view: View, update: () => void) {
   const asking = new Map<string, { at: number; told?: boolean }>()
-  const alone = soloWork(view.board, update)
   function tell(n: Chat, text: string) {
     for (const parent of listeners(view.board.nodes, n)) {
       queueNews(parent, untagged(`${n.name}: ${text}`), true)
@@ -49,8 +46,6 @@ export function notices(view: View, update: () => void) {
     tell,
     ask,
     tick(now: number) {
-      alone(now)
-      openWork(view, now, ask)
       for (const n of view.board.nodes) {
         n.askedAt = n.question ? (n.askedAt ?? now) : undefined
         if (!n.question || !here(n) || !n.parent || n.helper) {

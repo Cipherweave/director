@@ -256,7 +256,6 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           }
         >
           <Strip
-            firstPush={view.pushed}
             now={now}
             onCapacity={capacity}
             view={view}

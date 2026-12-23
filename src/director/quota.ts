@@ -115,10 +115,14 @@ export function automaticLimits(
     const last = entry.at
     const now = Date.now()
     const cooldown = wait(last ?? 0, now)
-    const seen = now - claudeSeenAt()
-    if (agent === 'claude' && seen >= 0 && seen < 60000) {
-      // Every number is younger than a minute: no program is started for them.
-      later(now + 60000 - seen)
+    const seen = now - claudeSeenAt(force)
+    // Every number is younger than a minute: no program is started for them. For the person's own
+    // Refresh that means every one, also a model's own. A limit an agent has hit is looked at a
+    // minute after the last check, whatever the agents bring.
+    const fresh = hits.has(mode + agent) ? now - (last ?? 0) : seen
+    const again = now >= (retry[mode + agent] ?? Infinity)
+    if (agent === 'claude' && !again && seen >= 0 && fresh >= 0 && fresh < 60000) {
+      later(now + 60000 - fresh)
       return Promise.resolve(true)
     }
     // After a restart, or at the person's own Refresh, the saved wait does not count.
@@ -127,7 +131,7 @@ export function automaticLimits(
     if (
       !force &&
       !hits.has(mode + agent) &&
-      !(now >= (retry[mode + agent] ?? Infinity)) &&
+      !again &&
       !(first && (entry.error || now - (entry.data?.updatedAt ?? 0) > 60000)) &&
       last != null &&
       now >= last &&

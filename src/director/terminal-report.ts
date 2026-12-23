@@ -140,21 +140,17 @@ export function terminalReport(node: Chat, folder: string, token: string, sessio
         node.terminalIssue = undefined
         return `${node.agent === 'claude' ? 'Claude' : 'Codex'} could not reach the internet.`
       }
-      const unsupportedReview =
-        node.agent === 'codex' && /unexpected argument ['"]--approve-for-me/.test(buffer)
-      const reason = unsupportedReview
-        ? 'Update Codex to use automatic review, or turn it off in Settings.'
-        : open
-          ? open
-          : signal
-            ? `The program was ended from outside (${signal}).`
-            : exitCode != null
-              ? `The program exited with code ${exitCode}.`
-              : helperFailed
-                ? 'Director’s helper could not start the program.'
-                : helperCode != null
-                  ? `The terminal host exited with code ${helperCode}. The program’s exit code is unavailable.`
-                  : 'The terminal closed without an exit code.'
+      const reason = open
+        ? open
+        : signal
+          ? `The program was ended from outside (${signal}).`
+          : exitCode != null
+            ? `The program exited with code ${exitCode}.`
+            : helperFailed
+              ? 'Director’s helper could not start the program.'
+              : helperCode != null
+                ? `The terminal host exited with code ${helperCode}. The program’s exit code is unavailable.`
+                : 'The terminal closed without an exit code.'
       node.terminalIssue = { reason, output: lastOutput(redact(buffer)), exitCode }
       return reason
     }

@@ -1,27 +1,21 @@
-import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { git, joined, makeCopy, project, removeCopy, unsaved, type Git, type Made } from './copies'
+import { git, joined, removeCopy, unsaved, type Git } from './copies'
 import type { Board, Chat } from './shared'
 
 let dir: string
 let repo: string
-import { put, testGit } from './copy-fixture'
+import { oldCopy, put, testGit } from './copy-fixture'
 const g = (folder: string, ...args: string[]) => testGit(dir, folder, ...args)
 const commit = (folder: string, name: string, text?: string) => {
   put(folder, name, text)
   g(folder, 'add', '-A')
   g(folder, 'commit', '-qm', name)
 }
-async function start(name = 'Ana', folder = repo): Promise<Made> {
-  const p = await project(folder)
-  if (!p.copies) {
-    throw new Error(p.why)
-  }
-  return makeCopy(p, join(dir, 'kept copies'), { name, id: '12345678-9' }, Date.now())
-}
+type Made = ReturnType<typeof oldCopy>
+const start = async () => oldCopy(dir, repo, join(dir, 'kept copies'), 'ana-12345678')
 const closed = (made: Made, more: Partial<Chat> = {}) =>
   ({
     id: 'a',
@@ -47,80 +41,6 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.GIT_CEILING_DIRECTORIES
   rmSync(dir, { recursive: true, force: true })
-})
-
-describe('which folder can be copied', () => {
-  it('a git project, also from a folder inside it', async () => {
-    const head = g(repo, 'rev-parse', 'HEAD')
-    expect(await project(repo)).toEqual({ copies: true, top: repo, sub: '', head })
-    expect(await project(join(repo, 'src'))).toMatchObject({ top: repo, sub: 'src' })
-  })
-  it('not without git, without a commit, or when git does not have the folder', async () => {
-    mkdirSync(join(dir, 'texts'))
-    expect(await project(join(dir, 'texts'))).toEqual({ copies: false, why: 'No git.' })
-    expect(await project(join(dir, 'missing'))).toMatchObject({ copies: false })
-    mkdirSync(join(dir, 'new'))
-    g(join(dir, 'new'), 'init', '-q')
-    expect(await project(join(dir, 'new'))).toEqual({ copies: false, why: 'No commit yet.' })
-    put(repo, 'notes/a.md')
-    expect(await project(join(repo, 'notes'))).toMatchObject({ copies: false })
-    expect(await project(join(repo, '.git'))).toMatchObject({ copies: false })
-  })
-})
-
-describe('a new copy', () => {
-  it('has its own folder and branch and leaves the project as it was', async () => {
-    put(repo, 'src/a.ts', 'mine\n')
-    const before = g(repo, 'status', '--porcelain')
-    const made = await start('Ána Müller / 2')
-    expect(made.copy).toMatchObject({ branch: 'director-ana-muller-2-12345678', from: repo })
-    expect(readFileSync(join(made.folder, 'src/a.ts'), 'utf8')).toBe('x\n')
-    expect(g(made.folder, 'branch', '--show-current')).toBe(made.copy.branch)
-    expect(g(repo, 'status', '--porcelain')).toBe(before)
-    expect(g(repo, 'branch', '--show-current')).toBe('main')
-  })
-  it('is told what it lacks', async () => {
-    put(repo, 'src/a.ts', 'mine\n')
-    put(repo, 'new file.md')
-    put(repo, '.env')
-    put(repo, 'node_modules/x/index.js')
-    mkdirSync(join(repo, 'inner'))
-    g(join(repo, 'inner'), 'init', '-qb', 'main')
-    commit(join(repo, 'inner'), 'i.txt')
-    const { told } = await start()
-    expect(told).toContain('not in a commit: src/a.ts, inner/, new file.md;')
-    expect(told).toContain('ignored by git: .env, node_modules/)')
-    g(repo, 'add', 'inner')
-    g(repo, 'commit', '-qam', 'inner')
-    expect((await start('Ben')).told).toContain('projects inside it: inner')
-  })
-  it('starts in the same folder inside, and a nested repository is a project of its own', async () => {
-    const sub = await start('Ana', join(repo, 'src'))
-    expect(sub.folder).toBe(join(sub.copy.folder, 'src'))
-    const inner = join(repo, 'inner')
-    mkdirSync(inner)
-    g(inner, 'init', '-qb', 'main')
-    commit(inner, 'i.txt')
-    const made = await start('Ben', inner)
-    expect(made.copy.from).toBe(inner)
-    expect(existsSync(join(made.folder, 'i.txt'))).toBe(true)
-  })
-  it('is refused inside the project and on a folder that is there', async () => {
-    const p = await project(repo)
-    const who = { name: 'Ana', id: '1' }
-    await expect(makeCopy(p as never, join(repo, 'copies'), who, 0)).rejects.toThrow(
-      'inside the project'
-    )
-    await start()
-    await expect(start()).rejects.toThrow('there already')
-  })
-  it('is good although a hook of the project fails, and a refusal of git says so', async () => {
-    put(repo, '.git/hooks/post-checkout', '#!/bin/sh\nexit 1\n')
-    execFileSync('chmod', ['+x', join(repo, '.git/hooks/post-checkout')])
-    expect(existsSync((await start()).folder)).toBe(true)
-    g(repo, 'branch', 'director-ben-12345678')
-    await expect(start('Ben')).rejects.toThrow('Could not make a copy')
-  })
 })
 
 describe('joined', () => {

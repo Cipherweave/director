@@ -1,6 +1,5 @@
-// Perf contract. Incident: Director froze twice on 2026-12-20 with 11 and 5 agents at work (lane
-// K-freeze). Every event of every agent wrote the whole state (about 5 MB) at once on the main
-// process. Here a second of events costs at most one write of the state.
+// Perf contract. If every event of every agent wrote the whole state at once on the main process,
+// the window would stand still. Here a second of events costs at most one write of the state.
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'

@@ -45,7 +45,7 @@ function row(n: Chat, item?: string) {
     ...n,
     item,
     stopped,
-    waitsFor: queued ? n.line : n.state === 'Paused' ? n.rest?.words : undefined,
+    waitsFor: queued ? n.line : undefined,
     line: n.reloading ? 'Reloading' : (stopped ?? n.undelivered ?? statusText(n)),
     state:
       n.closing || n.reloading

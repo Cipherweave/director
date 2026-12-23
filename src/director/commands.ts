@@ -136,7 +136,7 @@ export const help = {
     'models --json',
     'checklist --json',
     'checklist --doing "words of the item" --progress "Reading"',
-    'checklist --ready "words of the item" --proof "How it was checked"',
+    'checklist --ready "words of the item"',
     'checklist --started "words of the item"',
     'checklist --failed "words of the item" --proof "What is wrong"',
     'checklist --link "words of the item" --agent "Review"',
@@ -144,15 +144,13 @@ export const help = {
     'checklist --waits "Sam: the price" --item "words of the item"',
     'checklist --clear-wait "words of the item"',
     'checklist --after "words of the first item" --item "words of the item"',
-    'checklist --done "words of the item" --proof "Checked the real thing"',
+    'checklist --done "words of the item" --proof "What you saw"',
     'checklist --release "1.4" --take next',
     'checklist --add "Read the notes" --set doing',
     'checklist --area "Review" --add "Read the notes" --why "Check changes" --done-when "Reviewed"',
     'checklist --id ID --set open',
     'checklist --id ID --drop yes',
     'worker-start --task-title "Review" --spec "Check the change" --item "words of its item" --item "a second one"',
-    'worker-start --task-title "Budget" --spec "Add March" --files "Budget.xlsx, notes/"',
-    'worker-start --task-title "Review" --spec "Read the notes" --reads yes',
     'heavy -- npm test',
     'team-size --at-most 4',
     'go-hold --minutes 10',
@@ -177,13 +175,11 @@ export const help = {
     'checklist --area "Review" --manager "Checks"'
   ],
   notes: [
-    'Directly under the Director stand only managers, one per subject, each with its own checklist section. A subject is what the person would call one: School, Marketing, Customer 1. A single task is never a subject: it goes to the manager of its subject, small ones too, and that manager gives it to a helper.',
+    'Directly under the Director stand managers, one per subject, each with its own checklist section. Under a manager stand its helpers.',
     'Every manager- command also works for a helper, and takes --id instead of --name.',
     'The Director can use them for any agent under it, a manager for its own helpers.',
-    'Managers bring work together: they split what the Director asks between helpers, pass on what one helper needs from another, join the results and report back. The work itself, small jobs included, is for helpers.',
     'Pause closes the program and keeps its place. Resume goes on where it was. Stop also drops its waiting messages and timer. Remove takes it off the map. The checklist and the saved chat always stay.',
-    'A helper that changes a git project works in its own copy and branch: join the branch, then Director removes the copy. Elsewhere one helper at a time changes a file or folder: name them with --files, or the whole folder is meant.',
-    'A start waits by itself when the computer is full or its files are taken, and starts when it can: do not start it again.',
+    'A start that must wait starts by itself.',
     '--force yes is needed to stop or remove an agent that is working, and gets one that is stuck to obey.'
   ]
 }

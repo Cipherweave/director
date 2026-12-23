@@ -145,10 +145,8 @@ func TestAHeavyStepIsToldApartAndLearned(t *testing.T) {
 	}
 	b.find(lines, "the step is gone", func(l line) bool { return len(l.Heavy) == 0 })
 	for _, s := range (&queue{dir: b.dir}).sizes() {
-		memory, _, seconds := s.most()
-		t.Logf("learned %d MB, %.1f s", memory>>20, seconds)
-		if !near(memory, 312<<20) || seconds < 3 || seconds > 20 {
-			t.Error("learned a wrong size")
+		if memory := s.most(); !near(memory, 312<<20) {
+			t.Errorf("learned %d MB", memory>>20)
 		}
 		return
 	}

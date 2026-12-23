@@ -31,7 +31,6 @@ export function expectAll(view: View) {
   const director = view.board.nodes[0]
   if (director && !director.parent && !director.archived && !director.removed) {
     director.held = undefined
-    director.rest = undefined
     if (!director.interactive && ['Idle', 'Stopped', 'Failed', 'Done'].includes(director.state)) {
       director.state = 'Paused'
     }
@@ -115,7 +114,7 @@ export function comeback(
   async function space({ tab, n }: Entry) {
     const from = clock.now()
     while (!tab.view.settings?.force && waits(tab.view, n) && !over()) {
-      const why = await room(tab.view.available.includes('codex'))
+      const why = await room(n.agent === 'codex')
       if (!why || (why === 'reading' && clock.now() - from >= BLIND)) {
         return
       }

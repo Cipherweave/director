@@ -134,19 +134,10 @@ export function program(
     }
     if (childSession(node.agent, conversation, f)) {
       if (remember(node, f)) {
-        turns?.note?.(f)
-        const deny = name === 'PreToolUse' ? await turns?.edit?.(f) : undefined
-        if (deny && typeof deny !== 'string') {
-          return deny
-        }
-        const room = await subRoom.hook(f)
-        if (room && 'deny' in room) {
-          return room
-        }
+        await subRoom.hook(f)
         await seen.hook(f)
-        return room ?? deny
       }
-      return subRoom.duplicate(f)
+      return
     }
     if (name === 'SessionStart' && started && f.session_id !== conversation) {
       // /clear and /resume inside the program: the same agent with another saved conversation.
@@ -182,18 +173,10 @@ export function program(
     }
     if (!remember(node, f)) {
       record('ignored: duplicate event')
-      return subRoom.duplicate(f)
+      return
     }
     follow(f.session_id)
-    turns?.note?.(f)
-    const word = name === 'PreToolUse' ? await turns?.edit?.(f) : undefined
-    if (word && typeof word !== 'string') {
-      return word
-    }
-    const room = await subRoom.hook(f)
-    if (room && 'deny' in room) {
-      return room
-    }
+    await subRoom.hook(f)
     if (f.transcript_path && !f.agent_id) {
       node.transcript = { session: f.session_id, path: f.transcript_path }
     }
@@ -271,11 +254,6 @@ export function program(
             return [handed.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
           }
         }
-        return room ?? word
-      }
-      if (room || word) {
-        guard.event(name)
-        return room ?? word
       }
     } else if (name === 'Notification') {
       if (f.notification_type === 'idle_prompt') {

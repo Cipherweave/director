@@ -4,11 +4,10 @@ import { AGENT_TOOLS } from './observed'
 import type { Hook } from './program-events'
 import type { Chat, View } from './shared'
 import { windows } from './runtime'
-import { dropCall } from './edits'
 
 type Place = { slot?: number; type: string; child?: string }
 
-/** Native children count in the helper budget, though they have no process reading of their own. */
+/** An agent's own sub-agents are counted, never refused: the program starts them as it would. */
 export function subagentRoom(node: Chat, folder: string, settings: () => View['settings']) {
   const places = new Map<string, Place>()
   let closed = false
@@ -16,17 +15,8 @@ export function subagentRoom(node: Chat, folder: string, settings: () => View['s
     releaseSlot(places.get(key)?.slot)
     places.delete(key)
   }
-  const deny = (f: Hook, reason: string) => {
-    dropCall(node, f)
-    return { deny: `No room: ${reason}` }
-  }
   return {
-    duplicate(f: Hook) {
-      return f.hook_event_name === 'PreToolUse' && AGENT_TOOLS.has(f.tool_name ?? '')
-        ? deny(f, 'this sub-agent start was already handled.')
-        : undefined
-    },
-    async hook(f: Hook): Promise<{ deny: string } | undefined> {
+    async hook(f: Hook): Promise<void> {
       const name = f.hook_event_name
       const key = `${f.session_id}:${f.tool_use_id}`
       if (name === 'SubagentStart' && f.agent_id) {
@@ -50,14 +40,8 @@ export function subagentRoom(node: Chat, folder: string, settings: () => View['s
       if (name !== 'PreToolUse' || !AGENT_TOOLS.has(f.tool_name ?? '')) {
         return
       }
-      if (closed) {
-        return deny(f, 'this program has ended.')
-      }
-      if (!f.tool_use_id) {
-        return deny(f, 'the sub-agent start has no call identity.')
-      }
-      if (places.has(key)) {
-        return deny(f, 'this sub-agent start was already handled.')
+      if (closed || !f.tool_use_id || places.has(key)) {
+        return
       }
       try {
         const input = f.tool_input ?? {}
@@ -76,18 +60,16 @@ export function subagentRoom(node: Chat, folder: string, settings: () => View['s
           },
           settings()
         )
-        if (closed) {
+        if (closed || places.has(key)) {
           releaseSlot(sample?.slot)
-          return deny(f, 'this program has ended.')
+          return
         }
         places.set(key, {
           slot: sample?.slot,
           type: String(input.subagent_type ?? input.agent_type ?? 'general-purpose')
         })
-        // Room taken: nothing is answered, so the program's own permission question stays.
       } catch {
-        // No room, or no answer about it: the map shows the computer, and the program still starts
-        // its own helper as it would.
+        // No reading: it is not counted.
       }
     },
     close() {

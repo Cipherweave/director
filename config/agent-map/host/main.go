@@ -47,6 +47,10 @@ func main() {
 	if len(args) >= 2 && args[0] == "orchestration" && args[1] == "heavy" {
 		os.Exit(heavy(args[2:]))
 	}
+	if len(args) == 1 && args[0] == "--heavy-room" {
+		fmt.Println(readRoom().free)
+		return
+	}
 	if len(args) >= 4 && args[0] == "--heavy-run" {
 		limit, _ := strconv.ParseUint(args[1], 10, 64)
 		os.Exit(keep(limit, args[2], args[3:]))

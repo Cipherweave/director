@@ -26,7 +26,11 @@ const host = () => ({ launch: vi.fn(), say: vi.fn() })
 function restart(view: View) {
   rest(view)
   expectAll(view)
-  wake(view.board.nodes.filter((n) => n.coming === 'waits'), host(), vi.fn())
+  wake(
+    view.board.nodes.filter((n) => n.coming === 'waits'),
+    host(),
+    vi.fn()
+  )
 }
 const goes = (n: Chat) => (n.queued ?? []).filter((q) => q.text === CONTINUE).length
 
@@ -54,13 +58,12 @@ describe('open work goes on after a restart', () => {
     expect(goes(h)).toBe(1)
   })
 
-  it('tells a manager with its own row in work', () => {
-    const view = board(
-      [agent('d', { parent: null, depth: 0 }), agent('m', { kept: true })],
-      [{ id: 'a', name: 'A', checks: [{ id: 'c', text: 't', state: 'doing', assignee: 'm' }] }] as View['board']['areas']
-    )
+  it('wakes no manager for its rows: they are no work the app cut off', () => {
+    const view = board([agent('d', { parent: null, depth: 0 }), agent('m', { kept: true })], [
+      { id: 'a', name: 'A', checks: [{ id: 'c', text: 't', state: 'doing', assignee: 'm' }] }
+    ] as View['board']['areas'])
     restart(view)
-    expect(goes(view.board.nodes[1])).toBe(1)
+    expect(goes(view.board.nodes[1])).toBe(0)
   })
 
   it('leaves the paused, the stopped, the finished and the idle manager alone', () => {
@@ -79,13 +82,21 @@ describe('open work goes on after a restart', () => {
 
 describe('a hold over planned restarts', () => {
   const team = () =>
-    board([agent('d', { parent: null, depth: 0 }), agent('a', { task: open }), agent('b', { task: open })])
+    board([
+      agent('d', { parent: null, depth: 0 }),
+      agent('a', { task: open }),
+      agent('b', { task: open })
+    ])
   /** As restart(), with the hold looked at, and the agents then standing at their prompts. */
   function start(view: View) {
     rest(view)
     beginHold(view, vi.fn())
     expectAll(view)
-    wake(view.board.nodes.filter((n) => n.coming === 'waits'), host(), vi.fn())
+    wake(
+      view.board.nodes.filter((n) => n.coming === 'waits'),
+      host(),
+      vi.fn()
+    )
     view.board.nodes.forEach((n) => Object.assign(n, { state: 'Idle', coming: undefined }))
   }
   const all = (view: View) => view.board.nodes.map(goes)
@@ -119,21 +130,17 @@ describe('a hold over planned restarts', () => {
   })
 
   it('takes a broken, old or too long hold as none', () => {
-    for (const goHold of [{ until: NaN }, { until: Date.now() - 1 }, { until: Date.now() + 60 * 60000 }, {}]) {
+    for (const goHold of [
+      { until: NaN },
+      { until: Date.now() - 1 },
+      { until: Date.now() + 60 * 60000 },
+      {}
+    ]) {
       const view = team()
       view.goHold = goHold as View['goHold']
       start(view)
       expect(all(view)).toEqual([0, 1, 1])
     }
     expect(() => setHold(team(), 16)).toThrow()
-  })
-
-  it('tells a manager whose rows are all open but had been begun', () => {
-    const view = board(
-      [agent('d', { parent: null, depth: 0 }), agent('m', { kept: true })],
-      [{ id: 'a', name: 'A', manager: 'm', checks: [{ id: 'c', text: 't', state: 'open', started: 1 }] }] as View['board']['areas']
-    )
-    restart(view)
-    expect(goes(view.board.nodes[1])).toBe(1)
   })
 })

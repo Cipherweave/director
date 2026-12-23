@@ -25,12 +25,7 @@ const smallest = gib
 //     beside it may still take is not free.
 //   - But what it took before and an eighth more, if that much is free, and never below 1 GB.
 func stepLimit(need uint64, r room, beside []step) uint64 {
-	left := int64(r.free) - int64(least)
-	for _, s := range beside {
-		if s.Began > 0 && s.Limit > s.Memory {
-			left -= int64(s.Limit - s.Memory)
-		}
-	}
+	left := int64(r.free) - int64(least) - int64(growth(beside))
 	limit := min(r.total/2, max(uint64(max(left, 0)), min(need+need/8, r.free), smallest))
 	// In MB, for tests. It can only make the limit smaller.
 	if own, err := strconv.ParseUint(os.Getenv("DIRECTOR_HEAVY_LIMIT_MB"), 10, 32); err == nil && own > 0 {
