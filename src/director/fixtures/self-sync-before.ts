@@ -1,4 +1,4 @@
-// The checklist keeps itself true. A status that is a fact (who works now, which build is
+// Facts and claims. A status that is a fact (who works now, which build is
 // installed) is computed in item-state.ts. A status that is a claim (a wait, a question, finished
 // work that waits for a check) is stored, and every claim here has an end that comes by itself:
 // - the person: they write to whoever waits (or about it to anyone above), or its setter reports

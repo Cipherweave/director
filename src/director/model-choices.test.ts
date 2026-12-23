@@ -7,7 +7,7 @@ import type { Chat, View } from './shared'
 const node = (model: string, more = {}) =>
   ({ id: model, agent: 'claude', model, messages: [], ...more }) as unknown as Chat
 
-it('opens saved agents on the newest Opus and Sonnet, and keeps a choice the person fixed', () => {
+it('opens saved agents on the latest models, and keeps a choice the person fixed', () => {
   const nodes = [
     node('claude-opus-5-5', { reported: { model: 'claude-opus-5-5' } }),
     node('claude-sonnet-5-5'),
