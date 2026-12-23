@@ -2,15 +2,15 @@
 // Usage: node config/agent-map/display.test.mjs <path to the Linux director helper>
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as wait } from 'node:timers/promises'
+import { testFolder } from './test-folder.mjs'
 
 const helper = process.argv[2]
 assert.ok(helper, 'Give the path of the Linux helper.')
-const dir = mkdtempSync(join(tmpdir(), 'director-display-'))
+const dir = testFolder('director-display-')
 const path = join(dir, 'director.sock')
 const got = []
 // An app that takes everything in and never answers.

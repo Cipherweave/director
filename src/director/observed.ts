@@ -5,7 +5,7 @@ import type { Hook } from './program-events'
 import { activity, step } from './activity'
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '')
-const AGENT_TOOLS = new Set([
+export const AGENT_TOOLS = new Set([
   'Agent',
   'Task',
   'spawn_agent',

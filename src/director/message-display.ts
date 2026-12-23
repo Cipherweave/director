@@ -1,4 +1,5 @@
-import { launchProgram, stopProgram, targetFor, windows } from './runtime'
+import { targetFor, windows } from './runtime'
+import { askProgram } from './ubuntu-calls'
 import {
   claudeVersionReaches,
   parseClaudeCliVersionOutput
@@ -14,24 +15,6 @@ const able = new Set<string>()
 const place = (folder: string) =>
   windows && folder.startsWith('/') ? 'ubuntu' : (targetFor('claude')?.program ?? '')
 
-function version(folder: string) {
-  const child = launchProgram(folder, 'claude', ['--version'], 'list')
-  return new Promise<string>((resolve) => {
-    let out = ''
-    const timer = setTimeout(finish, 5000)
-    function finish() {
-      clearTimeout(timer)
-      stopProgram(child)
-      resolve(out)
-    }
-    child.on('error', finish).on('close', finish)
-    child.stderr.resume()
-    child.stdin.on('error', () => undefined)
-    child.stdin.end()
-    child.stdout.on('data', (d) => (out = (out + d).slice(0, 4096)))
-  })
-}
-
 /** Asks this Claude once for its version. One that gives none is asked again at the next start. */
 export async function inspectDisplay(folder: string) {
   const key = place(folder)
@@ -41,7 +24,9 @@ export async function inspectDisplay(folder: string) {
   let pending = asked.get(key)
   if (!pending) {
     pending = (async () => {
-      const found = parseClaudeCliVersionOutput(await version(folder))
+      const found = parseClaudeCliVersionOutput(
+        (await askProgram(folder, 'claude', ['--version'], 5000)).stdout
+      )
       if (claudeVersionReaches(found, FIRST)) {
         able.add(key)
       }

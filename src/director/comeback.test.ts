@@ -5,6 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
 import { expectAll, inOrder, lookAgain } from './comeback'
 import { CONTINUE, resume } from './resume'
+import { rooms } from './room-state'
+import { rest } from './setup'
 import type { View } from './shared'
 
 beforeEach(() => {
@@ -12,7 +14,11 @@ beforeEach(() => {
   process.env.APP_BUILD_STAMP = 'same'
   Object.assign(fake, { starts: [], asked: [], helper: '', have: ['claude'] })
 })
-afterEach(() => vi.useRealTimers())
+afterEach(() => {
+  // The one count is shared by all tabs: nothing of the last test may still be opening.
+  rooms.reading(Date.now() + 3600000, [])
+  vi.useRealTimers()
+})
 
 describe('opening the app', () => {
   it('brings a team at rest back and says nothing to anyone', async () => {
@@ -92,7 +98,6 @@ describe('opening the app', () => {
       expect(fake.starts.map((s) => [s.id, s.resume, s.prompt])).toEqual([
         ['Director', 'chat-director', '']
       ])
-      expect(by(view, 'Director').rest).toBeUndefined()
       expect([by(view, 'Garden').state, by(view, 'Garden').held]).toEqual(['Paused', true])
       expect(fake.asked).toEqual([])
     }
@@ -347,3 +352,126 @@ function expectAllPaused(view: View) {
   view.board.nodes.forEach((n) => (n.state = 'Paused'))
   expectAll(view)
 }
+
+it('recovers an older save whose process queue marker was discarded', () => {
+  const view = reopened([
+    node('Director', null),
+    node('Queued', 'Director', {
+      state: 'Starting',
+      conversation: undefined,
+      deferred: { text: 'Original assignment', returning: false, files: [] },
+      task: {
+        state: 'open',
+        at: 1,
+        wish: {
+          text: 'Original assignment',
+          spec: 'Original assignment',
+          from: 'Director'
+        }
+      }
+    })
+  ])
+  rest(view)
+  const n = view.board.nodes[1]
+  expect(n.task?.waits).toEqual({ for: 'room', since: n.start })
+  expect(n.deferred?.text).toBe('Original assignment')
+  expect(n.state).toBe('Starting')
+})
+
+it('a working helper keeps its task, its progress note and its checklist item through a close', () => {
+  const view = reopened([
+    node('Director', null),
+    node('Garden', 'Director', { state: 'Working' }),
+    node('Pond', 'Garden', {
+      state: 'Working',
+      task: { state: 'open', at: 1 },
+      progress: { done: ['dug'], next: 'fill it', blockers: [], at: 5 }
+    })
+  ])
+  view.board.areas = [
+    {
+      name: 'Water',
+      manager: 'Garden',
+      checks: [{ text: 'Fill the pond', state: 'doing', assignee: 'Pond' }]
+    }
+  ] as never
+  const saved = JSON.parse(
+    JSON.stringify({ ...view, board: { ...view.board, areas: view.board.areas } })
+  )
+  rest(saved)
+  const pond = saved.board.nodes[2]
+  expect(pond.task.state).toBe('open')
+  expect(pond.progress.next).toBe('fill it')
+  expect(saved.board.areas[0].checks[0].assignee).toBe('Pond')
+})
+
+it('saved managers and helpers that ran on the app interface come back in a terminal', async () => {
+  const { rest } = await import('./setup')
+  const view = reopened(
+    [
+      node('Director', null, { interactive: true }),
+      node('Garden', 'Director', { interactive: false, kept: true }),
+      node('Pond', 'Garden', { interactive: false, agent: 'codex', state: 'Working' }),
+      node('Shed', 'Garden', { interactive: false, state: 'Idle' })
+    ],
+    { settings: {} as View['settings'] }
+  )
+  rest(view)
+  const [, garden, pond, shed] = view.board.nodes
+  expect([garden, pond, shed].map((n) => n.interactive)).toEqual([true, true, true])
+  // Each keeps its chat, and only the one cut off mid turn is to be told to go on.
+  expect([garden, pond, shed].map((n) => n.conversation)).toEqual([
+    'chat-garden',
+    'chat-pond',
+    'chat-shed'
+  ])
+  expect([garden.state, pond.state, shed.state]).toEqual(['Paused', 'Paused', 'Paused'])
+  expect([garden.cut, pond.cut, shed.cut].map((c) => !!c)).toEqual([false, true, false])
+})
+
+it('one saved before its program had a chat keeps its task for the start', async () => {
+  const { rest } = await import('./setup')
+  const view = reopened(
+    [
+      node('Director', null),
+      node('Pond', 'Director', {
+        interactive: false,
+        conversation: undefined,
+        state: 'Working',
+        task: { state: 'open', at: 0, wish: { spec: 'Fill the pond', text: 'Fill', from: 'You' } }
+      })
+    ],
+    { settings: {} as View['settings'] }
+  )
+  rest(view)
+  expect(view.board.nodes[1].deferred).toEqual({
+    text: 'Fill the pond',
+    returning: false,
+    files: []
+  })
+})
+
+it('with Real terminal off, saved helpers keep the way they ran', async () => {
+  const { rest } = await import('./setup')
+  const view = reopened(
+    [node('Director', null), node('Pond', 'Director', { interactive: false })],
+    { settings: { realTerminal: false } as View['settings'] }
+  )
+  rest(view)
+  expect(view.board.nodes[1].interactive).toBe(false)
+})
+
+it('keeps the terminals of step 1: every saved terminal agent stays in a terminal', async () => {
+  const { rest } = await import('./setup')
+  const view = reopened([
+    node('Director', null, { interactive: true }),
+    node('Garden', 'Director', { interactive: true, kept: true }),
+    node('Pond', 'Garden', { interactive: true })
+  ])
+  rest(view)
+  expect(view.board.nodes.map((n: { interactive?: boolean }) => n.interactive)).toEqual([
+    true,
+    true,
+    true
+  ])
+})

@@ -18,7 +18,7 @@ describe('the one title of a step', () => {
   })
   it('names file tools by action and file name, searches by what they look for', () => {
     expect(title('Edit', { file_path: '/repo/src/director/program.ts' })).toBe('Edit program.ts')
-    expect(title('Read', { file_path: 'C:\\notes\\REVIEW2C.md' })).toBe('Read REVIEW2C.md')
+    expect(title('Read', { file_path: 'C:\\notes\\Packing.md' })).toBe('Read Packing.md')
     expect(title('Write', { file_path: '/a/b.txt' })).toBe('Write b.txt')
     expect(title('fileChange', { path: '/a/x.ts\n/a/y.ts' })).toBe('Edit 2 files')
     expect(title('Grep', { pattern: 'footer' })).toBe('Search for footer')

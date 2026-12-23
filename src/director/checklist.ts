@@ -1,127 +1,23 @@
-// The commands of the checklist, for an agent that wants to mark an item itself. Nobody has to:
-// the app keeps the list from what the agents do and answer (keep-list.ts).
+// The commands of the checklist. Whoever keeps a section sets its rows with these; the app changes
+// none by itself.
 import { randomUUID } from 'node:crypto'
 import { sameName } from '../shared/agent-map/layers'
 import type { MapCheck } from '../shared/agent-map/types'
 import type { flags } from './commands'
-import { installedBuilds, packagedBuild } from './build-items'
+import { readBoardFacts } from './board-index'
 import { mark } from './item-mark'
 import { updates } from './updates'
 import { onlyInstall, readyBuild } from './ready-state'
-import { itemMark, openItems, sections, todo } from './item-state'
+import { isCommand, itemMark, sections, todo } from './item-state'
+import { waitFor } from './wait-for'
 import type { Board, Chat } from './shared'
+import { queueNews } from './news'
+import { quoted, untagged } from './quoted'
+import { link, unlink } from './item-given'
+import { meant } from './item-words'
+import { sentBack } from '../shared/agent-map/checklist-words'
 
 const CLI = 'director orchestration checklist'
-const brief = (text: string, size: number) => {
-  const line = text.replace(/["`$\\\s]+/g, ' ').trim()
-  return line.length > size
-    ? line.slice(0, line.lastIndexOf(' ', size) > 12 ? line.lastIndexOf(' ', size) : size)
-    : line
-}
-const SHOWN = 8
-/** A manager or the Director: a helper has one job and needs no list. */
-export const keepsList = (n: Chat) => !n.observed && !n.helper && n.depth <= 1
-
-export const NUDGE = 60000
-/** At most once a minute, while an agent works and no item says on what: mark it, or ask. */
-export function nudge(board: Board, n: Chat, now: number) {
-  if (!keepsList(n) || n.workingSince == null) {
-    return
-  }
-  const mine = sections(board, n)
-  const items = openItems(board, n)
-  // The Director also just talks with the person: it is asked only about a list of its own.
-  if (
-    (!n.parent && !items.length) ||
-    mine.some((a) => a.checks.some((c) => c.state === 'doing' && !c.paused))
-  ) {
-    return
-  }
-  const marked = Math.max(
-    0,
-    ...mine.flatMap((a) => a.checks.map((c) => c.updated ?? c.completed ?? 0))
-  )
-  if (now - Math.max(n.workingSince, marked, n.nudged ?? 0) < NUDGE) {
-    return
-  }
-  n.nudged = now
-  const add = `${CLI} --add "what you are doing" --set doing`
-  // A manager with one item left is working on that one: the app marks it and does not wait to be told.
-  if (n.parent && items.length === 1 && !todo(items[0])) {
-    mark(board, n, items[0], 'doing', {})
-    return `Director marked "${brief(items[0].text, 60)}" as the item you are working on. If it is something else: ${add}`
-  }
-  return items.length
-    ? `Mark the item you are working on: ${CLI} --doing "${brief(items[0].text, 60)}"${
-        items.length > 1 ? ' (or the words of another open item)' : ''
-      }. If none fits: ${add}`
-    : `Your checklist has no item for this work. Add it: ${add}`
-}
-
-export const words = (text: string) =>
-  text
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
-    .trim()
-/** The item these words mean. One clear best match, or a plain question with the choices. */
-export function matching<T extends { text: string }>(items: T[], said: string, loose = true): T {
-  const want = words(said)
-  const list = items.map((item) => ({ item, text: words(item.text) }))
-  for (const test of [
-    (t: string) => t === want,
-    (t: string) => t.startsWith(want) || want.startsWith(t),
-    (t: string) => t.includes(want) || want.includes(t)
-  ]) {
-    const hit = list.filter((x) => x.text && want && test(x.text))
-    if (hit.length === 1) {
-      return hit[0].item
-    }
-  }
-  const parts = [...new Set(want.split(' ').filter((w) => w.length > 2))]
-  const score = (t: string) => {
-    const have = new Set(t.split(' '))
-    return parts.filter((w) => have.has(w)).length / Math.max(1, parts.length)
-  }
-  const ranked = list
-    .map((x) => ({ ...x, score: score(x.text) }))
-    .toSorted((a, b) => b.score - a.score)
-  if (loose && ranked[0]?.score >= 0.5 && ranked[0].score > (ranked[1]?.score ?? 0)) {
-    return ranked[0].item
-  }
-  const choices = items.slice(0, SHOWN).map((c) => `"${brief(c.text, 60)}"`)
-  throw new Error(
-    choices.length
-      ? `No single item matches "${brief(said, 60)}". Open items: ${choices.join(', ')}.`
-      : `No open item matches. Add it: ${CLI} --add "${brief(said, 60)}" --set doing.`
-  )
-}
-
-/** The item these words mean, looked for in the own sections first (the Director may mean any). */
-function meant(reach: Board['areas'][], said: string) {
-  const all = reach.map((areas) => areas.flatMap((a) => a.checks).filter((c) => !todo(c)))
-  // Items still to do first: an older finished one with the same words is not meant.
-  const look = (loose: boolean) =>
-    all.map((list) => {
-      const left = list.filter((c) => c.state !== 'done')
-      return () => matching(left, said, loose)
-    })
-  const before = () => {
-    const item = all.at(-1)!.findLast((c) => c.state === 'done' && words(c.text) === words(said))
-    if (!item) {
-      throw new Error('Not finished before.')
-    }
-    return item
-  }
-  let problem: unknown
-  for (const find of [...look(false), before, ...look(true)]) {
-    try {
-      return find()
-    } catch (err) {
-      problem = err
-    }
-  }
-  throw problem
-}
 
 type Arg = ReturnType<typeof flags>
 
@@ -134,51 +30,127 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     const mine = named ? board.areas.filter((a) => sameName(a.name, named)) : sections(board, home)
     return meant(n.parent || named ? [mine] : [mine, board.areas], said)
   }
-  const waits = arg('waits', false),
-    after = arg('after', false)
+  // 'none' clears a wait or an after-item, like empty words do.
+  const word = (name: 'waits' | 'after') => {
+    const said = arg(name, false)
+    return said === 'none' ? '' : said
+  }
+  const waits = word('waits'),
+    after = word('after')
+  const has = (name: string) => !!(arg as Partial<Arg>).has?.(name)
+  const clearWait = has('clear-wait') || (has('waits') && !waits)
+  const clearAfter = has('after') && !after
+  if (waits) {
+    named(board, waits)
+  }
+  if (clearWait || clearAfter) {
+    const words = arg('clear-wait', false)
+    const said = words && words !== 'yes' ? words : arg('item', false)
+    const target = id
+      ? board.areas.flatMap((a) => a.checks).find((x) => x.id === id)
+      : said
+        ? find(said)
+        : undefined
+    const verbs = ['doing', 'ready', 'done'].some((v) => arg(v, false))
+    if (target && !verbs && !arg('set', false)) {
+      // Cleared where it stands: no move to open and back.
+      Object.assign(target, {
+        ...(clearWait ? { waits: undefined, waitsBy: undefined, waitsAt: undefined } : {}),
+        ...(clearAfter ? { after: undefined } : {}),
+        revision: target.revision + 1,
+        updated: Date.now(),
+        marked: Date.now()
+      })
+      return target
+    }
+    if (!target && !verbs && !arg('set', false)) {
+      throw new Error(`Name the item: ${CLI} --clear-wait "words of the item"`)
+    }
+  }
+  for (const tie of ['link', 'unlink'] as const) {
+    const said = arg(tie, false)
+    if (!said) {
+      continue
+    }
+    if (n.depth >= 2) {
+      throw new Error('Only the Director and managers link agents to items.')
+    }
+    const who = arg('agent')
+    const helper = board.nodes.find(
+      (x) =>
+        !x.archived &&
+        !x.removed &&
+        !isCommand(x) &&
+        x.parent &&
+        (x.id === who || sameName(x.name, who))
+    )
+    if (!helper) {
+      throw new Error('No agent has that name.')
+    }
+    const item = find(said)
+    if (tie === 'link') {
+      link(item, helper)
+    } else {
+      unlink(item, helper)
+    }
+    return item
+  }
+  const failed = arg('failed', false)
+  if (failed) {
+    const item = find(failed)
+    const why = arg('proof', false) || progress
+    if (!why) {
+      throw new Error('Say what is wrong with --proof.')
+    }
+    mark(board, n, item, 'open', { progress: `Failed: ${why}`, clearWait: true })
+    item.failed = why
+    return item
+  }
+  const begun = arg('started', false)
+  if (begun) {
+    // Work on it began, and nobody is on it now.
+    const item = find(begun)
+    if (item.state !== 'done' && !item.ready) {
+      mark(board, n, item, 'open', { progress })
+    }
+    item.started ??= Date.now()
+    return item
+  }
   for (const verb of ['doing', 'ready', 'done'] as const) {
     const said = arg(verb, false)
     if (!said) {
       continue
     }
     const item = find(said)
+    // A helper keeps no section: its done is ready, for its manager to see.
+    const finished = verb === 'ready' || (verb === 'done' && n.depth >= 2)
     if (verb === 'doing' && onlyInstall(waits)) {
       // Built work that waits only for the install shows as a square, not as work in progress.
       throw new Error(
-        'Waiting for the install is ready: use checklist --ready "words of the item" --in COMMIT --proof "test that passed".'
+        'Waiting for the install is finished: use checklist --ready "words of the item".'
       )
     }
-    if (verb === 'ready' && (waits || after)) {
-      throw new Error('Still waiting: finish that before marking it ready.')
-    }
-    const builtIn =
-      verb === 'ready' ? readyBuild(board, item, arg('in', false), arg('proof', false)) : undefined
-    if (verb === 'ready') {
-      const made = mark(board, n, item, 'open', {
-        progress: progress || 'Built and tested, waiting for installation',
-        builtIn,
-        proof: arg('proof', false),
+    if (finished) {
+      if (waits || after) {
+        throw new Error('Still waiting: finish that before marking it finished.')
+      }
+      const proof = arg('proof', false)
+      return mark(board, n, item, 'open', {
+        progress: progress || 'Finished',
+        builtIn: readyBuild(board, item, arg('in', false)),
+        proof,
         release: arg('release', false),
         ready: true
       })
-      // Already in the running version: it is installed now, not at the next start.
-      installedBuilds([{ board } as never], packagedBuild())
-      return made
     }
-    return verb === 'ready'
-      ? mark(board, n, item, 'open', {
-          progress: progress || 'Built and tested, waiting for installation',
-          builtIn,
-          proof: arg('proof', false),
-          release: arg('release', false),
-          ready: true
-        })
-      : mark(board, n, item, verb, {
-          progress,
-          waits,
-          after,
-          proof: verb === 'done' ? arg('proof') : undefined
-        })
+    return mark(board, n, item, verb, {
+      progress,
+      waits,
+      after,
+      clearWait,
+      clearAfter,
+      proof: verb === 'done' ? arg('proof', false) : undefined
+    })
   }
   if (id) {
     const t = board.areas.flatMap((a) => a.checks).find((x) => x.id === id)
@@ -193,7 +165,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       for (const area of board.areas) {
         area.checks = area.checks.filter((x) => x !== t)
       }
-      return { dropped: id }
+      return { dropped: t.id }
     }
     const state = arg('set')
     if (state !== 'doing' && state !== 'done' && state !== 'open') {
@@ -203,10 +175,17 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       progress,
       waits,
       after,
-      proof: state === 'done' ? arg('proof') : undefined
+      clearWait,
+      clearAfter,
+      proof: state === 'done' ? arg('proof', false) : undefined
     })
   }
   if ((waits || after) && !arg('add', false)) {
+    if (onlyInstall(waits)) {
+      throw new Error(
+        'Waiting for the install is finished: use checklist --ready "words of the item".'
+      )
+    }
     const item = mark(board, n, find(arg('item')), waits ? 'doing' : 'open', {
       progress,
       waits,
@@ -214,8 +193,8 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     })
     return Object.assign(item, { waits: waits || undefined, after: after || undefined })
   }
-  if (arg('release', false) || arg('out', false)) {
-    return updates(board, n, arg)
+  if (arg('release', false)) {
+    return updates(board, arg)
   }
   const text = arg('add', false)
   const to = arg('manager', false)
@@ -223,10 +202,12 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     return moveSection(board, n, arg('area'), to)
   }
   if (!text) {
-    return board.areas.map((a) => ({
-      ...a,
-      checks: a.checks.map((c) => ({ ...c, mark: itemMark(board, a, c) }))
-    }))
+    return readBoardFacts(board, () =>
+      board.areas.map((a) => ({
+        ...a,
+        checks: a.checks.map((c) => ({ ...c, mark: itemMark(board, a, c) }))
+      }))
+    )
   }
   const boss = n.depth >= 2 ? board.nodes.find((x) => x.id === n.parent) : n
   const name = arg('area', false) || sections(board, boss ?? n)[0]?.name || (boss ?? n).name
@@ -246,6 +227,8 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     doneWhen: arg('done-when', false) || undefined,
     files: arg('files', false) || undefined,
     waits: waits || undefined,
+    waitsBy: waits ? n.id : undefined,
+    waitsAt: waits ? Date.now() : undefined,
     after: after || undefined,
     assignee: owner,
     created: Date.now(),
@@ -264,6 +247,34 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   }
   area.checks.push(item)
   return state === 'doing' ? mark(board, n, item, 'doing', { progress }) : item
+}
+
+/** The manager of a row that was sent back hears of it, and is woken like for any news. */
+export function tellFailed(board: Board, n: Chat, arg: Arg, row: unknown) {
+  if (!arg('failed', false)) {
+    return
+  }
+  const item = row as MapCheck
+  const area = board.areas.find((a) => a.checks.includes(item))
+  const manager = board.nodes.find((x) => x.id === area?.manager && x.parent && !x.archived)
+  if (manager && manager !== n) {
+    queueNews(
+      manager,
+      sentBack(untagged(n.name), quoted(item.text, 90), quoted(item.progress ?? '', 300))
+    )
+  }
+}
+
+/**
+ * A wait names who it waits for, so it can end by itself: the person ("Sam: the price"), an agent
+ * ("Builder: merge first"), or a time ("until 2026-12-22"). The install is ready, not a wait.
+ */
+function named(board: Board, waits: string) {
+  if (waitFor(board, waits) === 'other') {
+    throw new Error(
+      'Say who it waits for: "Name: what they must do" for the person or an agent, or "until 2026-12-22" for a time.'
+    )
+  }
 }
 
 /** A section goes to another manager with everything in it; who gives it up keeps the rest. */

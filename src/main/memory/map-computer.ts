@@ -1,7 +1,6 @@
 import { parseLinuxMemory, linuxRam, heldOf, type LinuxMemory } from './linux-reusable'
 import { diskChange, localDiskRate } from './disk-activity'
 import { readFile, statfs } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -9,15 +8,19 @@ import { runProcess, spawnProcess } from '@orca/process-host'
 import type { AgentLoad, Computer } from '../../shared/agent-map/resources'
 import type { Job } from '../../director/observed-jobs'
 import { percent } from '../../shared/agent-map/resources'
-import { usage, windowsCounters, windowsReading, type Win } from './windows-counters'
+import { nvidiaReading, usage, windowsCounters, windowsReading, type Win } from './windows-counters'
 import { listAgentProcessRoots, readAgentProcessChat } from './agent-process-registry'
 import { enumerateHostProcesses } from './host-process-index'
 import { collectHostMemory } from './host-memory'
-import { heavySteps, noteHeavy } from './heavy-steps'
+import { heavySteps, noteEnded, noteHeavy } from './heavy-steps'
 import { collectSubtree } from './process-index'
 
 const native = process.platform === 'win32'
+// Only the session's own host knows which orphans are its own there: neither system tells.
+const hosted = native || process.platform === 'darwin'
 export const jobRows = new Map<number, Computer['agents'][number]['processes']>()
+/** When each list came. One that is no longer renewed measures nothing. */
+const heard = new WeakMap<object, number>()
 export function ubuntuMemory(now = Date.now()) {
   return ubuntu && now - ubuntu.at < 30000 ? ubuntu : undefined
 }
@@ -45,14 +48,14 @@ export function reportJob(pid: number, line: string): number | undefined {
     const v = JSON.parse(line)
     inUbuntu.delete(pid)
     if (Array.isArray(v.processes)) {
-      jobRows.set(
-        pid,
-        v.processes.filter(
-          (p: Record<string, unknown>) => amount(p?.pid) && amount(p.memory) && amount(p.cpu)
-        )
+      const rows = v.processes.filter(
+        (p: Record<string, unknown>) => amount(p?.pid) && amount(p.memory) && amount(p.cpu)
       )
+      jobRows.set(pid, rows)
+      heard.set(rows, Date.now())
     }
-    noteHeavy(v.heavy)
+    noteHeavy(v.heavy, Date.now(), pid)
+    noteEnded(v.heavyEnded)
     const ram = v.ubuntu && linuxRam(v.ubuntu)
     if (ram) {
       ubuntu = { at: Date.now(), ram, held: heldOf(ram, v.ubuntu.unused) }
@@ -172,8 +175,9 @@ async function memory() {
   return ram && { ram, held: 0 }
 }
 let gpuRetry = 0
+/** Linux and macOS. On Windows its reader brings the graphics card too: no program start of ours. */
 async function gpu() {
-  if (Date.now() < gpuRetry) {
+  if (native || wsl || Date.now() < gpuRetry) {
     return
   }
   try {
@@ -190,29 +194,18 @@ async function gpu() {
       }
     }
     const mac = process.platform === 'darwin'
-    const program = mac
-      ? '/usr/sbin/ioreg'
-      : wsl && existsSync('/usr/lib/wsl/lib/nvidia-smi')
-        ? '/usr/lib/wsl/lib/nvidia-smi'
-        : 'nvidia-smi'
     const r = await runProcess({
-      program,
+      program: mac ? '/usr/sbin/ioreg' : 'nvidia-smi',
       args: mac
         ? ['-r', '-c', 'IOAccelerator']
         : ['--query-gpu=utilization.gpu,temperature.gpu', '--format=csv,noheader,nounits'],
       timeoutMs: 1500,
       maxOutputBytes: 1024 * 1024
     })
-    const rows = mac
-      ? [[Number(r.stdout.match(/"Device Utilization %"\s*=\s*(\d+)/)?.[1])]]
-      : r.stdout
-          .trim()
-          .split(/\r?\n/)
-          .filter(Boolean)
-          .map((line) => line.split(',').map(Number))
-    const row = rows.filter(([load]) => Number.isFinite(load)).sort(([a], [b]) => b - a)[0]
+    const load = Number(r.stdout.match(/"Device Utilization %"\s*=\s*(\d+)/)?.[1])
+    const row = mac ? (Number.isFinite(load) ? { gpu: load } : undefined) : nvidiaReading(r.stdout)
     if (r.code === 0 && row) {
-      return { gpu: row[0], gpuTemperature: Number.isFinite(row[1]) ? row[1] : undefined }
+      return row
     }
   } catch {}
   gpuRetry = Date.now() + 60000
@@ -232,7 +225,7 @@ async function agents(): Promise<AgentLoad[]> {
   if (!roots.length) {
     return []
   }
-  const index = native
+  const index = hosted
     ? undefined
     : await enumerateHostProcesses({ trackCpu: true, withStartTimes: true })
   recentIndex = index
@@ -257,7 +250,7 @@ async function agents(): Promise<AgentLoad[]> {
         id: agentSessionId ?? undefined,
         since: firstSeen.get(pid),
         // No list, or an empty one, is "not known": never "takes nothing".
-        measured: rows.length > 0,
+        measured: rows.length > 0 && (!!index || now - (heard.get(jobRows.get(pid)!) ?? 0) < 12000),
         side: wsl || inUbuntu.has(pid) ? ('ubuntu' as const) : ('own' as const),
         name: info ? info.agent : 'Shared agent',
         memory: rows.reduce((s, p) => s + p.memory, 0),
@@ -277,7 +270,7 @@ export async function computer(): Promise<Computer> {
     // A failed look at the processes is not "all of them ended".
     agents()
       .then((list) => (lastAgents = list))
-      .catch(() => lastAgents),
+      .catch(() => lastAgents.map((a) => ({ ...a, measured: false }))),
     native || wsl ? undefined : localDiskRate().catch(() => undefined),
     wsl
       ? undefined
@@ -308,7 +301,9 @@ export async function computer(): Promise<Computer> {
     // Task Manager's own counter (the Windows host), never the Linux guest's or Node's tick view.
     cpu: win.cpu ?? (wsl ? undefined : load),
     ...graphics,
-    ...(win.gpu != null ? { gpu: win.gpu, gpus: win.gpus } : {}),
+    ...(win.gpu != null
+      ? { gpu: win.gpu, gpus: win.gpus, gpuTemperature: win.gpuTemperature }
+      : {}),
     agents: tree,
     limits: []
   }

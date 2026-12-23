@@ -42,7 +42,7 @@ describe('the end of a turn of a helper', () => {
     const h = chat('h', { end: now - 1000 })
     expect(atPrompt(board(h), h, now)).toBeUndefined()
   })
-  it('closes after the result, and after its own item is done or ready', () => {
+  it('closes after its result; a row marked ready says nothing about the helper', () => {
     const h = chat('h')
     const view = board(h)
     view.board.areas = [
@@ -54,7 +54,7 @@ describe('the end of a turn of a helper', () => {
     ]
     expect(atPrompt(view, h, now)).toBe('ask')
     view.board.areas[0].checks[0].ready = true
-    expect(atPrompt(view, h, now)).toBe('close')
+    expect(atPrompt(view, h, now)).toBe('ask')
     const other = chat('h')
     view.board.areas[0].checks[0] = {
       id: 'c',
@@ -63,14 +63,21 @@ describe('the end of a turn of a helper', () => {
       assignee: 'h',
       revision: 1
     }
-    handIn(view.board, other, ' All good ')
+    handIn(other, ' All good ')
     expect(view.board.areas[0].checks[0]).toMatchObject({
       state: 'doing',
-      waits: 'Owner: check reported work',
-      revision: 2
+      revision: 1
     })
+    expect(view.board.areas[0].checks[0].waits).toBeUndefined()
     expect(other.task?.result).toBe('All good')
     expect(atPrompt(board(other), other, now)).toBe('close')
+    // A sub agent of its own still works: closing now would cut it off. A command does not hold it.
+    const sub = { ...check, parent: other.id, observed: other.id, helper: 'Agent' }
+    expect(atPrompt(board(other, sub), other, now)).toBeUndefined()
+    expect(atPrompt(board(other, { ...sub, state: 'Done' }), other, now)).toBe('close')
+    // Its end was never told: an hour after the helper's own last turn that is enough.
+    expect(atPrompt(board(other, sub), other, now + 36e5)).toBe('close')
+    expect(atPrompt(board(other, { ...sub, helper: 'Process' }), other, now)).toBe('close')
   })
   it('asks once; its answer is what its parent hears (team-note.test.ts)', () => {
     const h = chat('h')
@@ -95,7 +102,7 @@ describe('the end of a turn of a helper', () => {
     }
     const h = chat('h')
     expect(atPrompt(board(h, chat('x', { parent: 'h' })), h, now)).toBeUndefined()
-    expect(() => handIn(board().board, chat('d', { parent: null }), 'x')).toThrow()
+    expect(() => handIn(chat('d', { parent: null }), 'x')).toThrow()
   })
 })
 it('a turn the plan ended is told at once and the helper is not asked to go on', () => {

@@ -80,7 +80,7 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
   it('hooks get their answers and start no Windows program', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'director-hook-relay-'))
     const exe = join(dir, 'bin', 'director')
-    execFileSync(go!, ['build', '-o', exe, '.'], {
+    execFileSync(go!, ['build', '-buildvcs=false', '-o', exe, '.'], {
       cwd: resolve(__dirname, '../../config/agent-map/host'),
       env: { ...process.env, CGO_ENABLED: '0' }
     })

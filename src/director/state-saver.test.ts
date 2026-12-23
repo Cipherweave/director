@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as nodeFs from 'node:fs/promises'
-import { stateSaver } from './state-saver'
+import { savedState, stateSaver } from './state-saver'
 
 // Windows: a scanner or another reader can hold the file for a moment, and a rename then fails.
 const held = vi.hoisted(() => ({ count: 0, code: 'EPERM', renames: 0 }))
@@ -29,6 +29,7 @@ function place() {
   return join(dir, 'director.json')
 }
 const read = (path: string) => JSON.parse(readFileSync(path, 'utf8'))
+const board = (name: string) => JSON.stringify({ name, board: { nodes: [] } })
 const settled = async (saver: ReturnType<typeof stateSaver>) => {
   for (let i = 0; i < 20 && saver.owed; i++) {
     await vi.advanceTimersByTimeAsync(1000)
@@ -83,20 +84,34 @@ describe('stateSaver', () => {
     expect(read(path)).toEqual({ state: 'new' })
   })
 
-  it('keeps a change owed while the file is held, and saves it once it is free', async () => {
-    fake()
+  it('tries again at once when a file is held for a moment, with the newest state', async () => {
     const path = place()
     writeFileSync(path, JSON.stringify({ state: 'before' }))
     const failed = vi.fn()
     let state = 'after'
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 100, failed })
+    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10, failed })
     Object.assign(held, { count: 3, code: 'EPERM' })
     saver.request()
-    await vi.advanceTimersByTimeAsync(150)
+    await vi.waitFor(() => expect(held.renames).toBeGreaterThan(0), { interval: 5, timeout: 5000 })
+    state = 'newest'
+    await vi.waitFor(() => expect(saver.owed).toBe(false), { timeout: 3000 })
+    expect(read(path)).toEqual({ state: 'newest' })
+    expect(failed).not.toHaveBeenCalled()
+  })
+
+  it('keeps a change owed while a file is held longer, and saves the newest once free', async () => {
+    const path = place()
+    writeFileSync(path, JSON.stringify({ state: 'before' }))
+    const failed = vi.fn()
+    let state = 'after'
+    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10, failed })
+    Object.assign(held, { count: 14, code: 'EPERM' })
+    saver.request()
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 3000 })
     expect(read(path)).toEqual({ state: 'before' })
     expect(saver.owed).toBe(true)
     state = 'later'
-    await settled(saver)
+    await vi.waitFor(() => expect(saver.owed).toBe(false), { timeout: 8000 })
     expect(read(path)).toEqual({ state: 'later' })
     expect(failed).toHaveBeenCalledTimes(1)
   })
@@ -143,5 +158,76 @@ describe('stateSaver', () => {
     saver.request()
     await saver.close()
     expect(read(path)).toEqual({ state: 99 })
+  })
+})
+
+describe('a board save that fails', () => {
+  it('says when the state of now is in the file, also after a failed write', async () => {
+    const path = place()
+    let state = 1
+    const failed = vi.fn()
+    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10, failed })
+    const seen: unknown[] = []
+    Object.assign(held, { count: 1, code: 'ENOSPC' })
+    void saver.saved().then(() => seen.push(read(path)))
+    await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 3000 })
+    expect(seen).toEqual([])
+    state = 2
+    await vi.waitFor(() => expect(seen).toEqual([{ state: 2 }]), { timeout: 3000 })
+  })
+  it('is tried again after a failed flush, without a new request', async () => {
+    fake()
+    const path = place()
+    writeFileSync(path, JSON.stringify({ state: 'before' }))
+    let state = 'after'
+    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 100 })
+    saver.request()
+    Object.assign(held, { count: 1, code: 'ENOSPC' })
+    await expect(saver.flush()).rejects.toThrow('ENOSPC')
+    expect(saver.owed).toBe(true)
+    state = 'newest'
+    await settled(saver)
+    expect(read(path)).toEqual({ state: 'newest' })
+  })
+
+  it('on closing waits for a file that is held for some seconds', { timeout: 30000 }, async () => {
+    const path = place()
+    const saver = stateSaver(path, () => JSON.stringify({ state: 'closing' }), { wait: 60000 })
+    Object.assign(held, { count: 12, code: 'EPERM' })
+    saver.request()
+    await saver.close()
+    expect(read(path)).toEqual({ state: 'closing' })
+  })
+
+  it('on closing leaves the newest state where the next start finds it', async () => {
+    const path = place()
+    writeFileSync(path, board('before'))
+    const saver = stateSaver(path, () => board('newest'), { wait: 60000 })
+    Object.assign(held, { count: 1, code: 'ENOSPC' })
+    saver.request()
+    await expect(saver.close()).rejects.toThrow('ENOSPC')
+    expect(read(path).name).toBe('before')
+    expect(savedState(path).name).toBe('newest')
+  })
+})
+
+describe('savedState', () => {
+  const old = (file: string) => utimesSync(file, new Date(0), new Date(0))
+  it('opens the file when the copy beside it is older, cut off or no board', () => {
+    const path = place()
+    writeFileSync(path, board('file'))
+    for (const text of ['{"board":{"nodes":[', '{}']) {
+      writeFileSync(`${path}.next`, text)
+      expect(savedState(path).name).toBe('file')
+    }
+    writeFileSync(`${path}.next`, board('stale'))
+    old(`${path}.next`)
+    expect(savedState(path).name).toBe('file')
+  })
+  it('opens the copy when there is no file yet, and nothing when there is neither', () => {
+    const path = place()
+    expect(savedState(path)).toBeUndefined()
+    writeFileSync(`${path}.next`, board('first'))
+    expect(savedState(path).name).toBe('first')
   })
 })

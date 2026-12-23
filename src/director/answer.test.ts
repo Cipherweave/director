@@ -40,11 +40,23 @@ describe('the beginning of an answer', () => {
     beginning('a? '.repeat(13000))
     beginning('*_`['.repeat(10000))
     beginning('```\n'.repeat(9999))
-    expect(Date.now() - began).toBeLessThan(1500)
+    // A shared build computer needs up to 2.3 s for what takes 0.5 s here.
+    expect(Date.now() - began).toBeLessThan(process.env.CI ? 5000 : 1500)
   })
 })
 
 describe('what is kept', () => {
+  it('cuts only received earlier answers to 20, keeping unread ones in order', () => {
+    const n = chat({ parent: 'parent' })
+    for (let i = 0; i < 50; i++) {
+      keepAnswer(n, `Answer ${i}.`, i * 3000)
+      if (i % 2) n.result!.seen = ['parent']
+    }
+    expect(n.answers?.filter((a) => a.seen?.includes('parent'))).toHaveLength(20)
+    expect(n.answers?.filter((a) => !a.seen?.includes('parent')).map((a) => a.text)).toEqual(
+      Array.from({ length: 25 }, (_, i) => `Answer ${i * 2}.`)
+    )
+  })
   it('the last words of the turn, and who asked; the newest wins', () => {
     const n = chat({ messages: [from('Director'), from('Computer', 'One.')] })
     keepAnswer(n, undefined, 5)
@@ -75,11 +87,12 @@ describe('what is kept', () => {
     keepAnswer(n, 'RECEIVED 0b8f7a52-6a7e-4a53-9d1c-111111111111', 2)
     expect(n.result!.text).toBe('All read.')
   })
-  it('what was handed in is not replaced by the Done after it', () => {
+  it('a different answer after hand-in is kept too', () => {
     const n = chat({ task: { state: 'handed in', at: 1 } })
     keepHandedIn(n, 'All read.', 1)
     keepAnswer(n, 'Done.', 2)
     expect(n.result).toMatchObject({ text: 'All read.', at: 1 })
+    expect(n.answers?.[0].text).toBe('Done.')
     n.task = { state: 'open', at: 1 }
     keepAnswer(n, 'And more.', 3)
     expect(n.result!.text).toBe('And more.')

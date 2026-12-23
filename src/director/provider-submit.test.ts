@@ -65,7 +65,7 @@ function open(agent: Chat['agent'] = 'codex', resume?: string) {
     resume
   )
   const frame = (f: object) => child.stdout.write(`${JSON.stringify(f)}\n`)
-  return { child, client, writes, events, frame, submission }
+  return { child, client, writes, events, frame, submission, node }
 }
 
 it('reports submission only after initialization and thread selection send turn/start', async () => {
@@ -136,3 +136,53 @@ it('does not report a submission when stopped while attachment content is loadin
     client.stop()
   }
 })
+
+async function working() {
+  const opened = open()
+  opened.frame({ id: 1, result: {} })
+  opened.frame({ id: 2, result: { approvalsReviewer: 'auto_review', thread: { id: 'thread' } } })
+  await opened.submission
+  opened.frame({ method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn-1' } } })
+  await new Promise((done) => setTimeout(done, 20))
+  opened.node.queued = [
+    { text: 'Split the work', from: 'Director', at: 1 },
+    { text: 'Later', from: 'Timer', at: 2 }
+  ]
+  return opened
+}
+
+it('a working Codex session leaves waiting messages for its next hook', async () => {
+  const { client, writes, node, frame, events } = await working()
+  const count = writes.length
+  frame({
+    method: 'item/completed',
+    params: { threadId: 'thread', item: { type: 'agentMessage', text: 'Still working.' } }
+  })
+  await new Promise((done) => setTimeout(done, 20))
+  expect(writes).toHaveLength(count)
+  expect(writes.some((v) => v.method === 'turn/steer')).toBe(false)
+  expect(node.queued?.map((q) => q.text)).toEqual(['Split the work', 'Later'])
+  expect(node.messages).toEqual([])
+  expect(events.some((e) => e.failure)).toBe(false)
+  client.stop()
+})
+
+it.each(['completed', 'closed'])(
+  'waiting Codex messages stay queued in order when the turn is %s',
+  async (how) => {
+    const { client, node, frame, events } = await working()
+    if (how === 'completed') {
+      frame({
+        method: 'turn/completed',
+        params: { threadId: 'thread', turn: { id: 'turn-1', status: 'completed' } }
+      })
+      await new Promise((done) => setTimeout(done, 20))
+      expect(events.some((e) => e.failure)).toBe(false)
+    } else {
+      client.stop()
+    }
+    expect(node.queued?.map((q) => q.text)).toEqual(['Split the work', 'Later'])
+    expect(node.messages).toEqual([])
+    client.stop()
+  }
+)

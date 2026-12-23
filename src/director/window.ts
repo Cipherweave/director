@@ -8,6 +8,7 @@ import { writeLatest } from './file-writer'
 import { fitWindow, minimumWindow } from './window-bounds'
 import type { Command, View } from './shared'
 
+const mac = process.platform === 'darwin'
 const virtual = new WeakMap<BrowserWindow, boolean>()
 export function desktop(view: View) {
   const path = join(root, 'window.json')
@@ -38,7 +39,9 @@ export function desktop(view: View) {
   const win = new BrowserWindow({
     ...bounds,
     ...minimumWindow(area),
-    frame: false,
+    ...(mac
+      ? { titleBarStyle: 'hidden' as const, trafficLightPosition: { x: 14, y: 17 } }
+      : { frame: false }),
     resizable: true,
     ...(process.platform === 'win32' && { thickFrame: true }),
 
@@ -124,6 +127,11 @@ export function desktop(view: View) {
     fit()
     maximized()
   })
+  if (mac) {
+    const full = () => win.webContents.send('full', win.isFullScreen())
+    win.on('enter-full-screen', full).on('leave-full-screen', full)
+    win.webContents.on('did-finish-load', full)
+  }
   screen.on('display-metrics-changed', fit).on('display-removed', fit)
   win.once('closed', () => {
     screen.off('display-metrics-changed', fit).off('display-removed', fit)

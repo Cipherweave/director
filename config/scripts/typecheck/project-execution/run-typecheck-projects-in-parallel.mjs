@@ -33,7 +33,9 @@ export const MOBILE_TYPECHECK_PROJECTS = [
 ]
 
 export const EXTRA_TYPECHECK_PROJECTS = [
-  { config: 'src/packages/process-host/tsconfig.json', heapGib: 1 }
+  { config: 'src/packages/process-host/tsconfig.json', heapGib: 1 },
+  // Director work checks this alone: the whole project does not fit a small computer.
+  { config: 'config/agent-map/tsconfig.json', heapGib: 1 }
 ]
 
 // The OS, node itself, and the runner agent need their share; the rest is what tsc may hold.

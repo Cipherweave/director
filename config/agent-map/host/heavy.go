@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-// Heavy steps (a build, a long test, a window) take turns: `director orchestration heavy -- <command>`.
+// Heavy steps (a build, a long test, a window) run side by side while memory carries them: `director orchestration heavy -- <command>`.
 // It needs no running app. Who waits and who runs is in a folder of the user (heavy_queue.go), what
 // may run at the same time is decided in heavy_fit.go. The command keeps its input, output and exit code.
 
@@ -39,28 +39,26 @@ func heavy(args []string) int {
 	q, err := join(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "This step could not be put in the queue, so it starts now:", err)
-		return runStep(path, args, nil)
+		return runStep(path, args, nil, stepLimit(guess, readRoom(), nil))
 	}
 	if q.inside(os.Getenv(turnMark)) {
 		q.leave()
-		return runStep(path, args, nil)
+		return runStep(path, args, nil, 0) // The limit of the step around it holds for it too.
 	}
 	q.wait()
 	os.Setenv(turnMark, fmt.Sprint(q.me.Place))
-	began := time.Now()
-	code := runStep(path, args, q)
-	q.over(time.Since(began), code == 0)
+	code := runStep(path, args, q, q.me.Limit)
+	q.ended(code == 0)
+	q.over(code == 0 || q.cut)
 	return code
 }
 
 // wait returns when it is this step's turn, and says its place each time that changes.
 func (q *queue) wait() {
 	queued, told := time.Now(), ""
-	var meter busyMeter
 	var free time.Time
 	for {
 		now := readRoom()
-		now.busy = meter.read()
 		var v verdict
 		looked := q.locked(func() {
 			all := q.steps(true)
@@ -75,6 +73,7 @@ func (q *queue) wait() {
 			}
 			if v = turn(q.me, all, now, alone); v.start {
 				q.me.Began = time.Now().Unix()
+				q.me.Limit = stepLimit(q.me.Need, now, all)
 				q.write()
 			}
 		})
@@ -93,8 +92,10 @@ func (q *queue) wait() {
 	}
 }
 
-// follow measures the running step until stop is closed. use gives its memory and processor now.
-func (q *queue) follow(stop <-chan struct{}, use func() (uint64, float64)) {
+// follow measures the running step until stop is closed. use gives its memory now, what of it was
+// pushed out to swap. over is called once when the memory is more than the limit.
+// Without a queue it only does that.
+func (q *queue) follow(stop <-chan struct{}, limit uint64, use func() (uint64, uint64), over func()) {
 	written, pause := time.Time{}, 50*time.Millisecond
 	for {
 		select {
@@ -103,11 +104,19 @@ func (q *queue) follow(stop <-chan struct{}, use func() (uint64, float64)) {
 		case <-time.After(pause):
 		}
 		at := time.Now()
-		q.me.Memory, q.me.CPU = use()
-		q.me.High = max(q.me.High, q.me.Memory)
-		if time.Since(written) > time.Second {
-			written = time.Now()
-			q.locked(func() { q.write() })
+		memory, swapped := use()
+		if limit > 0 && memory > limit {
+			over()
+			limit = 0
+		}
+		if q != nil {
+			q.me.Memory = memory
+			// Swapped out memory is part of its size and may come back, but it is not in use now.
+			q.me.High = max(q.me.High, memory+swapped)
+			if time.Since(written) > time.Second {
+				written = time.Now()
+				q.locked(func() { q.write() })
+			}
 		}
 		// Looking may take a twentieth of the time at most.
 		pause = max(200*time.Millisecond, 20*time.Since(at))

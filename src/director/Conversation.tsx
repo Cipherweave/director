@@ -13,7 +13,7 @@ import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { command, send, message } from './client'
-import { modelLabel, type Chat, type View } from './shared'
+import type { Chat, View } from './shared'
 import { Logo, Messages } from './Messages'
 export { Logo }
 /** Files added to a message that is not sent yet: they stay when the view switches. */
@@ -67,12 +67,6 @@ export function Conversation({
   const mine = node.outgoing?.from === 'You'
   const locked = node.archived || node.helper || node.removed || node.closing
   const busy = node.state === 'Working' || node.question
-  const icon = (
-    <span className="maker">
-      <Logo name={node.agent} />
-    </span>
-  )
-  const model = node.reported?.model || node.model
   const children = view.board.nodes.filter(
     (n) => n.parent === node.id && !n.archived && !n.helper && !n.kept
   )
@@ -156,7 +150,7 @@ export function Conversation({
           />
           {mine && <Outgoing key={node.id} node={node} terminal={terminal} />}
           <WorkingSign node={node} working={working} />
-          <ChatLinks node={node} parent={parent} waiting={waiting} view={view} pick={pick} />
+          <ChatLinks node={node} waiting={waiting} view={view} pick={pick} />
         </article>
       </div>
       {away && (
@@ -188,9 +182,11 @@ export function Conversation({
               {view.blocked}
               <button
                 onClick={() =>
-                  void command({ action: 'warm', force: true, run: view.board.run }).catch((e) =>
-                    fail(message(e))
-                  )
+                  void command({
+                    action: 'warm',
+                    force: true,
+                    run: view.board.run
+                  }).catch((e) => fail(message(e)))
                 }
               >
                 Start anyway
@@ -237,15 +233,7 @@ export function Conversation({
             />
             <div className="bottom">
               {gear}
-              {parent ? (
-                <>
-                  {icon}
-                  {model && modelLabel(model)}
-                </>
-              ) : (
-                <SessionOptions view={view} node={node} />
-              )}
-              {parent && <span className="spacer" />}
+              <SessionOptions view={view} node={node} />
               <Attach files={files} update={update} fail={fail} />
               <Button
                 aria-label={stops ? 'Stop' : 'Send'}

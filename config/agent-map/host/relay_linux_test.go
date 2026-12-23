@@ -31,7 +31,7 @@ func helper(t *testing.T) string {
 			return
 		}
 		built.path = filepath.Join(dir, "director")
-		out, err := exec.Command("go", "build", "-o", built.path, ".").CombinedOutput()
+		out, err := exec.Command("go", "build", "-buildvcs=false", "-o", built.path, ".").CombinedOutput()
 		if err != nil {
 			built.err = fmt.Errorf("%v: %s", err, out)
 		}
@@ -42,10 +42,20 @@ func helper(t *testing.T) string {
 	return built.path
 }
 
+// shortDir: the address of a socket holds 107 characters, and t.TempDir spends 60 on the test's name.
+func shortDir(t *testing.T) string {
+	dir, err := os.MkdirTemp("", "dr")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	return dir
+}
+
 // windowsStand-in counts every start of "the Windows helper".
 func windowsStandIn(t *testing.T, dir string) (path, count string) {
 	path, count = filepath.Join(dir, "director.exe"), filepath.Join(dir, "launches")
-	script := "#!/bin/sh\necho \"$*\" >> '" + count + "'\ncat >/dev/null\necho '{\"fallback\":true}'\n"
+	script := "#!/bin/sh\necho \"$*\" >> '" + count + "'\necho \"{\\\"fallback\\\":true,\\\"bytes\\\":$(wc -c)}\"\n"
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +77,7 @@ const session = "0f0f0f0f-0000-4000-8000-000000000000"
 func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 	const n = 40
 	exe := helper(t)
-	dir := t.TempDir()
+	dir := shortDir(t)
 	host, count := windowsStandIn(t, dir)
 	programs := filepath.Join(dir, "programs")
 	os.Mkdir(programs, 0o755)
@@ -169,10 +179,57 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 	}
 }
 
+// A chat on the program's own app interface: its input carries messages, and the app's answers to
+// hooks beside them. The program must get every message whole and no answer meant for a hook.
+func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
+	exe := helper(t)
+	dir := shortDir(t)
+	host, count := windowsStandIn(t, dir)
+	programs := filepath.Join(dir, "programs")
+	os.Mkdir(programs, 0o755)
+	hook := fmt.Sprintf(`{"session_id":"%s","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`, session)
+	claude := "#!/bin/sh\nread -r one\necho \"GOT $one\"\nprintf '%s' '" + hook + "' | director --director-hook\nread -r two\necho \"GOT ${#two}\"\n"
+	os.WriteFile(filepath.Join(programs, "claude"), []byte(claude), 0o755)
+	cmd := exec.Command(exe, "--host", "session", "guest", "claude")
+	cmd.Env = []string{
+		"PATH=" + programs + ":/usr/bin:/bin", "HOME=" + dir, "XDG_RUNTIME_DIR=" + dir, "DIRECTOR_FOLDER=" + dir,
+		"DIRECTOR_SOCKET=" + filepath.Join(dir, "no-app.sock"), "DIRECTOR_CALLER=secret-token",
+		"DIRECTOR_WINDOWS=" + host, "DIRECTOR_HOOK_RELAY=1",
+	}
+	stdin, _ := cmd.StdinPipe()
+	stderr, _ := cmd.StderrPipe()
+	stdout, _ := cmd.StdoutPipe()
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer cmd.Process.Kill()
+	io.WriteString(stdin, "{\"type\":\"user\"}\n")
+	big := strings.Repeat("x", 300000)
+	go func() {
+		lines := bufio.NewScanner(stderr)
+		for lines.Scan() {
+			if strings.HasPrefix(lines.Text(), `{"call":{`) {
+				io.WriteString(stdin, `{"reply":{"id":1,"ok":true,"result":{"note":"room for four"}}}`+"\n"+big+"\n")
+			}
+		}
+	}()
+	timer := time.AfterFunc(5*time.Second, func() { cmd.Process.Kill() })
+	defer timer.Stop()
+	out, _ := io.ReadAll(stdout)
+	cmd.Wait()
+	want := "GOT {\"type\":\"user\"}\n{\"note\":\"room for four\"}\nGOT 300000\n"
+	if string(out) != want {
+		t.Errorf("program saw %.300q, want %q", out, want)
+	}
+	if got := launches(count); got != 0 {
+		t.Errorf("Windows helper started %d times, want 0", got)
+	}
+}
+
 // No relay to reach: the hook still works through the Windows helper, and says so in the log.
 func TestNoRelayFallsBackToTheWindowsHelper(t *testing.T) {
 	exe := helper(t)
-	dir := t.TempDir()
+	dir := shortDir(t)
 	host, count := windowsStandIn(t, dir)
 	env := []string{
 		"PATH=/usr/bin:/bin",
@@ -190,6 +247,8 @@ func TestNoRelayFallsBackToTheWindowsHelper(t *testing.T) {
 	}
 	if out := run("--director-hook"); !strings.Contains(out, "fallback") {
 		t.Errorf("hook did not reach the Windows helper: %q", out)
+	} else if strings.Contains(out, `"bytes":0}`) {
+		t.Errorf("the Windows helper got no event: %q", out)
 	}
 	run("--director-hook", "display")
 	for i := 0; launches(count) < 2 && i < 100; i++ {
@@ -206,7 +265,7 @@ func TestNoRelayFallsBackToTheWindowsHelper(t *testing.T) {
 
 // The socket is the user's own, and a call with another token is refused without reaching the app.
 func TestRelayIsPrivateAndChecksTheCaller(t *testing.T) {
-	dir := t.TempDir()
+	dir := shortDir(t)
 	t.Setenv("XDG_RUNTIME_DIR", dir)
 	sent := 0
 	r, err := startRelay("right", func([]byte) { sent++ })
@@ -234,7 +293,7 @@ func TestRelayIsPrivateAndChecksTheCaller(t *testing.T) {
 
 // The app went away: a waiting hook is freed at once, not after its whole wait.
 func TestEndFreesWaitingHooks(t *testing.T) {
-	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", shortDir(t))
 	r, err := startRelay("tok", func([]byte) {})
 	if err != nil {
 		t.Fatal(err)
@@ -253,5 +312,34 @@ func TestEndFreesWaitingHooks(t *testing.T) {
 	}
 	if _, err := os.Stat(r.path); !os.IsNotExist(err) {
 		t.Error("socket file kept")
+	}
+}
+
+// A request over the relay's own limit gets the size answer from the built CLI and a non-zero exit,
+// never "Invalid arguments" (the line used to be cut at 64 KB and fail to parse).
+func TestBuiltCLIAnswersAnOverLongRequestInWords(t *testing.T) {
+	exe := helper(t)
+	dir := shortDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	r, err := startRelay("caller-token", func([]byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.ln.Close()
+	cmd := exec.Command(exe, "orchestration", "task-update", "--note", strings.Repeat("n", 70*1024))
+	cmd.Env = []string{
+		"PATH=/usr/bin:/bin",
+		"DIRECTOR_RELAY=" + r.path,
+		"DIRECTOR_CALLER=caller-token",
+		"DIRECTOR_SOCKET=" + filepath.Join(dir, "no-app.sock"),
+	}
+	out, err := cmd.CombinedOutput()
+	if _, ok := err.(*exec.ExitError); !ok {
+		t.Fatalf("want a non-zero exit, got %v: %s", err, out)
+	}
+	text := strings.TrimSpace(string(out))
+	if strings.Contains(text, "Invalid arguments") || !strings.HasPrefix(text, "This request is ") ||
+		!strings.HasSuffix(text, "the most is 64 KB. Put the long text in a file and pass its path.") {
+		t.Fatalf("no size answer: %q", text)
 	}
 }

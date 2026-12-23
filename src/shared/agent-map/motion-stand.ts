@@ -2,8 +2,17 @@
 import type { Cell } from './branches'
 import { at, type Ramp } from './motion-ramp'
 
-/** A cell with what its line needs: the edges of both marks, and how far its half stands from its agent's. */
-export type Place<T> = Cell<T> & { edge: number; from: number; apart: number; turn: number }
+/**
+ * A cell with what its line needs: the edges of both marks, how far its half stands from its agent's,
+ * and its left edge on the map, in pixels.
+ */
+export type Place<T> = Cell<T> & {
+  edge: number
+  from: number
+  apart: number
+  turn: number
+  x: number
+}
 export type MapNode = { id: string; parent: string | null }
 export type Track<T> = {
   place: Place<T>
@@ -16,6 +25,8 @@ export type Track<T> = {
   hold?: { id: string; off: number }
   show: Ramp
   line: Ramp
+  /** Pixels it still shows beside its place, while it changes sides. */
+  slide?: Ramp
   /** Those that stood under and over it when it began to go: all keep their distance until it is gone. */
   under: string[]
   over: string[]

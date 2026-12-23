@@ -1,6 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { helperError } from './commands'
 import { checkStart, CapacityError } from './capacity'
+import { inTerminal } from './preferences'
 import { effortFor, type View, type Chat, type Command } from './shared'
 import { optimizer } from './optimize'
 import { freshConversation } from './handover-data'
@@ -47,9 +48,10 @@ export function lifecycle(
       return
     }
     const model = pref?.agent === agent ? (pref.model ?? '') : ''
+    const exact = pref?.agent === agent ? pref.exact : undefined
     const director = old ?? makeChat('Director', agent, model)
     if (!old) {
-      director.interactive = view.settings?.realTerminal !== false
+      director.interactive = inTerminal(view.settings)
     }
     if (old) {
       host.close(old)
@@ -59,6 +61,7 @@ export function lifecycle(
     Object.assign(director, {
       agent,
       model,
+      exact,
       effort: effortFor(model, agent, pref?.effort),
       conversation: resumeId,
       state: 'Starting',
@@ -68,7 +71,7 @@ export function lifecycle(
     view.draft = true
     view.blocked = undefined
     view.launchError = undefined
-    view.preference = { agent, model, effort: effortFor(model, agent, pref?.effort) }
+    view.preference = { agent, model, exact, effort: effortFor(model, agent, pref?.effort) }
     view.selected = director.id
     preview()
     try {

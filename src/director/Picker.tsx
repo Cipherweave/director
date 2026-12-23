@@ -1,3 +1,4 @@
+import { newestListed } from '../shared/agent-map/newest-model'
 import { useState } from 'react'
 import { Check, ChevronDown, ChevronRight } from 'lucide-react'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -135,7 +136,7 @@ export function Picker({
 }
 
 export function modelRows(agent: string, list: Choice[], prefix = '') {
-  const names = ['Fable 5.2', 'Opus 5.5', 'Sonnet 5.5', 'Haiku 5.5']
+  const names = newestListed(list.map((x) => x.id))
   const group = agent === 'claude' ? 'Claude' : 'OpenAI'
   const seen = new Set<string>()
   const result: Row[] = []
@@ -147,11 +148,12 @@ export function modelRows(agent: string, list: Choice[], prefix = '') {
       continue
     }
     seen.add(x.id)
-    const older = agent === 'claude' ? !names.includes(x.label) : result.length >= 5
+    const older = agent === 'claude' ? !names.includes(x.id) : result.length >= 5
     result.push({ ...x, id: prefix + x.id, group, older })
   }
   if (agent === 'claude') {
-    result.sort((a, b) => ((names.indexOf(a.label) + 5) % 5) - ((names.indexOf(b.label) + 5) % 5))
+    const place = (row: Row) => (names.indexOf(row.id.slice(prefix.length)) + 5) % 5
+    result.sort((a, b) => place(a) - place(b))
   }
   return [...result, { id: prefix, label: `${group} default`, group, older: true }]
 }

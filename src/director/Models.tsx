@@ -1,6 +1,7 @@
 import { Picker, modelRows } from './Picker'
 import { missingReading } from './shared'
 import { useEffect, useState } from 'react'
+import { learnModels, movedUp } from '../shared/agent-map/newest-model'
 import { Input } from '@/components/ui/input'
 import { command } from './client'
 import { known, modelError, type Choice, type Program } from './shared'
@@ -18,6 +19,7 @@ export function useModels(agent: Program, enabled = true) {
       .catch(() => [])
       .then((list) => {
         if (active) {
+          learnModels(list.map((m) => m.id))
           update({ agent, list })
         }
       })
@@ -27,7 +29,7 @@ export function useModels(agent: Program, enabled = true) {
   }, [agent, enabled])
   const list = source?.agent === agent ? source.list : undefined
   const choices = [...(list?.length ? list : (known[agent] ?? []))]
-  const last = localStorage.getItem(`model.${agent}`)
+  const last = movedUp(localStorage.getItem(`model.${agent}`) ?? '')
   const preferred = choices.find((c) => c.id === last)?.id ?? ''
   const id = selected?.agent === agent ? selected.id : preferred
   const model = id === 'other' ? custom.trim() : id

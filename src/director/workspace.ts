@@ -4,6 +4,7 @@ import { turns } from './turns'
 import { audit } from './signals'
 import { startup } from './startup'
 import { editSettings } from './settings-actions'
+import { choiceOf } from './model-choices'
 import { initial as base } from './preferences'
 import {
   warmCommand,
@@ -53,7 +54,7 @@ export function workspace(
   const limits = automaticLimits(first, new Map(), preview)
   const add = (v: View) => {
     v.settings = settings
-    const e: Entry = controller(v, win, update, preview, limits)
+    const e: Entry = controller(v, win, update, preview, limits, () => saver.saved())
     list.push(e)
     return e
   }
@@ -63,7 +64,7 @@ export function workspace(
   let timer: ReturnType<typeof setTimeout> | undefined
   const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
   const snapshot = () =>
-    remote.decorate(renderView(current(), list, active, recent, limits.status()))
+    remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
   function publish() {
     if (!closed && !win.isDestroyed()) {
       refreshNodes(list)
@@ -248,10 +249,7 @@ export function workspace(
         }
         const result = await e.act(c)
         if (['folder', 'configure', 'send', 'warm', 'connect', 'start'].includes(c.action)) {
-          const root = e.view.board.nodes[0]
-          if (root) {
-            preference = { agent: root.agent, model: root.model, effort: root.effort }
-          }
+          preference = choiceOf(e.view.board.nodes[0]) ?? preference
           recent = rememberFolder(recent, e)
           limits.refresh(e.view, e.host.clients)
           update()

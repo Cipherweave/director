@@ -3,6 +3,7 @@ import { CircleCheck, CircleHelp, CirclePause } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Motion } from './Motion'
 import { statusText } from './connectors-data'
+import { stepWords } from '../shared/agent-map/layers'
 import type { Chat } from './shared'
 
 export function Condition({
@@ -27,7 +28,7 @@ export function Condition({
         <>
           <span className={`status ${node.state.split(' ')[0]}`}>
             <Status />
-            {node.interactive && node.question ? node.line : node.state}
+            {node.interactive && node.question ? node.line : (stepWords(node)?.state ?? node.state)}
           </span>
           {node.reloadError ? (
             <span className="reload-error" role="alert" title={node.reloadError}>

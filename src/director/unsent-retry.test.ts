@@ -1,7 +1,7 @@
-// A message Director typed that did not go in must never hold up the agent for good. In
-// production two managers sat 14 hours on "Typed but not sent: open Terminal": the program
-// swallowed the Enter, the one retry failed the same way, and from then on nothing was tried
-// again, so every later message to them waited behind it forever.
+// A message Director typed that did not go in must never hold up the agent for good. A
+// program can swallow the Enter, and one retry can fail the same way. With nothing tried after
+// that, the agent would stay on "Typed but not sent: open Terminal" and every later message to it
+// would wait behind that one forever.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { programScreen } from './program-screen'
 import type { Event } from './provider'
@@ -47,7 +47,7 @@ describe('a typed message the program did not take', () => {
     // The program swallows every Enter: the text just stands in the box, no hook comes.
     await vi.advanceTimersByTimeAsync(10000)
     expect(state()).toBe('unsent')
-    // Before the fix: one more Enter, then nothing for ever (14 hours in production).
+    // Before the fix: one more Enter, then nothing for ever.
     await vi.advanceTimersByTimeAsync(30 * 60000)
     expect(enters()).toBeGreaterThan(4)
     // The next Enter is taken: the message goes in, and the terminal can take the next one.
@@ -77,11 +77,10 @@ describe('a typed message the program did not take', () => {
   })
 
   it('is sent when our own text starts like a menu answer ("Yes, ...")', async () => {
-    // Production: "Yes, turn on GitHub Actions ..." stood in a manager's box from 10:26 on; the
-    // box row "❯ Yes," read as a choice menu, so Enter was never pressed and seven later messages
-    // and every helper's hand-in waited behind it, across restarts.
+    // The box row "❯ Yes," once read as a choice menu: Enter was never pressed, and everything
+    // that came later waited behind it, across restarts.
     const { guard, show, enters, state } = await open()
-    for (const text of ['Yes, turn on GitHub Actions', 'No install without my OK']) {
+    for (const text of ['Yes, water the tomatoes', 'No paint without my OK']) {
       guard.ask(text)
       await show(text)
       await vi.advanceTimersByTimeAsync(1000)

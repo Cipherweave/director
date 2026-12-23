@@ -4,6 +4,7 @@ umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 base=${1:?Provide an empty stage path}
 [[ "$base" = /* && ! -e "$base" ]]
+node config/agent-map/build-room.mjs check
 mkdir -p "$base/runtime/resources/app" "$base/bin"
 for file in node_modules/electron/dist/*; do
   [[ ${file##*/} == resources ]] || cp -a "$file" "$base/runtime/"

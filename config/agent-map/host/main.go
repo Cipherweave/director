@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -23,6 +25,9 @@ func diagnostic(stage string, err error) bool {
 	errLine([]byte(fmt.Sprintf("helper: %s (%d)", stage, code)))
 	return false
 }
+
+// taken is what was read of a hook's event, for a helper that has to carry it on.
+var taken bytes.Buffer
 
 func main() {
 	args := os.Args[1:]
@@ -42,33 +47,41 @@ func main() {
 	if len(args) >= 2 && args[0] == "orchestration" && args[1] == "heavy" {
 		os.Exit(heavy(args[2:]))
 	}
-	if len(args) >= 3 && args[0] == "--heavy-run" {
-		os.Exit(keep(args[1], args[2:]))
+	if len(args) == 1 && args[0] == "--heavy-room" {
+		fmt.Println(readRoom().free)
+		return
+	}
+	if len(args) >= 4 && args[0] == "--heavy-run" {
+		limit, _ := strconv.ParseUint(args[1], 10, 64)
+		os.Exit(keep(limit, args[2], args[3:]))
 	}
 	if len(args) == 2 && args[0] == "--director-hook" && args[1] == "display" {
 		display()
 		return
 	}
+	if len(args) == 2 && args[0] == "--director-hook" && args[1] == "wait" {
+		os.Exit(waitForNews(os.Stdin, os.Stderr))
+	}
 	if long := requestTooLong(args); long != "" && !(len(args) == 1 && args[0] == "--director-hook") {
 		fmt.Fprintln(os.Stderr, long)
 		os.Exit(1)
+	}
+	hook := len(args) == 1 && args[0] == "--director-hook"
+	if hook {
+		var raw map[string]any
+		if json.NewDecoder(io.TeeReader(io.LimitReader(os.Stdin, 8<<20), &taken)).Decode(&raw) != nil {
+			return
+		}
+		data, err := hookData(hookFields(raw), raw["prompt"])
+		if err != nil || len(data) > 48000 {
+			return
+		}
+		args = append(args, string(data))
 	}
 	time.AfterFunc(15*time.Second, func() { os.Exit(1) })
 	c, err := connect(os.Getenv("DIRECTOR_SOCKET"))
 	if err == nil {
 		defer c.Close()
-		hook := len(args) == 1 && args[0] == "--director-hook"
-		if hook {
-			var raw map[string]any
-			if json.NewDecoder(io.LimitReader(os.Stdin, 8<<20)).Decode(&raw) != nil {
-				return
-			}
-			data, err := hookData(hookFields(raw), raw["prompt"])
-			if err != nil || len(data) > 48000 {
-				return
-			}
-			args = append(args, string(data))
-		}
 		input := map[string]any{"caller": os.Getenv("DIRECTOR_CALLER"), "args": args}
 		var reply struct {
 			Ok     bool

@@ -224,7 +224,7 @@ describe('the Director controls every agent, in every state', () => {
     await run(d, 'worker-start', '--task-title X --spec Y --under prices')
     expect([view.board.nodes.at(-1)!.parent, view.board.nodes.at(-1)!.depth]).toEqual([m.id, 2])
     await expect(run(m, 'worker-start', '--task-title Z --spec Y --under Notes')).rejects.toThrow(
-      /Only the Director/
+      /Leave --under out/
     )
   })
   it('answers a start with the model it runs', async () => {

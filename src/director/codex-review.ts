@@ -6,17 +6,14 @@ import { transcriptPath, type Hook } from './program-events'
 import type { Chat } from './shared'
 import type { Event, Frame } from './frame'
 
-export const codexReviewArgs = (automatic: boolean) => [
-  '-c',
-  `approvals_reviewer="${automatic ? 'auto_review' : 'user'}"`,
-  '--ask-for-approval',
-  'on-request',
-  '--sandbox',
-  'workspace-write'
-]
+/** Who answers is passed only when the person chose it in Director; else Codex's own settings say. */
+export const codexReviewArgs = (automatic?: boolean) =>
+  automatic === undefined
+    ? []
+    : ['-c', `approvals_reviewer="${automatic ? 'auto_review' : 'user'}"`]
 
-export const codexThreadPermissions = (automatic: boolean) => ({
-  approvalsReviewer: automatic ? 'auto_review' : 'user',
+export const codexThreadPermissions = (automatic?: boolean) => ({
+  ...(automatic === undefined ? {} : { approvalsReviewer: automatic ? 'auto_review' : 'user' }),
   approvalPolicy: 'on-request',
   sandbox: 'workspace-write'
 })

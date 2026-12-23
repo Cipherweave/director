@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/json"
 	"io"
 	"os"
@@ -80,12 +82,35 @@ func forward(input *os.File, mode string, resize func(uint16, uint16) error) <-c
 				}
 			}
 		} else {
-			io.Copy(input, os.Stdin)
+			if relayReplies == nil {
+				io.Copy(input, os.Stdin)
+			} else {
+				messages(input, os.Stdin)
+			}
 		}
 		input.Close()
-		if mode != "list" {
+		if mode != "list" && mode != "auth" {
 			close(done)
 		}
 	}()
 	return done
+}
+
+// messages passes the app's lines on to a program with its own app interface, and keeps back the
+// answers to its hooks, which the app writes between them.
+func messages(program io.Writer, app io.Reader) {
+	defer relayEnded()
+	lines := bufio.NewReader(app)
+	for {
+		line, err := lines.ReadBytes('\n')
+		var frame terminalFrame
+		if bytes.HasPrefix(line, []byte(`{"reply":{`)) && json.Unmarshal(line, &frame) == nil && frame.Reply != nil {
+			relayReplies(*frame.Reply)
+		} else if _, failed := program.Write(line); failed != nil {
+			return
+		}
+		if err != nil {
+			return
+		}
+	}
 }

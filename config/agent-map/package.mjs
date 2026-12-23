@@ -11,6 +11,9 @@ import {
 } from 'node:fs'
 import { join, resolve, relative } from 'node:path'
 import { build, Platform, Arch } from 'electron-builder'
+import { buildAround, finishPart, requireRoom } from './build-room.mjs'
+
+requireRoom()
 
 const dev = process.argv.includes('--dev')
 const product = dev ? 'Director Dev' : 'Director'
@@ -30,6 +33,7 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
 if (existsSync(dest)) {
   throw new Error('Choose a new output folder')
 }
+buildAround(dest)
 const projectDir = join(dest, 'runtime/resources/app')
 const output = join(dest, 'packages')
 const run = (file, args, options) =>
@@ -168,4 +172,8 @@ const file = unpacked
     : `${product}-x64.AppImage`
 if (!existsSync(join(output, file))) {
   throw new Error(`Missing ${file}`)
+}
+// The clean-up runs here, where the space is used, and never in the app. CI computers are thrown away.
+if (!process.env.CI && !unpacked) {
+  finishPart(dest, JSON.parse(readFileSync(join(projectDir, 'build.json'), 'utf8')).commit)
 }

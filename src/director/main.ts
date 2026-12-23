@@ -1,12 +1,14 @@
 import { startedFree } from './own-start'
+import { watchStarts } from './slow-start'
 import { watchStalls } from './stall-watch'
 import { audit, configureSignals, failure } from './signals'
 import { watchWindow } from './window-watch'
 import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
+import { macMenu } from './mac-menu'
 import { join } from 'node:path'
+import { savedState } from './state-saver'
 import { randomUUID } from 'node:crypto'
-import { existsSync, readFileSync } from 'node:fs'
 import { signal } from './program-events'
 import { serve } from './commands'
 import { defaults, type View, type Command } from './shared'
@@ -58,19 +60,18 @@ async function start() {
   if (process.platform === 'linux' && !process.env.XDG_CURRENT_DESKTOP && !process.env.GTK_THEME) {
     nativeTheme.themeSource = 'dark'
   }
-  Menu.setApplicationMenu(null)
+  Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
+  watchStarts()
   const stalls = watchStalls(join(root, 'signals.log'))
   const state = join(root, 'director.json')
-  const saved = existsSync(state)
-  const view: View = saved
-    ? JSON.parse(readFileSync(state, 'utf8'))
-    : {
-        board: { nodes: [], areas: [], run: randomUUID() },
-        folder: '',
-        available: [],
-        roles: defaults,
-        theme: 'system'
-      }
+  const saved = savedState(state)
+  const view: View = saved ?? {
+    board: { nodes: [], areas: [], run: randomUUID() },
+    folder: '',
+    available: [],
+    roles: defaults,
+    theme: 'system'
+  }
   firstStart(view, !saved)
   const life = watchEnd(view)
   configureSignals(view.settings)

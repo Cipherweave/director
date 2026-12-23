@@ -11,6 +11,17 @@ const line = (text = '') => {
   return flat.length > LONG ? `${flat.slice(0, LONG)}…` : flat
 }
 
+/** What `heavy ... -- npm test` starts, as its host names it. Only that is saved: a line may hold a password. */
+export const heavyPrograms = (command = '') =>
+  Array.from(command.matchAll(/\bheavy\b[^;&|\n]*?\s--\s+["']?([^\s"';&|]+)/g), (m) =>
+    m[1]
+      .split(/[\\/]/)
+      .at(-1)!
+      .toLowerCase()
+      .replace(/\.exe$/, '')
+      .slice(0, 60)
+  )
+
 /** Remembers what runs under it now. To be called before its rows leave the map. */
 export function noteCutOff(nodes: Chat[], n: Chat) {
   const owner = (row: Chat) => {
@@ -25,6 +36,10 @@ export function noteCutOff(nodes: Chat[], n: Chat) {
     (x) => x.observed && !x.archived && !x.retired && x.state === 'Working' && owner(x) === n
   )
   if (open.length) {
+    const programs = [...new Set(open.flatMap((x) => heavyPrograms(x.command)))]
+    if (programs.length) {
+      n.stepsCut = { at: Date.now(), programs: programs.slice(-20) }
+    }
     n.cutOff = [
       ...(n.cutOff ?? []),
       ...open.map((x) => ({ name: line(x.name), command: line(x.command) || undefined }))

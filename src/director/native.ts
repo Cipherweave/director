@@ -6,6 +6,7 @@ import { makeChat } from './workers'
 import { observedWork } from './usage'
 import { attachManager, resolveModel, sameName } from '../shared/agent-map/layers'
 import { activity, step } from './activity'
+import { joinRow } from './item-given'
 import { HAND_IN, taskTitle, UNNAMED } from './observed'
 
 type Data = Record<string, unknown>
@@ -89,6 +90,10 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       x.state = 'Working'
       x.line = step(detail) || 'Working'
       board.nodes.push(x)
+      // A plain command is no agent: it is on no row.
+      if (kind !== 'process') {
+        joinRow(board, host, x)
+      }
       if (x.depth === 1 && kind === 'agent') {
         attachManager(board.areas, board.nodes, x)
       }
@@ -177,6 +182,7 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
         text,
         state,
         assignee: node.id,
+        started: old?.started ?? (state === 'doing' ? at : undefined),
         created: old?.created ?? at,
         completed: state === 'done' ? (old?.completed ?? at) : undefined,
         revision: old?.revision ?? 0

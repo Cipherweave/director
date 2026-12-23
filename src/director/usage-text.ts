@@ -1,6 +1,6 @@
 import { resetTime } from './usage-screen'
 
-/** What `claude -p "/usage"` prints: `Current week (Fable): 75% used · resets Dec 24, 1pm (America/New_York)`. */
+/** What `claude -p "/usage"` prints: `Current week (Fable): 60% used · resets Dec 10, 9am (America/Chicago)`. */
 export function parseUsageText(text: string, now = Date.now()) {
   const windows = []
   for (const line of text.split(/\r?\n/)) {

@@ -1,4 +1,5 @@
 import { product, slug } from './channel'
+import { macFolders, macPath } from './mac-path'
 import { linuxFolder } from './ubuntu'
 import { dataRoot } from './data-root'
 import { launchStaged } from './legacy'
@@ -14,10 +15,11 @@ import type { Program, View } from './shared'
 import { socketAddress } from './socket-path'
 export const portable = process.env.DIRECTOR_PACKAGED === '1'
 export const windows = process.platform === 'win32'
+export const mac = process.platform === 'darwin'
 const env = process.env
 export const terminalHome = portable ? homedir() : env.ORCA_MAP_TERMINAL_HOME!
 export const root = portable
-  ? dataRoot({ windows, env, argv: process.argv, home: terminalHome, product, slug })
+  ? dataRoot({ windows, mac, env, argv: process.argv, home: terminalHome, product, slug })
   : env.ORCA_MAP_ROOT!
 export const bin = portable ? join(__dirname, 'bin') : resolve(root, '../bin')
 export const cli = join(bin, windows ? 'director.exe' : 'director')
@@ -25,6 +27,8 @@ export let socket = windows ? `\\\\.\\pipe\\director-${randomUUID()}` : join(roo
 const foreign =
   /(?:^|[\\/])(?:\.?orca(?:[ -](?:dev|ide|agent-map))?(?:\.(?:app|exe|cmd|bat))?|wsl-managed-cli)(?:[\\/]|$)/i
 const original = portable ? env.PATH : env.ORCA_MAP_TERMINAL_PATH
+/** What the person's own terminal finds on a Mac, once their shell told it. */
+let told: string[] = []
 function pathEntries() {
   const extra = windows
     ? [
@@ -42,11 +46,12 @@ function pathEntries() {
         join(terminalHome, '.codex/bin'),
         join(terminalHome, '.npm-global/bin'),
         ...nodeVersionPaths(terminalHome),
+        ...(mac ? macFolders(terminalHome) : []),
         '/usr/local/bin',
         '/usr/bin',
         '/bin'
       ]
-  return [...new Set([...(original ?? '').split(delimiter), ...extra])].filter((dir) => {
+  return [...new Set([...told, ...(original ?? '').split(delimiter), ...extra])].filter((dir) => {
     if (
       !isAbsolute(dir) ||
       foreign.test(dir) ||
@@ -94,6 +99,10 @@ export function initialize() {
   }
   env.PATH = pathEntries().join(delimiter)
   env.ORCA_MAP_ROOT = root
+  if (mac && !env.LC_ALL) {
+    // Terminal sets it. Without it programs garble accents.
+    env.LANG ||= 'en_US.UTF-8'
+  }
   fs.mkdirSync(join(root, 'director'), { recursive: true, mode: 0o700 })
 }
 let paths: string[] = []
@@ -162,6 +171,9 @@ function ubuntu(folder: string, args: string[], token?: string) {
 export const UNREACHABLE = 'Check that Ubuntu can access your Windows drive.'
 export async function discover(view: View, wsl = false) {
   const names = ['claude', 'codex'] as const
+  if (mac && portable) {
+    told = await macPath()
+  }
   paths = pathEntries()
   const folder = view.folder || root
   if (windows && wsl) {
@@ -202,6 +214,7 @@ export async function discover(view: View, wsl = false) {
   }
   view.wsl = windows && wsl
   view.windows = windows
+  view.mac = mac
   return view
 }
 export function providerPath(folder: string, file?: string) {
@@ -210,15 +223,7 @@ export function providerPath(folder: string, file?: string) {
   }
   return file ? `${mapped.data}/${relative(root, file).split(sep).join('/')}` : folder
 }
-export function roleText(role: string, folder = '', agent?: Program) {
-  if (agent && role) {
-    role = [
-      'Use the Director orchestration MCP tool for all Director commands, including worker-start and manager-start. Pass the operation and each argument separately, starting with ["help"]. Choosing an agent program in Director enables team tasks through that program. Start helpers through this tool so Director applies its ownership, capacity and task rules. Shell commands keep their normal sandbox and permission rules.',
-      role
-    ]
-      .filter(Boolean)
-      .join('\n\n')
-  }
+export function roleText(role: string, folder = '') {
   return windows && !guest(folder)
     ? role.replaceAll('"$DIRECTOR_CLI" orchestration', 'director orchestration')
     : role

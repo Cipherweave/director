@@ -4,6 +4,8 @@ import { claudeContext } from './claude-context'
 import { servers } from './connectors-data'
 import { program } from './program'
 import type { Turns } from './hooks'
+import { relayedHook } from './hook-relay'
+import { limitsReader } from './limits-read'
 import { claudeFrame } from './claude'
 import type { Frame, Event } from './frame'
 import { randomUUID } from 'node:crypto'
@@ -28,7 +30,7 @@ export function provider(
   role?: string,
   initial: Stored[] = [],
   turns?: Turns,
-  autoReview = true
+  autoReview?: boolean
 ) {
   if (node.interactive) {
     return program(folder, node, prompt, receive, resume, role, turns, autoReview)
@@ -47,12 +49,13 @@ export function provider(
   const off = sessionHooks(token, node, turns, () => thread || resume, {
     folder,
     changed: () => !closed && receive({ handed: true }),
-    receive
+    receive,
+    role
   })
   const status = portable ? child.stderr : child.stdio[3]
   if (status && 'read' in status) {
     createInterface({ input: status }).on('line', (line) => {
-      if (closed || !child.pid) {
+      if (closed || !child.pid || relayedHook(line, token, child.stdin, closed)) {
         return
       }
       const tasks = reportJob(child.pid, line)
@@ -109,21 +112,7 @@ export function provider(
       pending = files
     }
   }
-  let limitsReply: ((ok: boolean) => void) | undefined
-  function readLimits() {
-    return new Promise<boolean>((resolve) => {
-      const timer = setTimeout(() => {
-        limitsReply = undefined
-        resolve(false)
-      }, 12000)
-      limitsReply = (ok) => {
-        clearTimeout(timer)
-        limitsReply = undefined
-        resolve(ok)
-      }
-      send({ method: 'account/rateLimits/read', id: 0 })
-    })
-  }
+  const limits = limitsReader(send)
   const startup = new Map<string, string>()
   const context = claudeContext()
   function handle(f: Frame) {
@@ -154,7 +143,7 @@ export function provider(
     if (!claude && !f.method && f.id === 0) {
       const data = f.result as Parameters<typeof observe>[1] | undefined
       const valid = data && !f.error && observe('codex', data)
-      limitsReply?.(!!valid)
+      limits.reply(!!valid)
       return
     }
     if (claude) {
@@ -201,6 +190,7 @@ export function provider(
     } else if (f.id === 2 && !f.method && typeof f.result === 'object' && f.result?.thread) {
       const reviewer = f.result.approvalsReviewer ?? 'user'
       if (
+        permissions.approvalsReviewer &&
         reviewer !== permissions.approvalsReviewer &&
         !(autoReview && reviewer === 'guardian_subagent')
       ) {
@@ -293,7 +283,7 @@ export function provider(
     screen: undefined,
     ask,
     stop,
-    readLimits,
+    readLimits: limits.read,
     identify: tracking.identify,
     ...life
   }

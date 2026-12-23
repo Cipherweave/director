@@ -25,7 +25,7 @@ export const manager = (id: string, more: Partial<Chat> = {}) =>
 export function world(...nodes: Chat[]) {
   const d = chat('d', null)
   const board = { areas: [], nodes: [d, ...nodes] } as unknown as View['board']
-  const view = { board, settings: { keepList: false } } as View
+  const view = { board, settings: {} } as View
   const deliver = vi.fn((n: Chat) => {
     woken.push(n.queued!.map((q) => q.text).join())
     n.queued = undefined

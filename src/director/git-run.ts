@@ -1,5 +1,6 @@
 // Git where the folder is: for one inside Ubuntu, the git of Ubuntu, in its open shell.
 import { runProcess } from '@orca/process-host'
+import { resolveWindowsPathExecutableIfPresent } from '@orca/process-host/windows-path-executable'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import { quotePosixShell } from '../shared/shell/launch/shell-argument-quoting'
 import { hostPath } from './claims'
@@ -39,11 +40,36 @@ export function ubuntuGitArgv(folder: string, args: string[]) {
 export const ubuntuGitCommand = (folder: string, args: string[]) =>
   `exec ${ubuntuGitArgv(folder, args).map(quotePosixShell).join(' ')}`
 
+const isUbuntu = (folder: string) =>
+  process.platform === 'win32' && folder.startsWith('/') && !folder.startsWith('//')
+
+/**
+ * Is there a `.git` in a folder below, for a folder inside Ubuntu or on Linux: one search there, not
+ * a read from here for each of thousands of folders. undefined: not known. null: not asked, it is
+ * a folder of Windows or a Mac, or the shell of Ubuntu does not run.
+ */
+export async function innerGitSearch(folder: string): Promise<boolean | undefined | null> {
+  if (!isUbuntu(folder) && process.platform !== 'linux') {
+    return null
+  }
+  const look = `cd ${quotePosixShell(hostPath(folder, false))} && exec find . -path ./.git -prune -o -name .git -print -quit`
+  const r = await (
+    isUbuntu(folder)
+      ? guestRunner('Ubuntu').run(look, { timeoutMs: 60_000 })
+      : runProcess({ program: '/bin/sh', args: ['-c', look], timeoutMs: 60_000 })
+  ).catch(() => null)
+  if (!r) {
+    return null
+  }
+  return r.stdout.trim() ? true : r.code === 0 && !r.timedOut ? false : undefined
+}
+
+/** On Windows: found once, not searched in every PATH folder at each call. */
+let gitFile: string | null = null
 /** Runs where the folder is: for one inside Ubuntu, the git of Ubuntu. */
 export const git: Git = async (folder, ...args) => {
-  const win = process.platform === 'win32'
   const all = ['-c', 'core.quotePath=false', ...args]
-  const inUbuntu = win && folder.startsWith('/') && !folder.startsWith('//')
+  const inUbuntu = isUbuntu(folder)
   if (inUbuntu) {
     // In the Ubuntu shell that stays open: no wsl.exe, conhost.exe and wslhost.exe per call.
     const via = await guestRunner('Ubuntu')
@@ -63,7 +89,7 @@ export const git: Git = async (folder, ...args) => {
         args: buildWslExecArgs('Ubuntu', ubuntuGitArgv(folder, args))
       }
     : {
-        program: 'git',
+        program: (gitFile ??= resolveWindowsPathExecutableIfPresent('git')) ?? 'git',
         args: all,
         cwd: hostPath(folder),
         env: {
@@ -82,6 +108,8 @@ export const git: Git = async (folder, ...args) => {
     const whole = !r.timedOut && !r.outputTruncated && !r.stdoutTruncated
     return { code: whole ? r.code : null, out: r.stdout, error: r.stderr }
   } catch (error) {
+    // It may have moved: searched again next time.
+    gitFile = null
     return { code: null, out: '', error: String(error) }
   }
 }

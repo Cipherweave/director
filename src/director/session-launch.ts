@@ -1,4 +1,5 @@
 import { freshPrompt, savedTalk } from './fresh-prompt'
+import { roleFor } from '../shared/agent-map/roles'
 import { cli, roleText } from './runtime'
 import { verify } from './commands'
 import { hooksOf } from './hooks'
@@ -7,6 +8,7 @@ import { opens } from './resume'
 import { queuedReason, sideOf } from './capacity'
 import { scheduleStart, cancelStart } from './start-queue'
 import { provider, type Event } from './provider'
+import { callerMark } from './heavy-owner'
 import type { Chat, Stored, View } from './shared'
 
 export function launcher(
@@ -63,7 +65,7 @@ export function launcher(
     if (!folderFits(folder, view.windows, view.wsl)) {
       throw new Error('Choose a folder in this tab’s system.')
     }
-    const role = roleText(view.roles[n.depth ? 'manager' : 'director'], folder, n.agent)
+    const role = roleText(roleFor(view.roles, n), folder)
     const resume =
       returning && n.conversation && /^[a-z0-9][a-z0-9_-]{0,180}$/i.test(n.conversation)
         ? n.conversation
@@ -106,11 +108,12 @@ export function launcher(
       role,
       files,
       hooksOf(view, n, update),
-      view.settings?.codexAutoReview !== false
+      view.settings?.codexAutoReview
     )
     n.screen = client.screen
     n.ready = false
     clients.set(n.id, client)
+    n.callers = [...((returning && n.callers) || []), ...callerMark(client.token)].slice(-8)
     n.line = n.interactive ? 'Opening terminal' : text ? 'Thinking' : 'Ready'
     n.state = n.interactive ? 'Starting' : text ? 'Working' : 'Idle'
     n.end = undefined

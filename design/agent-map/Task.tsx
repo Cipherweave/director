@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import type { ItemMark, MapCheck } from '@/../../shared/agent-map/types'
-import { askWords, itemWords } from '@/../../shared/agent-map/layers'
+import { itemWords } from '@/../../shared/agent-map/layers'
 import { Spinner } from './Spinner'
 import { picked } from './press'
 
@@ -39,11 +39,13 @@ export function Mark({ state, item }: { state: ItemMark; item: MapCheck }) {
         <span
           key={state}
           className="am-chk"
+          data-failed={state === 'failed'}
+          data-started={state === 'started'}
           data-ready={state === 'ready' || state === 'update'}
           data-asks={state === 'asks'}
           data-done={state === 'done'}
         >
-          {state === 'done' ? <Check strokeWidth={2.5} /> : state === 'asks' && '?'}
+          {state === 'done' ? <Check strokeWidth={2.5} /> : state === 'failed' ? <X strokeWidth={2.5} /> : state === 'asks' && '?'}
         </span>
       )}
     </span>
@@ -64,7 +66,6 @@ export function Task({
   onOpen: (item: TaskItem, x: number, y: number) => void
   leaving?: boolean
 }) {
-  const check = `${item.checker ?? 'Director'} checks this`
   const [initial] = useState(state)
   const el = useRef<HTMLDivElement>(null)
   // A new item slides in; a new or changed one carries a soft highlight that fades.
@@ -143,26 +144,8 @@ export function Task({
       }}
     >
       <Mark state={state} item={item} />
-      <span className="am-text">
-        {item.text}
-        {state === 'doing' && item.waits && <span className="am-ask">Waiting: {item.waits}</span>}
-        {state === 'asks' && <span className="am-ask">{askWords(item)}</span>}
-      </span>
-      {item.isNew ? (
-        <span className="am-new-tag">New</span>
-      ) : item.stopped && state === 'open' ? (
-        <small>Stopped</small>
-      ) : state === 'confirm' ? (
-        <small>{item.checker ?? 'Owner'} confirms</small>
-      ) : state === 'ready' && item.builtIn ? (
-        <small>Waiting for install</small>
-      ) : state === 'ready' ? (
-        <small title={check}>{check}</small>
-      ) : state === 'update' ? (
-        <small>In the next update</small>
-      ) : (
-        item.when && state === 'done' && <small>{item.when}</small>
-      )}
+      <span className="am-text">{item.text}</span>
+      {item.isNew && <span className="am-new-tag">New</span>}
     </div>
   )
 }

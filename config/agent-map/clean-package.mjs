@@ -53,7 +53,8 @@ if (process.argv[2] === 'build') {
     [build, '1.0.0'],
     [update, '1.0.1']
   ]) {
-    const result = spawnSync(process.execPath, ['config/agent-map/package.mjs', destination], {
+    const packager = process.platform === 'darwin' ? 'package-mac.mjs' : 'package.mjs'
+    const result = spawnSync(process.execPath, [`config/agent-map/${packager}`, destination], {
       encoding: 'utf8',
       windowsHide: true,
       env: { ...process.env, DIRECTOR_VERSION: version },

@@ -9,6 +9,8 @@ import {
   mkdtempSync,
   openSync,
   readFileSync,
+  readdirSync,
+  rmSync,
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,11 +18,13 @@ import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { evidence, install, run } from './clean-package.mjs'
 import { upgrade } from './clean-upgrade.mjs'
+import { removeAtExit } from './test-folder.mjs'
 
 const real = process.argv.includes('--real')
 const windows = process.platform === 'win32'
 mkdirSync(evidence, { recursive: true })
 const work = mkdtempSync(join(tmpdir(), 'dc-'))
+removeAtExit(work)
 const home = join(work, 'home')
 const tools = join(home, '.local/bin')
 const local = join(home, 'local')
@@ -65,7 +69,9 @@ if (real) {
   env.CLAUDE_CODE_OAUTH_TOKEN = process.env.CLAUDE_CODE_OAUTH_TOKEN
 }
 const suffix = windows ? '.exe' : ''
-if (!real) {
+// The real team check gives helpers to a scripted Codex stand-in, so only the manager is real.
+const team = real && process.platform === 'linux'
+if (!real || team) {
   run('go', [
     'build',
     '-trimpath',
@@ -75,6 +81,11 @@ if (!real) {
     `config/agent-map/clean-console-${windows ? 'windows' : 'posix'}.go`
   ])
   copyFileSync(join(tools, `claude${suffix}`), join(tools, `codex${suffix}`))
+  if (real) {
+    // The real Claude stays the one found on PATH; only the stand-in Codex is kept.
+    rmSync(join(tools, `claude${suffix}`))
+    writeFileSync(join(home, 'codex-signed-in'), 'demo only')
+  }
 }
 env.PATH = tools + (windows ? ';' : ':') + (env.PATH ?? '')
 const exe = process.env.APP_CLEAN_EXE ? resolve(process.env.APP_CLEAN_EXE) : install(env)
@@ -217,6 +228,64 @@ async function firstRun() {
     await wait(4000)
   }
 }
+// One real manager is given a section of ten small open items: it must start helpers by
+// itself. Helpers are the scripted Codex stand-in; the app is closed soon after, so the manager
+// takes at most two real turns.
+async function teamCheck() {
+  await cmd('settings', {
+    settings: { ...(await state()).settings, team: 'automatic', helper: { agent: 'codex' } }
+  })
+  const director = await root()
+  const adds = Array.from({ length: 10 }, (_, i) =>
+    JSON.stringify(['checklist', '--area', 'Clean test', '--add', `Write note ${i + 1}`])
+  ).join(', ')
+  await cmd('send', {
+    id: director.id,
+    text: `Use the Director orchestration MCP tool for each of these calls, in order: ${adds}, then ["manager-start", "--name", "Clean test", "--spec", "Finish the ten open items in your Clean test section."]. Do nothing else, then reply DIRECTOR_TEAM_OK.`
+  })
+  const nodes = async () => (await state()).board.nodes
+  let seen
+  try {
+    seen = await until(
+      async () => {
+        const all = await nodes()
+        const manager = all.find((n) => n.name === 'Clean test')
+        const helpers = manager && all.filter((n) => n.parent === manager.id)
+        return helpers?.length ? { manager, helpers } : undefined
+      },
+      'the manager starts helpers by itself',
+      240000
+    )
+  } finally {
+    const all = await nodes()
+    note(
+      `team: ${JSON.stringify(
+        all.map((n) => [
+          n.name,
+          n.parent ? all.find((p) => p.id === n.parent)?.name : null,
+          n.agent,
+          n.state
+        ])
+      )}`
+    )
+    const manager = all.find((n) => n.name === 'Clean test')
+    if (manager) {
+      const turns = manager.messages.filter((m) => m.from !== manager.name && !m.tool).length
+      note(`manager messages received: ${turns}`)
+      const steps = manager.messages.filter((m) => m.tool).map((m) => m.command ?? m.text)
+      note(`manager tool steps: ${JSON.stringify(steps.slice(0, 30))}`)
+      const said = manager.messages.filter((m) => !m.tool && m.from === manager.name)
+      note(`manager said: ${JSON.stringify(said.map((m) => m.text.slice(0, 400)).slice(-3))}`)
+      if (manager.transcript?.path && existsSync(manager.transcript.path)) {
+        copyFileSync(manager.transcript.path, join(evidence, 'manager-transcript.jsonl'))
+      }
+      await picture('team')
+    }
+  }
+  note(
+    `PASS a real Claude manager started ${seen.helpers.length} helper(s) by itself for ten open items`
+  )
+}
 async function session() {
   const folder = join(work, 'Everyday notes')
   mkdirSync(folder)
@@ -260,8 +329,11 @@ async function session() {
     real ? 120000 : 30000
   )
   if (real) {
+    const tools = (await root()).messages.filter((m) => m.tool)
+    note(`tool steps: ${JSON.stringify(tools.map((m) => [m.text, m.command]).slice(0, 5))}`)
+    // The step text is Director's plain words; the raw call keeps the tool's own name.
     assert(
-      (await root()).messages.some((m) => m.tool && /orchestration/.test(m.text)),
+      tools.some((m) => /orchestration|director_session/i.test(`${m.text} ${m.command ?? ''}`)),
       'The real turn must show evidence of its orchestration call'
     )
   }
@@ -277,6 +349,9 @@ try {
     })
   }
   const saved = await session()
+  if (team) {
+    await teamCheck()
+  }
   await (!real && !process.env.APP_CLEAN_EXE
     ? upgrade({ env, exe, data, saved, close, note })
     : close())
@@ -316,6 +391,17 @@ try {
   }
   process.exitCode = 1
 } finally {
+  if (real) {
+    // Claude keeps each tool server's own error output: the evidence for a tool that never came.
+    const logs = join(evidence, 'claude-logs')
+    for (const entry of readdirSync(work, { recursive: true, withFileTypes: true })) {
+      const path = join(entry.parentPath, entry.name)
+      if (entry.isFile() && /mcp-logs|[\\/]\.claude[\\/]debug[\\/]/i.test(path)) {
+        mkdirSync(logs, { recursive: true })
+        copyFileSync(path, join(logs, path.slice(work.length + 1).replace(/[\\/:]/g, '_')))
+      }
+    }
+  }
   if (child?.exitCode === null) {
     child.kill()
   }

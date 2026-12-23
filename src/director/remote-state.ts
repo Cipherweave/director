@@ -1,9 +1,9 @@
 import { hostname, networkInterfaces } from 'node:os'
 import type { Device } from './remote-store'
-import type { Share } from './remote-admit'
+import { sessionDevice, type Share, type Conn, type Hooks } from './remote-admit'
 import type { Rights } from './remote-rules'
 import type { FirewallNote } from './remote-gate'
-import { formatLink, linkCode } from './remote-wire'
+import { formatLink, linkCode, phoneLink } from './remote-wire'
 
 /** The name this computer shows to the other one. */
 export const deviceName = () =>
@@ -38,6 +38,9 @@ export function listAddresses(cards: unknown): Address[] {
       }
     }
   }
+  // Switches that exist only inside this computer (WSL, Hyper-V) come last: nobody else reaches them.
+  const inside = (a: Address) => Number(/vEthernet|VirtualBox|VMware|docker|\(br-/i.test(a.label))
+  list.sort((a, b) => inside(a) - inside(b))
   return [...list, { address: '127.0.0.1', label: '127.0.0.1 (this computer only)' }]
 }
 let listed: { at: number; list: Address[] } | undefined
@@ -64,6 +67,9 @@ export type ShareState = {
   fixed: boolean
   rights: Rights
   link?: string
+  /** Phones are let in; the link their camera reads, while it can be used. */
+  phone?: boolean
+  phoneLink?: string
   code?: string
   expires?: number
   used?: boolean
@@ -74,7 +80,14 @@ export type ShareState = {
   /** stays: it may come back by itself while this share is on. */
   devices: { id: string; name: string; always: boolean; stays: boolean; connected: boolean }[]
   /** A new device waits for the click: shown whichever tab is open. */
-  asking?: { run: string; device: string; name: string; code: string; rights: Rights }
+  asking?: {
+    run: string
+    device: string
+    name: string
+    code: string
+    rights: Rights
+    phone?: boolean
+  }
 }
 /** What the share panel of one Director shows. The secret is in it only while its link can be used. */
 export function shareState(
@@ -91,7 +104,7 @@ export function shareState(
   }
   for (const c of share?.conns ?? []) {
     if (c.live && c.device) {
-      const stays = share!.session.has(c.device)
+      const stays = share!.session.has(sessionDevice(c))
       const always = devices.has(c.device)
       devices.set(c.device, { id: c.device, name: c.name, always, stays, connected: true })
     }
@@ -100,6 +113,7 @@ export function shareState(
   const usable = link && !link.used && link.expires > Date.now()
   const waiting = all.find((s) => s.asking)
   const ports = { host: host.address, port: host.port, fingerprint: host.fingerprint }
+  const whole = usable && { ...ports, share: share.id, secret: link.secret }
   return {
     on: !!share,
     addresses: addresses(),
@@ -107,7 +121,9 @@ export function shareState(
     port: host.port,
     fixed: all.length > 0,
     rights: share?.rights ?? 'full',
-    link: usable ? formatLink({ ...ports, share: share.id, secret: link.secret }) : undefined,
+    link: whole ? formatLink(whole) : undefined,
+    phone: !!share?.phone,
+    phoneLink: whole && share.phone ? phoneLink(whole) : undefined,
     code: usable
       ? linkCode({ share: share.id, fingerprint: host.fingerprint, secret: link.secret })
       : undefined,
@@ -121,7 +137,22 @@ export function shareState(
       device: waiting.asking.device,
       name: waiting.asking.name,
       code: waiting.asking.code,
-      rights: waiting.rights
+      rights: waiting.rights,
+      phone: waiting.asking.phone
     }
+  }
+}
+
+export function disconnected(share: Share, c: Conn, hooks: Hooks) {
+  clearTimeout(c.timer)
+  share.conns.delete(c)
+  if (share.asking?.conn === c) {
+    clearTimeout(share.asking.timer)
+    share.asking = undefined
+  }
+  if (c.live) {
+    const sent = [...c.kinds].map(([k, n]) => `${k} ${n}`).join(', ')
+    hooks.audit(`remote: ${c.name} (${c.device}) disconnected; sent: ${sent || 'nothing'}`)
+    hooks.left(c.who, !!c.sized)
   }
 }

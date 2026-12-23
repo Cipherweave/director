@@ -23,25 +23,26 @@ type step struct {
 	PID     int    `json:"pid"`
 	Name    string `json:"name"`
 	Project string `json:"project"`
+	origin
 	// Unix seconds; 0 while it waits.
 	Began int64 `json:"began"`
 	// What it will take: the largest of its last runs, or a guess while it is not Known.
-	Need    uint64  `json:"need"`
-	Cores   float64 `json:"cores"`
-	Seconds float64 `json:"seconds"`
-	Known   bool    `json:"known"`
-	// What it takes now, and the most so far. CPU in cores.
-	Memory uint64  `json:"memory"`
-	CPU    float64 `json:"cpu"`
-	High   uint64  `json:"high"`
+	Need  uint64 `json:"need"`
+	Known bool   `json:"known"`
+	// What it takes now, and the most so far.
+	Memory uint64 `json:"memory"`
+	High   uint64 `json:"high"`
+	// The most it may take, set when it starts.
+	Limit uint64 `json:"limit"`
 }
 
 type queue struct {
 	dir, key string
 	file     *os.File
 	me       step
-	// Processor seconds of everything the step started, told by the system at its end.
-	used float64
+	waits    watch
+	// It went over its limit.
+	cut bool
 }
 
 func queueFolder() (string, error) {
@@ -62,12 +63,11 @@ func join(args []string) (*queue, error) {
 		return nil, err
 	}
 	q := &queue{dir: dir}
-	q.me = step{PID: os.Getpid(), Name: short(args), Need: guess}
+	q.me = step{PID: os.Getpid(), Name: short(args), origin: startedBy(), Need: guess}
 	q.me.Project, q.key = identity(args)
 	if !q.locked(func() {
 		if r, ok := q.sizes()[q.key]; ok {
-			q.me.Known = true
-			q.me.Need, q.me.Cores, q.me.Seconds = r.most()
+			q.me.Known, q.me.Need = true, r.most()
 		}
 		q.me.Place = time.Now().UnixNano()
 		for _, s := range q.steps(true) {
@@ -112,6 +112,7 @@ func (q *queue) locked(do func()) bool {
 }
 
 func (q *queue) write() (err error) {
+	q.heed(false)
 	b, err := json.Marshal(q.me)
 	if err == nil {
 		_, err = q.file.WriteAt(b, 0)
@@ -139,6 +140,7 @@ func (q *queue) steps(clean bool) []step {
 		b, _ := io.ReadAll(io.LimitReader(f, 64<<10))
 		f.Close()
 		if dead {
+			q.lost(b)
 			if clean {
 				os.Remove(name)
 			}
@@ -177,17 +179,14 @@ func (q *queue) leave() {
 }
 
 // over leaves the queue and remembers what the step took.
-func (q *queue) over(took time.Duration, good bool) {
-	seconds := max(took.Seconds(), 0.01)
-	q.locked(func() { q.learn(run1{q.me.High, q.used / seconds, seconds}, good) })
+func (q *queue) over(good bool) {
+	q.locked(func() { q.learn(run1{q.me.High}, good) })
 	q.leave()
 }
 
 // What a command took, the last five times. Its words are not kept, only their fingerprint.
 type run1 struct {
-	Memory  uint64  `json:"memory"`
-	Cores   float64 `json:"cores"`
-	Seconds float64 `json:"seconds"`
+	Memory uint64 `json:"memory"`
 }
 type size struct {
 	Name string `json:"name"`
@@ -195,9 +194,9 @@ type size struct {
 	Runs []run1 `json:"runs"`
 }
 
-func (s size) most() (memory uint64, cores, seconds float64) {
+func (s size) most() (memory uint64) {
 	for _, r := range s.Runs {
-		memory, cores, seconds = max(memory, r.Memory), max(cores, r.Cores), max(seconds, r.Seconds)
+		memory = max(memory, r.Memory)
 	}
 	return
 }
@@ -219,9 +218,8 @@ func (q *queue) sizes() map[string]size {
 func (q *queue) learn(r run1, good bool) {
 	all := q.sizes()
 	s, known := all[q.key]
-	memory, _, seconds := s.most()
 	// A run that failed may have stopped early: it can only show that the step is larger.
-	if r.Memory == 0 || (!good && (!known || (r.Memory <= memory && r.Seconds <= seconds))) {
+	if r.Memory == 0 || (!good && (!known || r.Memory <= s.most())) {
 		return
 	}
 	s.Name, s.At, s.Runs = q.me.Name, time.Now().Unix(), append(s.Runs, r)
@@ -290,7 +288,7 @@ func heavyRows() []map[string]any {
 	rows := []map[string]any{}
 	if dir, err := queueFolder(); err == nil {
 		for _, s := range (&queue{dir: dir}).steps(false) {
-			rows = append(rows, map[string]any{"id": fmt.Sprint(s.Place), "pid": s.PID, "name": s.Name, "project": s.Project, "waiting": s.Began == 0, "memory": s.Memory, "need": s.Need})
+			rows = append(rows, map[string]any{"id": fmt.Sprint(s.Place), "pid": s.PID, "name": s.Name, "project": s.Project, "owner": s.Owner, "waiting": s.Began == 0, "memory": s.Memory, "need": s.uses(time.Now())})
 		}
 	}
 	return rows

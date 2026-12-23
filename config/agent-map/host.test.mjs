@@ -1,19 +1,24 @@
 // The process owner says which program it started and, exactly once, how it ended, and it never
 // starts a second program on a chat that is open.
-// Usage: node config/agent-map/host.test.mjs <path to the Linux director helper>
+// Usage: node config/agent-map/host.test.mjs <path to the Linux or Mac director helper>
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { spawn, spawnSync } from 'node:child_process'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
+import { testFolder } from './test-folder.mjs'
 
 const helper = process.argv[2]
 assert.ok(helper, 'Give the path of the Linux helper.')
-const dir = mkdtempSync(join(tmpdir(), 'director-host-'))
+const dir = testFolder('director-host-')
+const mac = process.platform === 'darwin'
 const alive = (pid) => {
+  if (mac) {
+    const { stdout } = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' })
+    return !!stdout.trim() && !stdout.startsWith('Z')
+  }
   try {
     return readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ').at(-1)[0] !== 'Z'
   } catch {
@@ -62,9 +67,18 @@ const cases = {
     for (const mode of ['session', 'interactive']) {
       const h = host('sleep 30 & wait', { mode })
       const program = await h.started()
-      const stat = readFileSync(`/proc/${program.pid}/stat`, 'utf8').split(') ').at(-1).split(' ')
-      assert.equal(program.start, Number(stat[19]), mode)
+      if (!mac) {
+        const stat = readFileSync(`/proc/${program.pid}/stat`, 'utf8').split(') ').at(-1).split(' ')
+        assert.equal(program.start, Number(stat[19]), mode)
+      }
       await wait(1000)
+      if (mac) {
+        const ps = spawnSync('ps', ['-o', 'lstart=', '-p', String(program.pid)], {
+          encoding: 'utf8',
+          env: { LC_ALL: 'C' }
+        })
+        assert.equal(Math.floor(program.start / 1e6), Date.parse(ps.stdout) / 1000, mode)
+      }
       assert.equal(h.all('program').length, 1, mode)
       assert.deepEqual(h.all('ended'), [], mode)
       assert.ok(h.all('tasks').length, 'the tasks line is still there')

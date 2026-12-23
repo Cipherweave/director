@@ -1,39 +1,19 @@
-name: Feature request
-description: Suggest an improvement for Orca
-title: '[Feature]: '
-type: Feature
+name: Idea
+description: Suggest something for Director
 labels:
   - enhancement
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Use this form for new features or workflow improvements.
-
-        Please write your issue in English.
-
   - type: textarea
     id: problem
     attributes:
-      label: Problem or use case
-      description: What are you trying to do, and what is missing today? Include a short summary here too.
-      placeholder: It is hard to switch between the same few repositories throughout the day.
+      label: What would you like to do?
+      description: And what is in the way today? Please leave out private project text and keys.
     validations:
       required: true
 
   - type: textarea
-    id: proposal
+    id: idea
     attributes:
-      label: Proposed solution
-      description: Describe the change you want to see
-      placeholder: Add a pinned repositories section to the home screen.
-    validations:
-      required: true
-
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives or additional context
-      description: Workarounds, related tools, mockups, or anything else that helps
+      label: How could Director help?
     validations:
       required: false

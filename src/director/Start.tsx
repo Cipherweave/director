@@ -86,6 +86,7 @@ export function SessionOptions({ view, node }: { view: View; node: Chat }) {
     void command({
       action: 'configure',
       run: view.board.run,
+      id: node.id,
       agent,
       model: nextModel,
       effort: effortFor(nextModel, agent, nextEffort)
@@ -94,18 +95,22 @@ export function SessionOptions({ view, node }: { view: View; node: Chat }) {
   return (
     <Pickers
       folder={
-        view.draft ? (
+        view.draft && !node.parent ? (
           <FolderChoice
             folder={view.folder}
             recent={view.recent}
             choose={(text) =>
-              void command({ action: 'folder', text, run: view.board.run }).catch(report)
+              void command({
+                action: 'folder',
+                text,
+                run: view.board.run
+              }).catch(report)
             }
           />
         ) : (
-          <span className="session-folder" title={view.folder}>
+          <span className="session-folder" title={node.folder || view.folder}>
             <Folder />
-            <span>{leaf(view.folder)}</span>
+            <span>{leaf(node.folder || view.folder)}</span>
           </span>
         )
       }

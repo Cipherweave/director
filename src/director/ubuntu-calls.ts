@@ -10,7 +10,17 @@ import {
 import { quotePosixShell } from '../shared/shell/launch/shell-argument-quoting'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import { createGuestRunner, type GuestRunner } from './guest-exec'
-import { bin, cli, root, shellEnvironment, socket } from './runtime'
+import {
+  bin,
+  cli,
+  guest,
+  launchProgram,
+  root,
+  shellEnvironment,
+  socket,
+  stopProgram
+} from './runtime'
+import type { Program } from './shared'
 import { linuxFolder } from './ubuntu'
 
 const runners = new Map<string, GuestRunner>()
@@ -109,4 +119,51 @@ export async function runUbuntu(
     )
   }
   return r
+}
+
+/**
+ * One question to Claude or Codex that they answer and end (usage, version, sign-in). In Ubuntu the
+ * open shell asks it: starting a wsl.exe holds the window for seconds while the disk is busy.
+ */
+export async function askProgram(
+  folder: string,
+  agent: Program,
+  args: string[],
+  timeoutMs: number,
+  mode: 'list' | 'auth' = 'list',
+  shell?: GuestRunner,
+  /** Its program may take long to close: a whole answer is taken at once. */
+  whole?: (stdout: string) => boolean
+) {
+  const command = guest(folder) ? ubuntuCommand(folder, [mode, agent, ...args]) : undefined
+  if (command) {
+    const via = await (shell ?? guestRunner('Ubuntu')).run(command, { timeoutMs }).catch(() => null)
+    if (via && via.code !== GUEST_PATHS_FAILED) {
+      return via
+    }
+  }
+  const child = launchProgram(folder, agent, args, mode)
+  return new Promise<{ stdout: string; stderr: string }>((resolve) => {
+    const said = { stdout: '', stderr: '' }
+    const finish = () => {
+      clearTimeout(timer)
+      resolve(said)
+    }
+    const timer = setTimeout(() => {
+      stopProgram(child)
+      finish()
+    }, timeoutMs)
+    for (const key of ['stdout', 'stderr'] as const) {
+      child[key].on('data', (d) => {
+        said[key] = (said[key] + d).slice(0, 1 << 20)
+        if (key === 'stdout' && whole?.(said.stdout)) {
+          stopProgram(child)
+          finish()
+        }
+      })
+    }
+    child.on('error', finish).on('close', finish)
+    child.stdin.on('error', () => undefined)
+    child.stdin.end()
+  })
 }

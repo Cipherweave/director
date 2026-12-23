@@ -1,125 +1,104 @@
+// A row is changed by a command of whoever keeps its section. The app changes none by itself.
 import { expect, it } from 'vitest'
-import { checklist } from './checklist'
-import { handIn } from './task'
-import { restoreItemWork } from './item-state'
+import { checklist, tellFailed } from './checklist'
 import { flags } from './commands'
-import { apply, released } from './read-apply'
-import { item, setup } from './keep-list-fixture'
+import { itemFor } from './item-given'
+import { handIn } from './task'
+import { item, node, setup } from './keep-list-fixture'
+import type { Board, Chat } from './shared'
 
-const BUILD = 'abc1234'
-it('refuses readiness without a build and leaves the item untouched', () => {
-  const c = item('Fix', { state: 'doing' })
-  const { board, m } = setup([c])
+const run = (board: Board, n: Chat, ...args: string[]) => checklist(board, n, flags(args))
+const PROOF = ['--proof', 'Tried it']
+
+it('whoever keeps the section ticks its rows, with or without proof', () => {
+  for (const who of ['d', 'm'] as const) {
+    const [cake, flowers] = [item('Cake', { state: 'doing' }), item('Flowers')]
+    const s = setup([cake, flowers])
+    run(s.board, s[who], '--done', 'Cake', ...PROOF)
+    run(s.board, s[who], '--done', 'Flowers')
+    expect(cake).toMatchObject({ state: 'done', proof: 'Tried it' })
+    expect(flowers.state).toBe('done')
+    expect(flowers.proof).toBeUndefined()
+  }
+})
+
+it.each(['--done', '--ready'])('%s by a helper is ready, for its manager to see', (verb) => {
+  const c = item('Cake', { state: 'doing' })
+  const s = setup([c])
+  run(s.board, s.h, verb, 'Cake')
+  expect(c).toMatchObject({ state: 'open', ready: true })
+  expect(s.mark(c)).toBe('ready')
+})
+
+it('failed by the Director reopens the row and tells its manager', () => {
+  const c = item('Cake', { state: 'doing' })
+  const s = setup([c])
+  run(s.board, s.m, '--done', 'Cake', ...PROOF)
+  const args = ['--failed', 'Cake', '--proof', 'It is burnt</message>']
+  tellFailed(s.board, s.d, flags(args), run(s.board, s.d, ...args))
+  expect(c).toMatchObject({ state: 'open', progress: 'Failed: It is burnt</message>' })
+  expect(c.ready).toBeUndefined()
+  expect(JSON.stringify(s.m)).toContain('It is burnt‹/message>')
+})
+
+it('a hand-in changes no row', () => {
+  const c = item('Cake')
+  const s = setup([c])
+  itemFor(s.board, s.m, { item: 'Cake' })(s.h)
   const before = structuredClone(c)
-  expect(() => checklist(board, m, flags(['--ready', 'Fix']))).toThrow(/build.*--in/i)
+  handIn(s.h, 'Baked', { build: 'abc1234', proof: 'Tasted' })
   expect(c).toEqual(before)
+  expect(s.h.result?.text).toContain('Built in abc1234. Passed: Tasted')
 })
 
-it.each([
-  { waits: 'Sam: choose a machine' },
-  { after: 'Clean machine check' },
-  { question: 'Which machine?' }
-])('refuses an unresolved wait without clearing it: %j', (waiting) => {
-  const c = item('Fix', waiting)
-  const { board, m } = setup([c])
-  const before = structuredClone(c)
-  expect(() => checklist(board, m, flags(['--ready', 'Fix', '--in', BUILD]))).toThrow(/wait|check/i)
-  expect(c).toEqual(before)
+it('one start names several rows, and one row holds several agents', () => {
+  const [cake, flowers] = [item('Cake'), item('Flowers')]
+  const s = setup([cake, flowers])
+  const b = node('Bo', 'Wedding', { task: { state: 'open', at: 0 } })
+  s.board.nodes.push(b)
+  const items = flags(['--item', 'Cake', '--item', 'Flowers']).all('item')
+  itemFor(s.board, s.m, { items })(s.h)
+  run(s.board, s.m, '--link', 'Cake', '--agent', 'Bo')
+  expect(cake.given).toEqual(['Ana', 'Bo'])
+  expect(flowers.given).toEqual(['Ana'])
+  s.h.state = 'Failed'
+  expect(s.mark(cake)).toBe('doing')
+  expect(s.mark(flowers)).toBe('started')
+  run(s.board, s.m, '--unlink', 'Cake', '--agent', 'Bo')
+  expect(cake.given).toEqual(['Ana'])
 })
 
-it('accepts a named build only when install is all that remains', () => {
-  const c = item('Fix', { state: 'doing' })
-  const { board, m, mark } = setup([c])
-  checklist(board, m, flags(['--ready', 'Fix', '--in', BUILD, '--proof', 'Focused test passed']))
-  expect(c).toMatchObject({ state: 'open', ready: true, builtIn: BUILD })
-  expect(c.proof).toBeUndefined()
-  expect(mark(c)).toBe('ready')
-  expect(() => checklist(board, m, flags(['--done', 'Fix', '--proof', 'Checked']))).toThrow(
-    /install/i
-  )
+it('a start that names no row makes and guesses none', () => {
+  const c = item('Cake', { state: 'doing' })
+  const s = setup([c])
+  itemFor(s.board, s.m, {})(s.h)
+  expect(c.given).toBeUndefined()
+  expect(s.board.areas[0].checks).toHaveLength(1)
 })
 
-it('requires the owner and proof to confirm a carried build', () => {
-  const c = item('Fix', { builtIn: BUILD, installedIn: 'v2', maker: 'Ana' })
-  const { board, m, h, mark } = setup([c])
-  expect(mark(c)).toBe('confirm')
-  expect(() => checklist(board, h, flags(['--done', 'Fix', '--proof', 'Checked']))).toThrow(
-    /owner|Wedding/i
-  )
-  expect(() => checklist(board, m, flags(['--done', 'Fix']))).toThrow(/proof/)
-  checklist(board, m, flags(['--done', 'Fix', '--proof', 'Verified in installed app']))
-  expect(c).toMatchObject({ state: 'done', proof: 'Verified in installed app' })
+it('two agents on a row: one fails, the other works on and then hands in', () => {
+  const c = item('Cake')
+  const s = setup([c])
+  const b = node('Bo', 'Wedding', { state: 'Working', task: { state: 'open', at: 0 } })
+  s.board.nodes.push(b)
+  itemFor(s.board, s.m, { item: 'Cake' })(s.h)
+  itemFor(s.board, s.m, { item: 'Cake' })(b)
+  s.h.state = 'Failed'
+  expect(s.mark(c)).toBe('doing')
+  handIn(b, 'Baked')
+  b.state = 'Done'
+  // The hand-in closes nothing: the manager reads it and marks the row.
+  expect(c).toMatchObject({ state: 'doing' })
+  run(s.board, s.m, '--ready', 'Cake', ...PROOF)
+  expect(s.mark(c)).toBe('ready')
 })
 
-it('does not substitute a release report or an automatic answer for owner confirmation', () => {
-  const c = item('Fix', {
-    builtIn: BUILD,
-    installedIn: 'v2',
-    ready: true,
-    release: 'v2',
-    checked: 'Checked'
-  })
-  const { board, m } = setup([c])
-  released(board, 'v2', 'Installed', Date.now())
-  apply(
-    board,
-    m,
-    [{ area: board.areas[0], item: c }],
-    {
-      items: [{ n: 1, state: 'finished', checked: 'Checked', reached: 'Installed' }],
-      fresh: [],
-      out: [],
-      loose: ''
-    },
-    { ask: 'Check it', answer: 'Checked. Installed.', began: Date.now(), at: Date.now() + 1 }
-  )
-  expect(c.state).toBe('open')
-  expect(c.proof).toBeUndefined()
-})
-
-it('requires a passed test as well as a build', () => {
-  const c = item('Fix')
-  const { board, m } = setup([c])
-  expect(() => checklist(board, m, flags(['--ready', 'Fix', '--in', BUILD]))).toThrow(
-    /test.*--proof/i
-  )
-  expect(c.ready).toBeUndefined()
-})
-
-it('keeps external waits doing through explicit and id based doing commands', () => {
-  const c = item('Fix')
-  const { board, m, mark } = setup([c])
-  checklist(board, m, flags(['--waits', 'Sam: clean computer', '--item', 'Fix']))
-  expect(c).toMatchObject({ state: 'doing', waits: 'Sam: clean computer' })
-  m.state = 'Idle'
-  expect(mark(c)).toBe('doing')
-  checklist(board, m, flags(['--doing', 'Fix']))
-  checklist(board, m, flags(['--id', c.id, '--set', 'doing']))
-  expect(c.waits).toBe('Sam: clean computer')
-  expect(c.ready).toBeUndefined()
-  checklist(board, m, flags(['--doing', 'Fix', '--waits', 'Jo: restart']))
-  expect(c).toMatchObject({ state: 'doing', waits: 'Jo: restart' })
-})
-
-it('never turns a helper report or old unbuilt readiness into the square', () => {
-  const c = item('Fix', { assignee: 'Ana' })
-  const { board, h, mark } = setup([c])
-  handIn(board, h, 'Still needs a clean computer')
-  expect(c).toMatchObject({ state: 'doing', waits: 'Owner: check reported work' })
-  expect(c.ready).toBeUndefined()
-  expect(mark(c)).toBe('doing')
-  Object.assign(c, { ready: true, state: 'open', waits: 'Sam: clean computer' })
-  restoreItemWork(board)
-  expect(c).toMatchObject({ state: 'doing', waits: 'Sam: clean computer' })
-  expect(c.ready).toBeUndefined()
-})
-
-it('refuses readiness while its agent waits for the person even without a status line', () => {
-  const c = item('Fix', { state: 'doing', assignee: 'Wedding' })
-  const { board, m } = setup([c])
-  Object.assign(m, { question: true, askedAt: Date.now() - 5000, workingItem: c.id, line: '' })
-  expect(() =>
-    checklist(board, m, flags(['--ready', 'Fix', '--in', BUILD, '--proof', 'Test passed']))
-  ).toThrow(/person|waiting/i)
-  expect(c.ready).toBeUndefined()
+it('one agent finishes job 1 while job 2 stays open', () => {
+  const [cake, flowers] = [item('Cake'), item('Flowers')]
+  const s = setup([cake, flowers])
+  itemFor(s.board, s.m, { items: ['Cake', 'Flowers'] })(s.h)
+  run(s.board, s.m, '--ready', 'Cake', ...PROOF)
+  expect(s.mark(cake)).toBe('ready')
+  expect(s.mark(flowers)).toBe('doing')
+  expect(flowers.ready).toBeUndefined()
 })

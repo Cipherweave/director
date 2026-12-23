@@ -1,5 +1,6 @@
 // Pure rules for what a map row says and where it sits. Shared by the app, the drawing and tests.
 import type { AgentNode, ItemMark, MapCheck } from './types'
+import { familyModel } from './newest-model'
 
 export const sameName = (a = '', b = '') => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -30,12 +31,6 @@ export function layer(nodes: Pick<AgentNode, 'id' | 'parent'>[], id: string) {
   return n
 }
 
-const FAMILIES: Record<string, string> = {
-  haiku: 'claude-haiku-5-5',
-  sonnet: 'claude-sonnet-5-5',
-  opus: 'claude-opus-5-5',
-  fable: 'claude-fable-5-2'
-}
 /**
  * The model a helper really runs: the one it names, a family name ("opus") as the program's
  * current model of that family, and nothing or "inherit" as the model of whoever started it.
@@ -45,7 +40,7 @@ export function resolveModel(named = '', inherited = '') {
   if (!id || /^inherit$/i.test(id)) {
     return inherited
   }
-  return FAMILIES[id.toLowerCase()] ?? id
+  return familyModel(id) ?? id
 }
 
 /** A model id as people say it: "Opus 5.5", "Sonnet 5.5", "GPT 6.2 Sol". Unknown: nothing. */
@@ -124,53 +119,76 @@ export function rowMark(
   return n.outgoing ? 'working' : 'idle'
 }
 
+/**
+ * The words for an agent that only rests while its heavy step goes on: the same everywhere.
+ * Trouble (a usage limit) is said first.
+ */
+export function stepWords(
+  n: Parameters<typeof rowMark>[0] & Pick<AgentNode, 'step'> & { trouble?: string }
+) {
+  if (!n.step || n.trouble || n.state !== 'Idle' || rowMark(n) !== 'idle') {
+    return
+  }
+  const { name, waiting } = n.step
+  return waiting
+    ? { state: 'Queued', line: `Waiting for a turn: ${name}`, mark: 'idle' as const }
+    : { state: 'Test running', line: `Test running: ${name}`, mark: 'working' as const }
+}
+/** The mark as it is drawn: a step that runs looks like work. */
+export const shownMark = (n: Parameters<typeof stepWords>[0]) => stepWords(n)?.mark ?? rowMark(n)
+
 /** What an item's mark means, in words: for the note that opens on it and for screen readers. */
 export function itemWords(
   mark: ItemMark,
   item: Pick<
     MapCheck,
-    'state' | 'progress' | 'release' | 'question' | 'waits' | 'builtIn' | 'installedIn'
+    'state' | 'failed' | 'progress' | 'release' | 'question' | 'waits' | 'builtIn' | 'installedIn'
   > & {
     stopped?: string
     checker?: string
     waitsIn?: string
   }
 ) {
+  if (mark === 'failed') {
+    return item.failed ? `Failed. ${item.failed}` : 'Failed'
+  }
+  if (mark === 'started') {
+    const why = item.stopped ?? (item.waits && `Waiting: ${item.waits}`)
+    return why ? `Started. ${why}` : 'Started'
+  }
   if (mark !== 'open') {
     return {
       doing: item.waits ? `Waiting: ${item.waits}` : 'Being worked on',
       confirm: `Installed, ${item.checker ?? 'owner'} confirms with proof`,
       asks: askWords(item),
-      ready: item.builtIn
-        ? `Built and tested in ${item.builtIn}, waiting for installation`
-        : `Finished, ${item.checker ?? 'Director'} checks this`,
+      ready: item.builtIn ? `Ready, built in ${item.builtIn}` : 'Ready',
       update: `In the next update${item.release && item.release !== 'next' ? ` (${item.release})` : ''}`,
       done: 'Done'
     }[mark]
   }
-  if (item.stopped) {
-    return item.stopped
-  }
-  // Begun and left is not the same as never begun.
-  return item.state === 'doing' || item.progress ? 'Started, nobody is on it now' : 'Not started'
+  return 'Not started'
 }
 
 /** What the person is waited for: the question itself, or where it is asked. */
-export const askWords = (item: { question?: string; waitsIn?: string }) =>
+export const askWords = (item: { question?: string; waitsIn?: string; waits?: string }) =>
   item.question
     ? `Waits for you: “${item.question}”`
-    : `Waits for you${item.waitsIn ? ` in ${item.waitsIn}` : ''}`
+    : item.waits
+      ? `Waits for you: ${item.waits}`
+      : `Waits for you${item.waitsIn ? ` in ${item.waitsIn}` : ''}`
 
-/** A section's items in plain words: "2 to check, 3 working, 8 open". Zeros and done ones are left out. */
+/** A section's items in plain words: "2 ready, 3 working, 8 open". Zeros and done ones are left out. */
 export function itemCounts(marks: ItemMark[]) {
   return (
     [
       ['asks', 'for you'],
-      ['ready', 'to check'],
+      ['ready', 'ready'],
       ['confirm', 'to confirm'],
       ['update', 'in the next update'],
       ['doing', 'working'],
-      ['open', 'open']
+      ['failed', 'failed'],
+      ['started', 'started'],
+      ['open', 'not started']
     ] as const
   )
     .map(([mark, word]) => [marks.filter((m) => m === mark).length, word] as const)

@@ -3,6 +3,7 @@ import type {
   RateLimitState
 } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 import type { Limit } from '../../shared/agent-map/resources'
+import { KEEP } from '../../director/room'
 export function duration(m: number) {
   if (m === 10080) {
     return 'This week'
@@ -15,10 +16,22 @@ export function duration(m: number) {
   }
   return m % 1440 === 0 ? `${m / 1440} days` : m % 60 === 0 ? `${m / 60} hours` : `${m} min`
 }
+/**
+ * Minutes from one check of Claude's limits to the next: 15, but 5 once less than 5 points over the
+ * share kept for the person are left, and down to 2 in the last points before it.
+ */
+export function claudePace(left: number, keep: number) {
+  const over = left - keep
+  return over >= 5 ? 15 : over > 0 ? Math.min(5, Math.max(2, 3 * over)) : 5
+}
+/** From when a number is too old to start agents on: the answer may take two more minutes. */
+const oldAfter = (provider: string, left: number, keep: number) =>
+  (provider === 'claude' ? claudePace(left, keep) + 2 : 5) * 60000
 type Point = { at: number; left: number }
 export function limitsReader() {
   const series = new Map<string, Point[]>()
-  return (state: Partial<RateLimitState>, now: number) => {
+  /** `doubted`: a limit message came and no check since: Claude's number is old after 5 minutes. */
+  return (state: Partial<RateLimitState>, now: number, keep = KEEP, doubted = false) => {
     const result: Limit[] = []
     const used = new Set<string>()
     const active = new Set<string>()
@@ -51,7 +64,11 @@ export function limitsReader() {
         const left = Math.max(0, Math.min(100, 100 - w.usedPercent))
         const stale =
           !at ||
-          now - at > 300000 ||
+          now - at >
+            Math.min(
+              oldAfter(p.provider, left, keep),
+              doubted && p.provider === 'claude' ? 300000 : Infinity
+            ) ||
           p.status === 'error' ||
           p.status === 'unavailable' ||
           (reset != null && reset <= now)

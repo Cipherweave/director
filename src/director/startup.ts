@@ -1,6 +1,7 @@
 // What happens as the app starts: the window shows at once who comes back, with the last picture of
 // each terminal, while the programs are still looked for; then they open (comeback.ts).
 import { comeback, expectAll } from './comeback'
+import { beginHolds } from './go-hold'
 import { lastScreens } from './last-screen'
 import { root } from './runtime'
 import { find, rest } from './setup'
@@ -18,6 +19,12 @@ export function startup(
   const back = comeback(update, () => current()?.view, over)
   for (const e of list) {
     rest(e.view)
+  }
+  beginHolds(
+    list.map((e) => e.view),
+    update
+  )
+  for (const e of list) {
     expectAll(e.view)
   }
   const nodes = () => list.flatMap((e) => e.view.board.nodes)

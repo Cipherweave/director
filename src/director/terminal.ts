@@ -1,6 +1,14 @@
 import { screenTail } from './screen-tail'
 import { shell, type BrowserWindow } from 'electron'
-import { shellEnvironment, internalFolder, terminalHome, portable, cli, windows } from './runtime'
+import {
+  shellEnvironment,
+  internalFolder,
+  terminalHome,
+  portable,
+  cli,
+  windows,
+  mac
+} from './runtime'
 import { isAbsolute, join } from 'node:path'
 import { realpathSync } from 'node:fs'
 import { spawnProcess } from '@orca/process-host'
@@ -157,13 +165,14 @@ export function openShell(folder: string, choice: string) {
           ? `/bin/${choice}`
           : windows
             ? clean.ComSpec || clean.COMSPEC || join(env.SystemRoot!, 'System32/cmd.exe')
-            : clean.SHELL || '/bin/bash'
+            : clean.SHELL || (mac ? '/bin/zsh' : '/bin/bash')
   if (!isAbsolute(shell) || foreign.test(realpathSync(shell))) {
     throw new Error('Check your default shell.')
   }
   return spawnProcess({
     program: portable ? cli : join(bin, 'shell-host'),
-    args: ['--host', 'shell', shell],
+    // A Mac's own terminal opens login shells: the person's PATH is often set only there.
+    args: ['--host', 'shell', shell, ...(mac ? ['-l'] : [])],
     cwd: folder,
     env: clean,
     stdio: 'pipe'

@@ -26,16 +26,49 @@ export type Cell<T> = {
   branch?: { kind: 'mark' | 'bend' | 'across'; rows: number; indent: number }
 }
 type Node = { id: string; parent: string | null; retired?: boolean; separateRows?: number }
+/** Which half each helper stood in the last time, and under whom. */
+export type Halves = Map<string, { under: string; side: 0 | 1 }>
 
 /** Two beside each other only where both names can be read. `indent` is that of the left one, which has the least room. */
 export const pairs = (width: number, indent: number) =>
   (width - GAP) / 2 - indent * STEP - REST >= NAME
 
 /**
+ * One agent's helpers in their left and right half. A helper stays in the half it has, so that one that
+ * comes or goes never sends the others across; a new one fills the shorter half.
+ */
+function halved<T extends Node>(under: string, helpers: T[], kept: Halves) {
+  const side = new Map<string, 0 | 1>()
+  const count = [0, 0]
+  const take = (id: string, s: 0 | 1) => {
+    side.set(id, s)
+    count[s]++
+  }
+  for (const { id } of helpers) {
+    const was = kept.get(id)
+    if (was?.under === under) {
+      take(id, was.side)
+    }
+  }
+  for (const { id } of helpers) {
+    if (!side.has(id)) {
+      take(id, count[0] <= count[1] ? 0 : 1)
+    }
+  }
+  // With nobody left on the left, the right half moves over: it would stand beside nothing.
+  const over = !count[0]
+  for (const { id } of helpers) {
+    kept.set(id, { under, side: over ? 0 : side.get(id)! })
+  }
+  return [0, 1].map((s) => helpers.filter((n) => kept.get(n.id)!.side === s))
+}
+
+/**
  * The map from top to bottom. The first agent and everyone right under it have a row each. Their
  * helpers fill rows of two, left then right. What a helper started stands under it, in its half.
+ * `halves` is what was placed before; it is brought up to date.
  */
-export function placed<T extends Node>(nodes: T[], mapWidth: number) {
+export function placed<T extends Node>(nodes: T[], mapWidth: number, halves: Halves = new Map()) {
   const cells: Cell<T>[] = []
   const ids = new Set(nodes.map((n) => n.id))
   const seen = new Set<string>()
@@ -53,28 +86,10 @@ export function placed<T extends Node>(nodes: T[], mapWidth: number) {
     const half = { share: width.share / 2, px: (width.px - GAP) / 2 }
     const right = { share: left.share + half.share, px: left.px + half.px + GAP }
     const first = line + (node.separateRows ?? 1)
-    let next = first
     let end = first
-    let side: 0 | 1 = 0
     // The last one of each half that stays: lines never hang on a row that is leaving.
     const before: (Cell<T> | undefined)[] = []
-    for (const n of below) {
-      if (n.separateRows) {
-        end = add({
-          node: n,
-          level: level + 1,
-          line: end,
-          left,
-          width,
-          indent: indent + 1,
-          side: 0
-        })
-        side = 0
-        continue
-      }
-      if (!side) {
-        next = end
-      }
+    const put = (n: T, side: 0 | 1, next: number) => {
       const prev = before[side]
       const kind = prev ? 'bend' : side ? 'across' : 'mark'
       const at: Cell<T> = {
@@ -91,7 +106,30 @@ export function placed<T extends Node>(nodes: T[], mapWidth: number) {
       if (!n.retired) {
         before[side] = at
       }
-      side = two && side === 0 ? 1 : 0
+    }
+    const paired = below.filter((n) => !n.separateRows)
+    const [lefts, rights] = two ? halved(node.id, paired, halves) : [paired, []]
+    for (let i = 0; i < Math.max(lefts.length, rights.length); i++) {
+      const next = end
+      if (lefts[i]) {
+        put(lefts[i], 0, next)
+      }
+      if (rights[i]) {
+        put(rights[i], 1, next)
+      }
+    }
+    for (const n of below) {
+      if (n.separateRows) {
+        end = add({
+          node: n,
+          level: level + 1,
+          line: end,
+          left,
+          width,
+          indent: indent + 1,
+          side: 0
+        })
+      }
     }
     return end
   }

@@ -1,11 +1,16 @@
 const dialogs: [string, RegExp][] = [
   ['workspace trust (safety check)', /quick safety check:/i],
+  ['workspace trust (repository)', /yes, i trust this repository/i],
   ['workspace trust (accept option)', /yes, i trust this folder/i],
   [
     'workspace trust (question)',
-    /do you (?:want to )?trust (?:the |this |these )?(?:folder|files|directory|project)/i
+    /do you (?:want to )?trust (?:the |this |these )?(?:folder|files|directory|project|repository)/i
   ],
   ['workspace trust (access banner)', /^accessing workspace:/im],
+  [
+    'codex folder trust',
+    /^[ \t]*trust this folder\? codex\b[\s\S]{0,600}^[ \t]*[❯›]?[ \t]*1\. trust and continue\b/im
+  ],
   ['cloud memory', /(?:use|enable|allow|turn on) cloud memory|cloud memory\?/i],
   [
     'sign in',
@@ -46,10 +51,16 @@ export function startQuestion(reason: string) {
   if (reason === 'hooks to trust') {
     return 'Codex asks you to check commands it would run by itself. Director adds some, to follow its work; others may be there too. Press 1 to read them before you decide.'
   }
+  if (reason === 'codex folder trust') {
+    return 'Codex asks whether it may work in this folder. Open Terminal and press Enter on “Trust and continue”, or choose “Quit”.'
+  }
   // Director signs Claude in with `claude auth login`, which skips Claude's own first-run screens:
   // a new person's first session opens on them.
   // Claude's own trust question for the folder the person chose. Its first answer, already
   // selected, is "No, exit": Enter alone closes Claude.
+  if (reason === 'workspace trust (repository)') {
+    return 'Claude asks whether it may work in this repository. Move to “Yes, I trust this repository” with the arrow keys, then press Enter. A “No” choice turns it down.'
+  }
   if (reason.startsWith('workspace trust')) {
     return 'Claude asks whether it may work in this folder. Choose “Yes, I trust this folder” with the down arrow, then press Enter. “No, exit” closes Claude.'
   }

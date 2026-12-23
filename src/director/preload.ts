@@ -30,3 +30,13 @@ if (process.platform === 'win32') {
     document.documentElement.style.setProperty('--frame', inset)
   )
 }
+if (process.platform === 'darwin') {
+  // 'window' leaves room for the system's own three buttons, which full screen hides.
+  let state = 'window'
+  const show = () => (document.documentElement.dataset.mac = state)
+  window.addEventListener('DOMContentLoaded', show)
+  ipcRenderer.on('full', (_, full: boolean) => {
+    state = full ? 'full' : 'window'
+    show()
+  })
+}

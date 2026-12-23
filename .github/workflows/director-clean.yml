@@ -2,7 +2,7 @@ name: Director on a clean computer
 on:
   workflow_dispatch:
   push:
-    branches: [p24-ci-clean, 'clean-ci-*']
+    branches: [p24-ci-clean, 'clean-ci-*', 'update3-ci-*']
 
 permissions:
   contents: read
@@ -40,35 +40,91 @@ jobs:
       - name: Build the normal package
         run: node config/agent-map/clean-package.mjs build
       - name: Install and check first start, onboarding and update
-        if: runner.os != 'Linux'
+        if: runner.os == 'Windows'
         run: node config/agent-map/clean-check.mjs
+      - name: Install and check the Mac disk images
+        if: runner.os == 'macOS'
+        run: node config/agent-map/mac-check.mjs clean-package clean-update
       - name: Install and check first start, onboarding and update on Linux
         if: runner.os == 'Linux'
         run: xvfb-run -a node config/agent-map/clean-check.mjs
-      - name: Optional real Claude turn
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      - name: Check simulated small and large memory decisions
+        if: runner.os == 'Linux'
+        run: pnpm exec vitest run --config config/agent-map/vitest.config.mjs src/shared/agent-map/layers.test.ts src/shared/agent-map/memory-keep.test.ts src/director/room.test.ts src/director/capacity.test.ts src/director/start-queue.test.ts src/director/slow-start.test.ts
+      - name: Check the row marks after a first install
+        if: runner.os == 'Linux'
         shell: bash
         run: |
-          if [ -z "$CLAUDE_CODE_OAUTH_TOKEN" ]; then
-            echo 'SKIP real Claude: no repository token configured.'
-            exit 0
-          fi
-          npm install --global @anthropic-ai/claude-code
-          if [ "$RUNNER_OS" = Linux ]; then
-            xvfb-run -a node config/agent-map/clean-check.mjs --real
-          else
-            node config/agent-map/clean-check.mjs --real
-          fi
+          xvfb-run -a node config/agent-map/checklist-check.mjs
+          set +e
+          CHECKLIST_PLANT=1 xvfb-run -a node config/agent-map/checklist-check.mjs > clean-evidence/checklist-planted.log 2>&1
+          result=$?
+          set -e
+          cat clean-evidence/checklist-planted.log
+          test "$result" -eq 1
+          test "$(grep -c '^FAIL ' clean-evidence/checklist-planted.log)" -eq 1
+          grep -F 'FAIL After the helper ended: "The helper that hands in" reads started, expected done' clean-evidence/checklist-planted.log
+          echo 'PASS the planted wrong row expectation fails once and for the expected reason'
       - name: Save evidence even when a check fails
         if: always()
-        env:
-          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
         run: node config/agent-map/clean-artifacts.mjs
       - name: Upload evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: director-clean-${{ matrix.os }}
+          path: clean-evidence/
+          if-no-files-found: error
+  # Its own job, so a failure here hides no other result.
+  windows-ubuntu:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: config/agent-map/host/go.mod
+          cache: false
+      - run: npm install --global pnpm@12.18.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - run: node node_modules/electron/install.js
+      - run: choco install nsis mingw --yes --no-progress
+      - name: Build the normal package
+        run: node config/agent-map/clean-package.mjs build
+      - name: Install Ubuntu
+        shell: pwsh
+        run: |
+          wsl --update --web-download
+          wsl --install -d Ubuntu --web-download --no-launch
+          wsl -d Ubuntu -u root -- true
+          if ($LASTEXITCODE -ne 0) { ubuntu.exe install --root }
+          wsl --list --verbose
+          wsl -d Ubuntu -- uname -a
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+      - name: Put the stand-in Claude into Ubuntu
+        shell: pwsh
+        run: |
+          $env:GOOS = 'linux'; $env:GOARCH = 'amd64'; $env:CGO_ENABLED = '0'
+          go build -trimpath -o claude-stand-in config/agent-map/clean-demo.go config/agent-map/clean-console-posix.go
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Set-Content -NoNewline -Path claude-wrapper -Value "#!/bin/sh`ntouch `"`$HOME/claude-signed-in`"`nAPP_DEMO_HOME=`"`$HOME`" exec /usr/local/lib/stand-in/claude `"`$@`"`n"
+          wsl -d Ubuntu -u root -- sh -c 'mkdir -p /usr/local/lib/stand-in && cp claude-stand-in /usr/local/lib/stand-in/claude && cp claude-wrapper /usr/local/bin/claude && chmod 755 /usr/local/lib/stand-in/claude /usr/local/bin/claude'
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          wsl -d Ubuntu -- claude --version
+      - name: Check the first start with Ubuntu
+        run: node config/agent-map/ubuntu-check.mjs
+      - name: Save evidence even when a check fails
+        if: always()
+        run: node config/agent-map/clean-artifacts.mjs
+      - name: Upload evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: director-clean-windows-ubuntu
           path: clean-evidence/
           if-no-files-found: error

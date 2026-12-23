@@ -1,12 +1,11 @@
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
-import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { setTimeout as wait } from 'node:timers/promises'
+import { testFolder } from './test-folder.mjs'
 
-const outfile = join(mkdtempSync(join(tmpdir(), 'director-screen-')), 'guard.cjs')
+const outfile = join(testFolder('director-screen-'), 'guard.cjs')
 await build({
   bundle: true,
   platform: 'node',

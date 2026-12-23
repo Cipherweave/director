@@ -1,13 +1,13 @@
 import { build } from 'esbuild'
 import assert from 'node:assert/strict'
-import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { connect } from 'node:net'
 import { once } from 'node:events'
 import { createRequire } from 'node:module'
+import { testFolder } from './test-folder.mjs'
 
-const base = mkdtempSync(join(tmpdir(), 'director-auth-'))
+const base = testFolder('director-auth-')
 const root = join(base, 'data')
 mkdirSync(root, { mode: 0o700 })
 process.env.ORCA_MAP_ROOT = root
