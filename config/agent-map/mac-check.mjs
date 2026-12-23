@@ -385,8 +385,19 @@ try {
   assert(after.messages.some((m) => m.text === 'DIRECTOR_DEMO_OK'))
   await picture('5-newer-version')
   note('PASS the newer version opens the same chat with its messages')
-  await helper()
+  // Quitting is checked also when the helper check fails; the run still ends as failed.
+  const failed = await helper().then(
+    () => undefined,
+    async (error) => {
+      note(`FAIL ${error.stack}`)
+      await picture('failure-helper').catch(() => {})
+      return error
+    }
+  )
   await quit()
+  if (failed) {
+    throw failed
+  }
   note(
     'ALL MAC CHECKS PASSED. No real account was used, and nothing here shows what Gatekeeper asks a person.'
   )

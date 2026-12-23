@@ -120,7 +120,8 @@ const lines = []
 const note = (text) => {
   console.log(text)
   lines.push(text)
-  writeFileSync(join(evidence, 'checklist-check.log'), `${lines.join('\n')}\n`)
+  // The planted run has its own file, so the normal run's log stays.
+  writeFileSync(join(evidence, `checklist-check${process.env.CHECKLIST_PLANT ? '-planted-points' : ''}.log`), `${lines.join('\n')}\n`)
 }
 const wait = (ms) => new Promise((done) => setTimeout(done, ms))
 async function until(test, name, timeout = 60000) {
