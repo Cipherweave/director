@@ -110,7 +110,8 @@ const env = {
   SHELL: '/bin/zsh',
   PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
   TMPDIR: process.env.TMPDIR,
-  APP_DEMO_HOME: home
+  APP_DEMO_HOME: home,
+  APP_DEMO_TEAM: '1'
 }
 const data = join(home, 'Library/Application Support/Director/data')
 let child, browser, page, cdp
@@ -222,6 +223,31 @@ async function onboarding() {
   await signIn('claude')
   await heading('Choose a folder')
   note('PASS programs found only through the login shell, both sign ins done in a terminal tab')
+}
+async function helper() {
+  const director = await root()
+  await cmd('send', { id: director.id, text: 'DEMO_TEAM_START' })
+  const child = await until(
+    async () => {
+      const nodes = (await state()).board.nodes
+      const manager = nodes.find((n) => n.name === 'Maple demo' && n.parent === director.id)
+      const worker = nodes.find((n) => n.name === 'Pebble demo' && n.parent === manager?.id)
+      return (
+        manager &&
+        worker?.agent === 'claude' &&
+        worker.task?.state === 'handed in' &&
+        worker.task.result === 'Pebble demo result' &&
+        worker
+      )
+    },
+    'a stand-in manager starts a helper and the helper hands in',
+    180000
+  )
+  assert.equal(child.task.result, 'Pebble demo result')
+  note(
+    'PASS a stand-in manager starts one helper agent in the app and its task is handed in with the saved result'
+  )
+  await picture('helper-handed-in')
 }
 function busy() {
   const rows = tried('ps', ['-Aro', 'pcpu=,etime=,command=']).text.split('\n').slice(0, 25)
@@ -359,6 +385,7 @@ try {
   assert(after.messages.some((m) => m.text === 'DIRECTOR_DEMO_OK'))
   await picture('5-newer-version')
   note('PASS the newer version opens the same chat with its messages')
+  await helper()
   await quit()
   note(
     'ALL MAC CHECKS PASSED. No real account was used, and nothing here shows what Gatekeeper asks a person.'
