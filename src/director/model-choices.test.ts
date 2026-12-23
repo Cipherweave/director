@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { saveMovesUp } from './model-choices'
+import { saveMovesUp, startModel } from './model-choices'
 import { sessionArgs } from './session-hooks'
 import { modelRows } from './Picker'
 import type { Chat, View } from './shared'
@@ -56,4 +56,18 @@ it('shows the newest listed models first in the picker, whatever their number', 
     'claude:claude-sonnet-5-6',
     'claude:claude-haiku-5-5'
   ])
+})
+
+it('uses the newest learned Sonnet for an inherited Haiku manager', async () => {
+  const { learnModels } = await import('../shared/agent-map/newest-model')
+  learnModels(['claude-sonnet-7-1'])
+  expect(
+    startModel({ action: 'manager', agent: 'claude' }, false, node('claude-haiku-5-5'))
+  ).toEqual({
+    model: 'claude-sonnet-7-1',
+    moved: {
+      moved:
+        'Haiku 5.5 was inherited for a manager, so this runs Sonnet 7.1. Name --model to choose a different one.'
+    }
+  })
 })

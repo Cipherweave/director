@@ -7,12 +7,12 @@ import { chat, manager, MIN, t0, world } from './team-world'
 
 describe('the note a parent reads', () => {
   it('a manager that only finished its answer: the result, its questions, the way to all of it', () => {
-    const c = manager('Computer')
+    const c = manager('Gardener')
     const w = world(c)
     w.read(t0)
     keepAnswer(
       c,
-      `C: now has 90 GB free, Ubuntu was never stopped.\n\nMore.\n1. Delete it? 2. And this?`,
+      `The shed holds 90 pots, the tap stayed open.\n\nMore.\n1. Delete it? 2. And this?`,
       t0
     )
     expect(
@@ -21,7 +21,7 @@ describe('the note a parent reads', () => {
         .split('\n')
         .slice(1)
     ).toEqual([
-      '- Computer finished 1 min ago: “C: now has 90 GB free, Ubuntu was never stopped.” It asks: “Delete it?” and 1 more question. Full: director orchestration team --name "Computer"'
+      '- Gardener finished 1 min ago: “The shed holds 90 pots, the tap stayed open.” It asks: “Delete it?” and 1 more question. Full: director orchestration team --name "Gardener"'
     ])
     expect(w.note(t0 + 2 * MIN)).toBeUndefined()
   })

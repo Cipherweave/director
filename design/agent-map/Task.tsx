@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { Check } from 'lucide-react'
+import { Check, X } from 'lucide-react'
 import type { ItemMark, MapCheck } from '@/../../shared/agent-map/types'
 import { itemWords } from '@/../../shared/agent-map/layers'
 import { Spinner } from './Spinner'
@@ -39,12 +39,13 @@ export function Mark({ state, item }: { state: ItemMark; item: MapCheck }) {
         <span
           key={state}
           className="am-chk"
+          data-failed={state === 'failed'}
           data-started={state === 'started'}
           data-ready={state === 'ready' || state === 'update'}
           data-asks={state === 'asks'}
           data-done={state === 'done'}
         >
-          {state === 'done' ? <Check strokeWidth={2.5} /> : state === 'asks' && '?'}
+          {state === 'done' ? <Check strokeWidth={2.5} /> : state === 'failed' ? <X strokeWidth={2.5} /> : state === 'asks' && '?'}
         </span>
       )}
     </span>

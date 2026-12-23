@@ -1,6 +1,6 @@
 // On Windows, git in an Ubuntu folder runs in the one open Ubuntu shell: N calls, one process.
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -37,6 +37,7 @@ vi.mock('./ubuntu-calls', async (actual) => {
   return { ...real, guestRunner: () => runner, disposeGuestRunners: () => runner.dispose() }
 })
 import { git, project } from './copies'
+import { innerGitInUbuntu } from './git-run'
 import { disposeGuestRunners } from './ubuntu-calls'
 
 let dir = ''
@@ -64,5 +65,21 @@ it('20 git calls and a project look start one process, and no wsl.exe of their o
   }
   expect(await project(dir)).toMatchObject({ copies: true, top: dir, sub: '' })
   expect((await git(dir, 'cat-file', '-e', 'HEAD:nothing')).code).not.toBe(0)
+  expect(count).toEqual({ loops: 1, direct: 0 })
+})
+
+it('a repository inside is found by one search in Ubuntu, and a doubt is no "no"', async () => {
+  const at = join(dir, "it's here")
+  const deep = join(at, 'a/b c/d')
+  mkdirSync(deep, { recursive: true })
+  mkdirSync(join(at, '.git/x/.git'), { recursive: true })
+  expect(await innerGitInUbuntu(at)).toBe(false)
+  chmodSync(join(at, 'a'), 0)
+  expect(await innerGitInUbuntu(at)).toBe(undefined)
+  chmodSync(join(at, 'a'), 0o755)
+  writeFileSync(join(deep, '.git'), 'gitdir: elsewhere')
+  expect(await innerGitInUbuntu(at)).toBe(true)
+  expect(await innerGitInUbuntu(join(dir, 'gone'))).toBe(undefined)
+  expect(await innerGitInUbuntu('C:/work')).toBe(null)
   expect(count).toEqual({ loops: 1, direct: 0 })
 })

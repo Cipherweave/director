@@ -173,6 +173,16 @@ describe('removing', () => {
   }
   const merge = (made: Made) => g(repo, 'merge', '-q', made.copy.branch)
 
+  // The costly questions walk the whole history, and every closed helper's copy gets them.
+  it('not joined: stops before the costly questions', async () => {
+    const made = await start()
+    commit(made.folder, 'one.ts')
+    const asked: string[] = []
+    await remove(made, (folder, ...args) => (asked.push(args[0]), git(folder, ...args)))
+    expect(asked).not.toContain('status')
+    expect(asked).not.toContain('ls-files')
+  })
+
   it('only when joined: then the copy and its branch go, the project keeps the work', async () => {
     const made = await start()
     commit(made.folder, 'one.ts')

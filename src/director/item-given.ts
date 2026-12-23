@@ -8,6 +8,7 @@ import type { Board, Chat } from './shared'
 
 /** Begun again: what was said of it before no longer counts. */
 const AFRESH = {
+  failed: undefined,
   builtIn: undefined,
   installedIn: undefined,
   ready: undefined,

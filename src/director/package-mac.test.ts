@@ -45,7 +45,7 @@ test('the opening note passes the DMG builder workspace boundary', async () => {
             throw reachedNativeBuild
           }
         }
-      } as Parameters<typeof customizeDmg>[0])
+      } as unknown as Parameters<typeof customizeDmg>[0])
     ).rejects.toBe(reachedNativeBuild)
     mkdirSync(config.directories.output, { recursive: true })
     writeFileSync(
@@ -53,6 +53,6 @@ test('the opening note passes the DMG builder workspace boundary', async () => {
       ''
     )
   })
-  await import('../../config/agent-map/package-mac.mjs')
+  await import(join(__dirname, '../../config/agent-map/package-mac.mjs'))
   expect(mocks.build).toHaveBeenCalledOnce()
 })

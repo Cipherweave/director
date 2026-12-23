@@ -229,7 +229,7 @@ export function program(
       turn = { prompt: f.prompt, id: f.turn_id }
       said.start(f.prompt, f.session_id)
       await asked.heard(f)
-      guard.event(name)
+      guard.event(name, f.prompt)
       return !closed && !f.agent_id ? turns?.start(f) : undefined
     } else if (name === 'Stop') {
       await handed.settle(f)

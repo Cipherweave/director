@@ -61,12 +61,12 @@ it('resumed it is worked on again, and then finished', () => {
   expect(s.mark(c)).toBe('ready')
 })
 
-it('unlinked, reopened or failed it does not go back to "Not started"', () => {
+it('unlinked then failed it shows the failure', () => {
   const { c, s } = begun()
   s.h.state = 'Idle'
   run(s, '--unlink', 'Cake', '--agent', 'Ana')
   run(s, '--failed', 'Cake', '--proof', 'Burnt')
-  expect(s.mark(c)).toBe('started')
+  expect(s.mark(c)).toBe('failed')
 })
 
 it('the manager can set it', () => {

@@ -15,8 +15,8 @@ const report = (n: Chat, text: string, at: number) => {
 }
 
 describe('a wait for the person ends by itself', () => {
-  it('First public download: the secret was set and said, the "?" goes', () => {
-    const dl = item('First public download', { state: 'doing', assignee: 'Wedding' })
+  it('First paper booklet: the secret was set and said, the "?" goes', () => {
+    const dl = item('First paper booklet', { state: 'doing', assignee: 'Wedding' })
     const { board, m, d, mark } = setup([dl])
     checklist(board, m, flags(['--waits', 'Sam: add the repository secret', '--item', 'First']))
     expect(mark(dl)).toBe('asks')
@@ -30,7 +30,7 @@ describe('a wait for the person ends by itself', () => {
   })
 
   it('an older wait with no setter recorded ends when its owner reports again without it', () => {
-    const dl = item('First public download', {
+    const dl = item('First paper booklet', {
       state: 'doing',
       assignee: 'Wedding',
       waits: 'Sam: add the repository secret',

@@ -1,7 +1,7 @@
 import type { Chat, Command, Program, View } from './shared'
 import type { Preset } from './preferences'
 import { shortModel } from '../shared/agent-map/layers'
-import { isOlder, movedUp, moveUp } from '../shared/agent-map/newest-model'
+import { familyModel, isOlder, movedUp, moveUp } from '../shared/agent-map/newest-model'
 export type Choice = { id: string; label: string; efforts?: string[] }
 export function efforts(id = '', agent?: Program) {
   if (/haiku-4-5|sonnet-4-5|opus-4-1|claude-3/i.test(id)) {
@@ -93,12 +93,28 @@ export function namedModel(
  * habit moves up, and the agent is told.
  */
 export function startModel(
-  { agent, model, exact }: Command,
+  { action, agent, model, exact, chosen }: Command,
   manual: boolean,
   inherit?: Chat
 ): { model: string; exact?: boolean; moved?: { moved: string } } {
   const named = model?.trim()
   const id = (manual && model !== undefined ? named : named || inherit?.model) ?? ''
+  if (
+    action === 'manager' &&
+    agent === 'claude' &&
+    !manual &&
+    !named &&
+    !chosen &&
+    /^claude-haiku-/i.test(id)
+  ) {
+    const sonnet = familyModel('sonnet')!
+    return {
+      model: sonnet,
+      moved: {
+        moved: `${shortModel(id)} was inherited for a manager, so this runs ${shortModel(sonnet)}. Name --model to choose a different one.`
+      }
+    }
+  }
   const older = agent === 'claude' && isOlder(id)
   if (!older || (named ? manual || exact : inherit?.exact)) {
     return { model: id, exact: older || undefined }

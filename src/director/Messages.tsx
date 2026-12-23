@@ -94,7 +94,7 @@ export function Messages({
                       <Logo name={n.agent} />
                     </span>
                     {n.name}
-                    <span>{n.messages[0]?.text.slice(0, 54) ?? n.line}</span>
+                    <span>{n.messagePreview ?? n.messages[0]?.text.slice(0, 54) ?? n.line}</span>
                     <ChevronRight />
                   </button>
                 ))}

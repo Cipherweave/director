@@ -15,9 +15,9 @@ const ENOUGH = 40
 const KEPT = 20
 /** One turn may report its end twice. */
 const TWICE = 2000
-function setAside(n: Chat) {
-  if (n.result) {
-    const answers = [...(n.answers ?? []), n.result]
+function setAside(n: Chat, result = n.result) {
+  if (result) {
+    const answers = [...(n.answers ?? []), result]
     const received = (a: NonNullable<Chat['result']>) => !n.parent || a.seen?.includes(n.parent)
     const kept = new Set(answers.filter(received).slice(-KEPT))
     n.answers = answers.filter((a) => !received(a) || kept.has(a))
@@ -77,13 +77,20 @@ export function asker(n: Chat) {
 
 /** The last words of the turn that has just ended, however that turn began. */
 export function keepAnswer(n: Chat, answer?: string, now = Date.now()) {
-  if (n.result?.handed && (n.kept || n.task?.state === 'handed in')) {
-    // What it handed in is its result; the "Done." it says after that is not another one.
-    return
-  }
   const text =
     answer?.trim() || n.messages.findLast((m) => m.from === n.name && !m.tool)?.text.trim() || ''
   const kept = text.slice(0, MOST)
+  if (n.result?.handed && (n.kept || n.task?.state === 'handed in')) {
+    const previous = n.answers?.at(-1)
+    if (
+      n.result.text !== kept &&
+      !RECEIVED.test(text) &&
+      !(previous?.text === kept && now - previous.at < TWICE)
+    ) {
+      setAside(n, { text: kept, at: now, by: asker(n) })
+    }
+    return
+  }
   if (RECEIVED.test(text) || (n.result?.text === kept && now - n.result.at < TWICE)) {
     return
   }
@@ -100,7 +107,9 @@ export function keepHandedIn(n: Chat, text: string, now = Date.now()) {
   const note = text.trim()
   const before = n.result
   // `worker-done` comes by here twice: the second time it says nothing new.
-  if (before?.handed && before.text.includes(note) && now - before.at < TWICE) {
+  if (before?.text === note && note.length <= MOST) {
+    before.handed = true
+    before.finishedAt ??= now
     return
   }
   // An answer the note carries is the hand-in itself. A different one stays beside it: a note can
@@ -108,7 +117,7 @@ export function keepHandedIn(n: Chat, text: string, now = Date.now()) {
   if (before?.text && !(!before.handed && note.includes(before.text.trim()))) {
     setAside(n)
   }
-  n.result = { text: note.slice(0, MOST), at: now, handed: true }
+  n.result = { text: note.slice(0, MOST), at: now, handed: true, finishedAt: now }
 }
 
 /** The words of an answer in one line of a transcript; undefined for any other line. */

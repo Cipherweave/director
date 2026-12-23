@@ -1,3 +1,4 @@
+import { noteMemory } from './stall-watch'
 import { readFile } from 'node:fs/promises'
 import { writeLatest } from './file-writer'
 import { appBusy } from './app-load'
@@ -108,6 +109,11 @@ export function observe(provider: 'claude' | 'codex', data: EventData) {
     state.claude = next
   }
 }
+/** When a limit message came that no check has answered yet; 0 = none. */
+let doubted = 0
+export const doubtClaude = () => {
+  doubted = Date.now()
+}
 /** `began`: a status line may have brought a newer, higher number while this slow answer was on its way. */
 export function setClaudeWindows(
   buckets: (RateLimitWindow & { name: string })[],
@@ -119,11 +125,16 @@ export function setClaudeWindows(
         o.name === b.name &&
         o.windowMinutes === b.windowMinutes &&
         (o.observedAt ?? 0) > began &&
-        o.usedPercent > b.usedPercent &&
-        Math.abs((o.resetsAt ?? 0) - (b.resetsAt ?? 0)) < 600000
+        // The window started again meanwhile, or it is the same one and was used further.
+        ((o.resetsAt ?? 0) - (b.resetsAt ?? 0) >= 600000 ||
+          (o.usedPercent > b.usedPercent &&
+            Math.abs((o.resetsAt ?? 0) - (b.resetsAt ?? 0)) < 600000))
     )
     return now ?? { ...b, observedAt: b.observedAt ?? Date.now() }
   })
+  if (began >= doubted) {
+    doubted = 0
+  }
   state.claude = {
     provider: 'claude',
     session: null,
@@ -137,9 +148,6 @@ export function setClaudeWindows(
 type Status = Partial<
   Record<'five_hour' | 'seven_day', { used_percentage: number; resets_at: number }>
 >
-let fedAt = 0
-/** When a status line last brought numbers. A reading the app asked for itself does not count. */
-export const statusFedAt = () => fedAt
 /** When the oldest number on the screen came in. */
 export const claudeSeenAt = () =>
   Math.min(...(state.claude?.buckets ?? []).map((b) => b.observedAt ?? 0), Infinity)
@@ -176,7 +184,6 @@ export function observeStatusLimits(status: Status = {}, now = Date.now()) {
     changed = true
   }
   if (changed) {
-    fedAt = now
     state.claude = {
       provider: 'claude',
       session: null,
@@ -197,7 +204,7 @@ export function restoreLimits(agent: 'claude' | 'codex', data?: ProviderRateLimi
   state[agent] = data ?? null
 }
 export function currentLimits() {
-  return quotas(state, Date.now())
+  return quotas(state, Date.now(), rooms.rules.keep, doubted > 0)
 }
 
 let loaded = false
@@ -249,6 +256,7 @@ async function read() {
     misses[k] = c[k] == null ? misses[k] + 1 : 0
   }
   rooms.heavy = heavySteps(c.at)
+  noteMemory(c.wsl?.free, c.at)
   c.memoryAt = c.memory ? c.at : cached?.memoryAt
   if (c.windows) {
     windowsAt = c.at

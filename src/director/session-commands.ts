@@ -2,6 +2,7 @@
 import { models } from './catalog'
 import { projectRoom } from './capacity'
 import { measure } from './usage'
+import { setHold } from './go-hold'
 import { step } from './activity'
 import { flags, help } from './commands'
 import { checklist, tellFailed } from './checklist'
@@ -65,6 +66,14 @@ export function executor(
       const result = await attachChat(view, launch, arg('name'), arg('session'), false, false)
       update()
       return result
+    }
+    if (op === 'go-hold') {
+      if (actor.parent) {
+        throw new Error('Only the Director holds the go.')
+      }
+      const hold = setHold(view, Number(arg('minutes')))
+      update()
+      return hold
     }
     if (op === 'team-size') {
       if (actor.depth >= 2) {

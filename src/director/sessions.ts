@@ -1,6 +1,7 @@
 import { nativeEvents, releaseChildren } from './native'
 import { endPartial, reflect, output, settle, properties } from './stream'
 import { automaticLimits } from './quota'
+import { LIMIT_REACHED } from './terminal-report'
 import { reload } from './handover'
 import { duringReload } from './handover-during'
 import { launcher } from './session-launch'
@@ -89,6 +90,9 @@ export function sessions(
     if (e.done && !n.question) {
       n.completedTurn = true
       limits.refresh(view, clients)
+      if (e.trouble === LIMIT_REACHED) {
+        limits.reached(n.agent)
+      }
       turnEnded(view.board, n, e.trouble, report.tell)
     }
     if (!e.failure) {

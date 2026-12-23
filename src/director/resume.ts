@@ -4,8 +4,9 @@
 import { statSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
 import { stoppedEarly } from '../shared/agent-map/layers'
-import type { Chat } from './shared'
+import type { Chat, View } from './shared'
 import { enqueue } from './queue'
+import { waitFor } from './wait-for'
 
 /** The one line a session gets when the app cut it off in the middle of a turn. */
 export const CONTINUE =
@@ -39,6 +40,48 @@ export function tree(nodes: Chat[], top: Chat) {
 const asleep = (n: Chat) =>
   n.state === 'Paused' && !n.task?.waits && !n.rest && !n.archived && !n.removed && !n.helper
 
+/** Its row waits for a person, and it has no other in work: no go until that is answered. */
+export function forPerson(board: View['board'], n: Chat) {
+  const rows = board.areas
+    .flatMap((a) => a.checks)
+    .filter((c) => c.assignee === n.id && c.state !== 'done')
+  return (
+    rows.some((c) => waitFor(board, c.waits) === 'person') &&
+    !rows.some((c) => c.state === 'doing' && !c.waits)
+  )
+}
+
+/**
+ * Work of its own still waits for it, so after a restart it is told to go on although it stood at
+ * its prompt (told to rest, or between two turns). Not what the person paused, not what stopped, and
+ * not one whose task never arrived: that task is its go.
+ */
+export function unfinished(board: View['board'], n: Chat): boolean {
+  if (!n.parent || n.held || n.helper || n.observed || n.archived || n.removed || n.retired) {
+    return false
+  }
+  if (n.state === 'Stopped' || n.state === 'Failed' || n.first || n.deferred || n.task?.waits) {
+    return false
+  }
+  if (!n.kept) {
+    return n.task?.state === 'open' && !forPerson(board, n)
+  }
+  // A manager hands in nothing: a row of its own or of its area that was begun and is not done, or
+  // work under it that is not handed in.
+  return (
+    board.areas.some((a) =>
+      a.checks.some(
+        (c) =>
+          (c.assignee === n.id || a.manager === n.id) &&
+          c.state !== 'done' &&
+          (c.state === 'doing' || !!c.started) &&
+          !c.waits &&
+          !c.ready
+      )
+    ) || board.nodes.some((x) => x.parent === n.id && unfinished(board, x))
+  )
+}
+
 /** What one Continue on `top` wakes: itself, and what the app paused under it. */
 export function sleepers(nodes: Chat[], top: Chat) {
   return tree(nodes, top).filter(
@@ -51,9 +94,16 @@ export function sleepers(nodes: Chat[], top: Chat) {
 /** Everything the app paused in a tab, whoever it belongs to. */
 export const paused = (nodes: Chat[]) => nodes.filter((n) => asleep(n) && !n.held)
 
+/** Held back by a planned restart (go-hold.ts): opened, told nothing yet, the mark kept. */
+export const resting = new WeakSet<Chat>()
+/** Of those, the ones already on their way open: nothing else would tell them when the hold ends. */
+export const opened = new WeakSet<Chat>()
+
 /** It was told already, and the app ended before the words went in: once is enough. */
-const told = (n: Chat) =>
-  !!n.queued?.some((q) => q.from === 'Director app' && q.text.startsWith(GO_ON))
+export const told = (n: Chat) =>
+  [...(n.queued ?? []), ...(n.outgoing ? [n.outgoing] : [])].some(
+    (q) => q.from === 'Director app' && q.text.startsWith(GO_ON)
+  )
 
 /** Opens one paused session again. A session cut off mid turn is told to go on, once. */
 export function resume(n: Chat, host: Host, text = CONTINUE) {
@@ -78,9 +128,13 @@ export function resume(n: Chat, host: Host, text = CONTINUE) {
     // First: one that cannot start keeps what it is to be told.
     host.launch(n, '', true)
   }
-  const words = n.cut && !told(n) ? text : ''
+  const waits = !!n.interactive && resting.has(n)
+  if (waits) {
+    opened.add(n)
+  }
+  const words = !waits && n.cut && !told(n) ? text : ''
   n.held = undefined
-  n.cut = undefined
+  n.cut = waits ? n.cut : undefined
   n.restored = false
   if (!n.interactive) {
     if (n.coming === 'waits') {

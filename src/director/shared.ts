@@ -16,6 +16,7 @@ import type { Upload } from './uploads'
 export { checkUploads } from './uploads'
 export type { Upload } from './uploads'
 export type Chat = AgentNode & {
+  messagePreview?: string
   agent: Program
   folder?: string
   slot?: number
@@ -48,7 +49,15 @@ export type Chat = AgentNode & {
   teamSeen?: Record<string, string>
   unstaffedSubjectsSeen?: string
   /** The last answer of its last finished turn, and which of its parents have read of it. */
-  result?: { text: string; at: number; by?: string; handed?: boolean; seen?: string[] }
+  result?: {
+    text: string
+    at: number
+    by?: string
+    handed?: boolean
+    seen?: string[]
+    finishedAt?: number
+    finishedSeen?: string[]
+  }
   /** The answers before that one, oldest first: a newer answer takes none away from a parent. */
   answers?: NonNullable<Chat['result']>[]
   /** What the app itself has to say of it to its parent: it stopped, it was opened again. */
@@ -195,6 +204,8 @@ export type View = {
   setupNotice?: string
   /** Which installed program wrote this state: a different one means it was updated. */
   build?: string
+  /** The go after a planned restart waits until then, or until the restart after it (go-hold.ts). */
+  goHold?: { until: number; seen?: boolean }
   blocked?: string
   draft?: boolean
   preference?: { agent: Program; model: string; exact?: boolean; effort?: string }

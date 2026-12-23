@@ -1,3 +1,4 @@
+import { readBoardFacts } from './board-index'
 // A manager that rests while its section still has open items nobody works on: the app tells it
 // so, once per change of that list, so it never goes round in circles. What it answers reaches who
 // started it like any answer.
@@ -33,27 +34,39 @@ const resting = (view: View, n: Chat, now: number) =>
   now - (n.end ?? now) >= SETTLE &&
   !running(view, n)
 
-export function openWork(view: View, now: number, ask: (n: Chat, text: string) => void) {
-  for (const n of view.board.nodes.slice()) {
-    if (!resting(view, n, now)) {
-      continue
-    }
-    const items = freeFor(view.board, n).map((f) => f.item)
-    const key = items.map((c) => c.id).join()
-    if (!key) {
-      n.openAsked = undefined
-      n.reminder = undefined
-      continue
-    }
-    if (n.openAsked?.key !== key) {
-      if (pushSpeaks(n)) {
+export function openWorkPlan(view: View, now: number) {
+  return readBoardFacts(view.board, () => {
+    const plan: { node: Chat; key?: string; text?: string }[] = []
+    for (const n of view.board.nodes.slice()) {
+      if (!resting(view, n, now)) {
         continue
       }
-      n.openAsked = { key }
-      ask(
-        n,
-        `${count(items.length)} in your section, nobody on ${items.length === 1 ? 'it' : 'them'}: ${named(items)}. ${ONLY_NAMES}`
-      )
+      const items = freeFor(view.board, n).map((f) => f.item)
+      const key = items.map((c) => c.id).join()
+      if (!key) {
+        plan.push({ node: n })
+        continue
+      }
+      if (n.openAsked?.key !== key && !pushSpeaks(n)) {
+        plan.push({
+          node: n,
+          key,
+          text: `${count(items.length)} in your section, nobody on ${items.length === 1 ? 'it' : 'them'}: ${named(items)}. ${ONLY_NAMES}`
+        })
+      }
+    }
+    return plan
+  })
+}
+export function openWork(view: View, now: number, ask: (n: Chat, text: string) => void) {
+  const plan = openWorkPlan(view, now)
+  for (const { node, key, text } of plan) {
+    if (!key) {
+      node.openAsked = undefined
+      node.reminder = undefined
+    } else {
+      node.openAsked = { key }
+      ask(node, text!)
     }
   }
 }

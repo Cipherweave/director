@@ -22,7 +22,7 @@ import { noteCutOff } from './cut-off'
 import { separateCutOff } from './cut-off-migration'
 import { restoreItemWork } from './item-state'
 import { inTerminal } from './preferences'
-import { intoTerminal } from './resume'
+import { intoTerminal, unfinished } from './resume'
 import { effortFor, type View } from './shared'
 
 type Saved = View & { others?: View[]; order?: string[] }
@@ -196,7 +196,10 @@ export function rest(view: View) {
       } else if (n.task?.waits) {
         n.state = n.held ? 'Paused' : 'Starting'
       } else if (n.interactive || n.deferred) {
-        n.cut ||= !!n.question || ['Working', 'Waiting for you'].includes(n.state)
+        n.cut ||=
+          !!n.question ||
+          ['Working', 'Waiting for you'].includes(n.state) ||
+          unfinished(view.board, n)
         n.state = 'Paused'
         n.line = n.rest?.words ?? ''
         n.screen = undefined

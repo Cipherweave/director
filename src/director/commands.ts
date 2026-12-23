@@ -155,6 +155,7 @@ export const help = {
     'worker-start --task-title "Review" --spec "Read the notes" --reads yes',
     'heavy -- npm test',
     'team-size --at-most 4',
+    'go-hold --minutes 10',
     'worker-move --name "Review" --under "Web site"',
     'worker-message --name "Review" --spec "Report progress"',
     'worker-stop --name "Review" --reason "Finished"',

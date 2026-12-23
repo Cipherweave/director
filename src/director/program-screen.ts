@@ -62,7 +62,7 @@ export function programScreen(
   }
   let stale: ReturnType<typeof setTimeout> | undefined
   const submit = agent === 'claude' ? claudeSubmission : codexSubmission
-  const outbound = submit(
+  const outbound: ReturnType<typeof claudeSubmission> | ReturnType<typeof codexSubmission> = submit(
     parser,
     write,
     () => !closed && !!idle && !working && !manual && !question && !pending(),
@@ -297,7 +297,7 @@ export function programScreen(
     slash = command || line.startsWith('/')
     outbound.start(line, images)
   }
-  function event(name: string) {
+  function event(name: string, prompt?: string) {
     if (closed) {
       return
     }
@@ -325,7 +325,16 @@ export function programScreen(
     }
     if (name === 'UserPromptSubmit' || slash) {
       slash = false
-      outbound.clear()
+      if (name === 'UserPromptSubmit' && 'confirm' in outbound) {
+        if (!outbound.confirm(prompt)) {
+          working = true
+          return
+        }
+      } else if ('receipt' in outbound) {
+        outbound.receipt(prompt)
+      } else {
+        outbound.clear()
+      }
     } else if (outbound.active()) {
       outbound.fail('hook during submit')
     }

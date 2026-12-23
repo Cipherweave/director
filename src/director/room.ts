@@ -1,5 +1,5 @@
-// Room for agents, counted from readings: how large this project's agents really get, what the
-// running ones and the starts on their way will still take, and who may start next.
+// Room for agents, counted from readings: what the running ones and the starts on their way will
+// still take, and who may start next.
 import {
   START_COST,
   plan,
@@ -12,7 +12,7 @@ import {
 
 const mib = 1024 ** 2
 const KEPT = 30
-/** Fewer measured agents than this say little: the careful value stays the least that is planned. */
+/** Fewer measured sizes than this say little: the careful value stays the least that is planned. */
 const ENOUGH = 5
 export const HEAVY_COST = 2560 * mib
 /** 2.75 GB: a Codex chat in a terminal was measured at 2.3 to 2.7 GB while it starts. */
@@ -84,19 +84,15 @@ export type Run = {
   at: number
 }
 /**
- * Bytes it will still take: the gap up to the typical size while it is young, fading out over
- * the second half of GROWING when measured, over all of it when not. A measured agent that has run for GROWING has settled: what it holds is in the
- * free memory reading already. The typical size is the most an agent ever took (builds and tests
- * included), so charging every settled agent up to it forever counted memory nobody was using:
- * eight idle agents of 120 to 230 MB left room for none with 8 GB free in Ubuntu and in Windows.
+ * Bytes it will still take: the gap up to `size` while it is young, fading out over the second half
+ * of GROWING when measured, over all of it when not. A measured agent that has run for GROWING has
+ * settled: what it holds is in the free memory reading already.
  */
 export function growth(run: Run, size: number, now: number) {
   const age = now - run.since
-  // A measured agent keeps its whole gap to the typical size through the first half of GROWING
-  // (startup, restarts and replacements are young by definition), then gives it back linearly. It
-  // used to hold the whole gap until the last second: five idle agents of 110 to 195 MB, 160 s old,
-  // were charged 5 x (1.25 GB - 0.15 GB) = 5.5 GB and left room 0 with 6.9 GB free. An unmeasured
-  // one has no reading to trust, so it fades from the first second.
+  // A measured agent keeps its whole gap through the first half of GROWING (startup, restarts and
+  // replacements are young by definition), then gives it back linearly. An unmeasured one has no
+  // reading to trust, so it fades from the first second.
   if (!run.measured) {
     return size * Math.max(0, 1 - age / GROWING)
   }
@@ -112,6 +108,8 @@ export type Flight = {
   side: Side
   reading?: number
   id?: string
+  /** A Codex program on its way: it takes START_PEAK while it starts. */
+  codex?: boolean
 }
 
 /** Over 85% without a break for a full minute. One reading below it, or a gap, starts afresh. */
@@ -224,7 +222,9 @@ export function roomBook(sizes = noSizes()) {
       if (who.id) {
         claimed.delete(who.id)
       }
-      flights.push({ slot: ++slots, at, project, side, reading, id: who.id })
+      // A native helper runs inside the program that asked for it: no program starts for it.
+      const codex = who.agent === 'codex' && !who.id?.startsWith('native:')
+      flights.push({ slot: ++slots, at, project, side, reading, id: who.id, codex })
       return slots
     },
     /** It did not start, or is closed: by its slot, or by the time of the reading it got. */
@@ -237,34 +237,45 @@ export function roomBook(sizes = noSizes()) {
     /** Everything the count needs to know about one more start. */
     need(who: Start, now: number): Need {
       const still: Record<Side, number> = { ubuntu: 0, own: 0 }
+      // An agent holds about 300 MB after opening; START_COST is that with a margin. The learned
+      // sizes are the most each agent ever took, builds and tests included (middle 2.45 GB), and
+      // those are counted by their own heavy tickets. So they are kept in the file and charge nobody.
+      const size = START_COST
       for (const [id, run] of runs) {
         if (id === who.id) {
           continue
         }
-        const size = typical(book.sizes, 'agents', run.project).size
         still[run.side] += peaks.has(id)
-          ? Math.max(0, Math.max(size, START_PEAK) - run.memory)
+          ? Math.max(0, START_PEAK - run.memory)
           : growth(run, size, now)
+      }
+      // Codex starts go one at a time, so those not yet marked share one starting peak on each side.
+      // Charged one each, a few started by hand would wait for each other for good.
+      const peaking = new Set<Side>()
+      // The one asking is that start itself, so beside a Codex the others count as any agent.
+      if (who.agent === 'codex' && !who.id?.startsWith('native:')) {
+        peaking.add(who.side ?? 'own')
       }
       for (const f of flights) {
         if (f.id === who.id && who.id) {
           continue
         }
-        const size = typical(book.sizes, 'agents', f.project).size
-        still[f.side] += f.id && peaks.has(f.id) ? Math.max(size, START_PEAK) : size
+        const marked = !!f.id && peaks.has(f.id)
+        const shared = !marked && !!f.codex && !peaking.has(f.side)
+        if (shared) {
+          peaking.add(f.side)
+        }
+        still[f.side] += marked || shared ? START_PEAK : size
       }
       for (const [id, start] of peaks) {
         if (id !== who.id && !runs.has(id) && !flights.some((f) => f.id === id)) {
-          still[start.side ?? 'own'] += Math.max(
-            START_PEAK,
-            typical(book.sizes, 'agents', start.project).size
-          )
+          still[start.side ?? 'own'] += START_PEAK
         }
       }
       const { keep, most } = book.rules
       return {
         ...who,
-        size: typical(book.sizes, 'agents', who.project).size,
+        size,
         peak: who.agent === 'codex' ? START_PEAK : undefined,
         growth: still,
         heavy: heavyNeed(book.sizes, book.heavy),

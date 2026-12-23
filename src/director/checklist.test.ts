@@ -169,7 +169,7 @@ describe('marking by words', () => {
 describe('the box shows what is really happening', () => {
   it('of the items a working helper holds, spins only the one it is on', () => {
     const a = item('Windows mode', { state: 'doing', assignee: 'h' })
-    const b = item('Works on any computer', { state: 'doing', assignee: 'h', given: ['h'] })
+    const b = item('Opens on every tablet', { state: 'doing', assignee: 'h', given: ['h'] })
     const { board, area } = setup({ state: 'Idle' }, [a, b])
     board.nodes.push(node('h', 'Prices', { state: 'Working' }))
     expect([itemMark(board, area, a), itemMark(board, area, b)]).toEqual(['doing', 'started'])

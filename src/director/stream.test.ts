@@ -29,3 +29,12 @@ describe('a message that went in never keeps saying it was not sent', () => {
     expect([n.state, n.line]).toEqual(['Working', 'Working'])
   })
 })
+
+it('shows the actual Codex receipt rather than substituting the intended whole task', () => {
+  const n = makeChat('Helper', 'codex', '')
+  n.outgoing = { text: 'First part plus the rest of the task', from: 'Manager' }
+  reflect(view(), n, { user: 'First part' })
+  expect(n.messages.at(-2)?.text).toBe('First part')
+  expect(n.messages.at(-2)?.from).toBe('You')
+  expect(n.messages.at(-1)?.note).toBe(true)
+})

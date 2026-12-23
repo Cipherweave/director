@@ -124,13 +124,16 @@ export function itemWords(
   mark: ItemMark,
   item: Pick<
     MapCheck,
-    'state' | 'progress' | 'release' | 'question' | 'waits' | 'builtIn' | 'installedIn'
+    'state' | 'failed' | 'progress' | 'release' | 'question' | 'waits' | 'builtIn' | 'installedIn'
   > & {
     stopped?: string
     checker?: string
     waitsIn?: string
   }
 ) {
+  if (mark === 'failed') {
+    return item.failed ? `Failed. ${item.failed}` : 'Failed'
+  }
   if (mark === 'started') {
     const why = item.stopped ?? (item.waits && `Waiting: ${item.waits}`)
     return why ? `Started. ${why}` : 'Started'
@@ -167,6 +170,7 @@ export function itemCounts(marks: ItemMark[]) {
       ['confirm', 'to confirm'],
       ['update', 'in the next update'],
       ['doing', 'working'],
+      ['failed', 'failed'],
       ['started', 'started'],
       ['open', 'not started']
     ] as const

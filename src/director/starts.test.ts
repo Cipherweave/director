@@ -39,6 +39,7 @@ import { workers } from './workers'
 import { flags } from './commands'
 import type { Hook } from './program-events'
 import { saveBoard, type Chat, type View } from './shared'
+import { efforts } from './model-choices'
 
 let folder = ''
 const git = (at: string, ...args: string[]) =>
@@ -79,7 +80,9 @@ function setup(settings = {}, project = 'project') {
   } as unknown as View
   execFileSync('mkdir', ['-p', view.folder])
   const launched: string[] = []
-  const clients = new Map([['Web', { token: 'Web', finish: async () => true }]])
+  const clients = new Map(
+    ['Web', 'Director'].map((id) => [id, { token: id, finish: async () => true }])
+  )
   const told: string[] = []
   const team = workers(
     view,
@@ -140,6 +143,107 @@ it('an older Opus or Sonnet named by habit starts as the newest one and says so;
     ['claude-sonnet-4-5', true],
     ['claude-haiku-4-5', undefined]
   ])
+})
+
+it.each([
+  { label: 'inherited Haiku', model: 'claude-haiku-5-5', promoted: true },
+  { label: 'inherited exact Haiku', model: 'claude-haiku-5-5', exact: true, promoted: true },
+  { label: 'inherited older Haiku', model: 'claude-haiku-4-5', promoted: true },
+  { label: 'named Haiku', model: 'claude-haiku-5-5', args: ['--model', 'claude-haiku-5-5'] },
+  { label: 'named older Haiku', model: 'claude-haiku-4-5', args: ['--model', 'claude-haiku-4-5'] },
+  {
+    label: 'Settings Haiku',
+    model: 'claude-haiku-5-5',
+    preset: { agent: 'claude', model: 'claude-haiku-5-5' }
+  },
+  { label: 'Settings default', model: 'claude-haiku-5-5', preset: { agent: 'claude', model: '' } },
+  { label: 'manual inherited Haiku', model: 'claude-haiku-5-5', manual: true },
+  {
+    label: 'manual named Haiku',
+    model: 'claude-haiku-5-5',
+    manual: true,
+    args: ['--model', 'claude-haiku-5-5']
+  },
+  { label: 'helper Haiku', model: 'claude-haiku-5-5', helper: true },
+  { label: 'Codex', model: 'gpt-6.2-sol', agent: 'codex' },
+  { label: 'Sonnet', model: 'claude-sonnet-5-6' },
+  { label: 'Opus', model: 'claude-opus-5-6' },
+  { label: 'Fable', model: 'claude-fable-5-2' },
+  { label: 'default', model: '' },
+  { label: 'manual default', model: '', manual: true }
+])('manager model selection: $label', async (c) => {
+  const s = setup(c.preset ? { manager: c.preset } : {})
+  const director = s.view.board.nodes[0]
+  Object.assign(director, {
+    agent: c.agent || 'claude',
+    model: c.model,
+    exact: c.exact,
+    effort: 'high'
+  })
+  s.view.available = ['claude', 'codex']
+  const command = flags([
+    '--name',
+    'Choice',
+    '--spec',
+    'Research',
+    '--reads',
+    'yes',
+    ...(c.args || [])
+  ])
+  // No token makes this the same path as a start by hand.
+  const result = c.manual
+    ? await s.team.start(director, {
+        action: 'manager',
+        name: 'Choice',
+        text: 'Research',
+        agent: director.agent,
+        ...(c.args && { model: c.args[1] })
+      })
+    : await s.team.route(
+        c.helper ? s.of('Web') : director,
+        c.helper ? 'worker-start' : 'manager-start',
+        command
+      )
+  const child = s.of('Choice')
+  expect(child.model).toBe(c.promoted ? 'claude-sonnet-5-6' : c.model)
+  expect(result).toMatchObject(
+    c.promoted
+      ? {
+          model: 'Sonnet 5.6',
+          moved: `${c.model === 'claude-haiku-4-5' ? 'Haiku 4.5' : 'Haiku 5.5'} was inherited for a manager, so this runs Sonnet 5.6. Name --model to choose a different one.`
+        }
+      : {}
+  )
+  if (!c.promoted) {
+    expect(result).not.toHaveProperty('moved')
+  }
+  if (c.promoted) {
+    expect(child.exact).toBeUndefined()
+    expect(child.effort).toBe('high')
+    expect(efforts(child.model, child.agent)).toContain(child.effort)
+  }
+})
+
+it('keeps a manual empty model and filters unsupported effort for an inherited Sonnet manager', async () => {
+  const s = setup()
+  const director = s.view.board.nodes[0]
+  Object.assign(director, { model: 'claude-haiku-5-5', effort: 'unsupported' })
+  await s.team.start(director, {
+    action: 'manager',
+    name: 'Default',
+    text: 'Research',
+    agent: 'claude',
+    model: ''
+  })
+  expect(s.of('Default').model).toBe('')
+  const result = await s.team.route(
+    director,
+    'manager-start',
+    flags(['--name', 'Sonnet', '--spec', 'Research', '--effort', 'unsupported'])
+  )
+  expect(s.of('Sonnet').model).toBe('claude-sonnet-5-6')
+  expect(s.of('Sonnet').effort).toBeUndefined()
+  expect(result).not.toHaveProperty('effort')
 })
 
 it('no room: it waits in the order it came, and starts by itself', async () => {

@@ -36,7 +36,7 @@ it('a start after an install of the build that holds a row’s commit leaves the
     checked: 'Tried it',
     ...more
   })
-  const finished = row('Same chat and terminal view for every agent', { ready: true })
+  const finished = row('Same bread recipe for every new stone oven', { ready: true })
   const waiting = row('Waits only for the install', { state: 'doing', waits: 'install' })
   const board = { nodes: [], areas: [{ id: 'a', name: 'A', checks: [finished, waiting] }] }
   const before = structuredClone(finished)

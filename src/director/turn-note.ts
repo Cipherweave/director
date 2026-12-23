@@ -1,3 +1,4 @@
+import { readBoardFacts, boardIndex } from './board-index'
 // Told to an agent as its turn starts: the facts of its own list, and where it is not true.
 import { keepsList } from './checklist'
 import {
@@ -84,58 +85,60 @@ function untrue(board: Board, n: Chat) {
 }
 
 export function turnNote(board: Board, n: Chat, now = Date.now()) {
-  if (!keepsList(n)) {
-    return
-  }
-  const mine = sections(board, n)
-  const own = new Set(openItems(board, n))
-  // Its own, and what a helper of it is on when the last news of that is old.
-  const items = mine.flatMap((a) =>
-    a.checks.filter((c) => {
-      const helper = itemMark(board, a, c) === 'doing' && itemOwner(board, a, c) !== n
-      return !todo(c) && (helper ? late(board, c, now) : own.has(c))
-    })
-  )
-  const asked = mine.flatMap((a) => a.checks.filter((c) => itemMark(board, a, c) === 'asks'))
-  const check = toCheck(board, n)
-  const later = board.areas.flatMap((a) =>
-    a.checks.filter(
-      (c) => itemMark(board, a, c) === 'update' && (!n.parent || checker(board, c) === n)
+  return readBoardFacts(board, () => {
+    if (!keepsList(n)) {
+      return
+    }
+    const mine = sections(board, n)
+    const own = new Set(openItems(board, n))
+    // Its own, and what a helper of it is on when the last news of that is old.
+    const items = mine.flatMap((a) =>
+      a.checks.filter((c) => {
+        const helper = itemMark(board, a, c) === 'doing' && itemOwner(board, a, c) !== n
+        return !todo(c) && (helper ? late(board, c, now) : own.has(c))
+      })
     )
-  )
-  const names = [...new Set(later.map((c) => (c.release === 'next' ? '' : c.release)))]
-  const open = [
-    ...list(
-      asked,
-      (c) =>
-        ` (waits for the person${c.question ? `: ${quoted(c.question, 160)}` : c.waits ? `: ${quoted(c.waits, 160)}` : ''})`
-    ),
-    ...list(items, (c) => stands(board, c, now))
-  ]
-  const facts = n.parent ? untrue(board, n) : []
-  if (!open.length && !check.length && !facts.length) {
-    return
-  }
-  return [
-    ...(open.length ? ['Your open checklist items in Director:', ...open] : []),
-    ...(check.length
-      ? [
-          'Finished, waits for your check:',
-          ...list(check, (c) => {
-            const by = board.nodes.find((x) => x.id === c.maker)
-            const who = by && by !== n ? `, by ${quoted(by.name, 60).slice(1, -1)}` : ''
-            return c.installedIn
-              ? `${who}: installed, confirm with --done and --proof`
-              : `${who}${c.progress ? `: ${quoted(c.progress, 100)}` : ''}`
-          })
-        ]
-      : []),
-    ...(later.length
-      ? [
-          `In the next update: ${later.length} item${later.length === 1 ? '' : 's'}${names.some(Boolean) ? ` (${names.map((x) => x || 'no name').join(', ')})` : ''}.`
-        ]
-      : []),
-    ...facts,
-    setARow
-  ].join('\n')
+    const asked = mine.flatMap((a) => a.checks.filter((c) => itemMark(board, a, c) === 'asks'))
+    const check = toCheck(board, n)
+    const later = board.areas.flatMap((a) =>
+      a.checks.filter(
+        (c) => itemMark(board, a, c) === 'update' && (!n.parent || checker(board, c) === n)
+      )
+    )
+    const names = [...new Set(later.map((c) => (c.release === 'next' ? '' : c.release)))]
+    const open = [
+      ...list(
+        asked,
+        (c) =>
+          ` (waits for the person${c.question ? `: ${quoted(c.question, 160)}` : c.waits ? `: ${quoted(c.waits, 160)}` : ''})`
+      ),
+      ...list(items, (c) => stands(board, c, now))
+    ]
+    const facts = n.parent ? untrue(board, n) : []
+    if (!open.length && !check.length && !facts.length) {
+      return
+    }
+    return [
+      ...(open.length ? ['Your open checklist items in Director:', ...open] : []),
+      ...(check.length
+        ? [
+            'Finished, waits for your check:',
+            ...list(check, (c) => {
+              const by = boardIndex(board).byId.get(c.maker ?? '')
+              const who = by && by !== n ? `, by ${quoted(by.name, 60).slice(1, -1)}` : ''
+              return c.installedIn
+                ? `${who}: installed, confirm with --done and --proof`
+                : `${who}${c.progress ? `: ${quoted(c.progress, 100)}` : ''}`
+            })
+          ]
+        : []),
+      ...(later.length
+        ? [
+            `In the next update: ${later.length} item${later.length === 1 ? '' : 's'}${names.some(Boolean) ? ` (${names.map((x) => x || 'no name').join(', ')})` : ''}.`
+          ]
+        : []),
+      ...facts,
+      setARow
+    ].join('\n')
+  })
 }

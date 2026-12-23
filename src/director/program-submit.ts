@@ -4,6 +4,8 @@ import type { usageScreen } from './usage-screen'
 
 const quietMs = 700
 const maxWaitMs = 5000
+// A big chat just reopened draws a paste far later than that.
+const maxUnseenMs = 60000
 
 const inputBox = (screen: string) => claudeBox(screen)?.text ?? ''
 /**
@@ -36,6 +38,8 @@ export function claudeSubmission(
         empty: boolean
         /** Enter was pressed on it: from then on it is never typed a second time. */
         sent?: boolean
+        /** Enter was pressed on this try. */
+        entered?: boolean
         /** The person typed into the terminal while it stood there: only they may send it now. */
         touched?: boolean
         phase: 'typing' | 'confirming' | 'failed' | 'invalid'
@@ -127,7 +131,7 @@ export function claudeSubmission(
   }
   /** Typed, and the box still looks as it did before. */
   const unseen = (screen: string) =>
-    !draft?.images.length && inputBox(screen) === draft?.before && !matches(screen)
+    !draft?.images.length && (inputBox(screen) === draft?.before || !typedIn()) && !matches(screen)
   function enter() {
     if (draft?.phase !== 'typing') {
       return
@@ -146,8 +150,9 @@ export function claudeSubmission(
     clearTimeout(deadline)
     draft.phase = 'confirming'
     record('verified return')
-    draft.sent = true
+    draft.sent = draft.entered = true
     write({ data: '\r' })
+    timeout = setTimeout(() => fail('no UserPromptSubmit in 10 seconds', false), 10000)
     entered()
   }
   function pasteNext() {
@@ -168,9 +173,17 @@ export function claudeSubmission(
   }
   function arm() {
     lastScreen = parser.text()
-    deadline = setTimeout(() => fail('screen not quiet in 5 seconds', false), maxWaitMs)
+    const late = () => fail('screen not quiet in 5 seconds', false)
+    deadline = setTimeout(() => {
+      // Nothing of it shows yet: it is not gone, only not drawn. Saying "unsent" now would
+      // end a reload, and leave the text to appear later with nobody to send it.
+      if (unseen(parser.text())) {
+        deadline = setTimeout(late, maxUnseenMs - maxWaitMs)
+      } else {
+        late()
+      }
+    }, maxWaitMs)
     report('sending', 'awaiting UserPromptSubmit')
-    timeout = setTimeout(() => fail('no UserPromptSubmit in 10 seconds', false), 10000)
     waitForQuiet()
   }
   return {
@@ -204,6 +217,7 @@ export function claudeSubmission(
         throw new Error('Check the text in Terminal. Nothing was sent.')
       }
       draft!.phase = 'typing'
+      draft!.entered = false
       stopTimers()
       arm()
     },
@@ -232,6 +246,17 @@ export function claudeSubmission(
     },
     clear,
     fail,
+    /**
+     * The program says a turn began. With our text not yet entered, or still standing in the box,
+     * that is another turn (a wake note), no receipt: our text stays ours and goes in afterwards.
+     */
+    receipt(prompt?: string) {
+      const theirs = prompt !== undefined && prompt.trim() !== draft?.caption.trim()
+      const waits = !draft?.entered || (theirs && exact(parser.text()))
+      if (!waits || draft?.touched || (prompt !== undefined && !theirs)) {
+        clear()
+      }
+    },
     dialog: () => !!dialogOn(parser.text()),
     /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
     failed: () =>

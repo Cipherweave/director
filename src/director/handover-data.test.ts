@@ -23,9 +23,9 @@ const base = (turns: Turn[], extra = {}) => {
     kept: true,
     conversation: 'sess-1',
     messages: [
-      { from: 'Director', text: 'Read /work/notes/BRIEF15.md and do that job to the end.' },
+      { from: 'Director', text: 'Read /work/notes/BRIEF15.md and print every page of it.' },
       { from: 'Director app', text: 'Using Bash', tool: true },
-      { from: 'Director app', text: 'Rows are done; building both channels now.' }
+      { from: 'Director app', text: 'Labels are glued; folding both boxes next.' }
     ]
   })
   const sub = node('Fix the footer', 'Director app', {
@@ -46,7 +46,7 @@ const base = (turns: Turn[], extra = {}) => {
         checks: [
           {
             id: '1',
-            text: 'Reload carries everything',
+            text: 'Kettle keeps water warm',
             state: 'doing',
             progress: 'Rewriting',
             assignee: 'Director app',
@@ -92,9 +92,9 @@ describe('what a reloaded session is told', () => {
         startedBy: 'Director',
         state: 'Working',
         session: 'sess-1',
-        task: 'Read /work/notes/BRIEF15.md and do that job to the end.',
+        task: 'Read /work/notes/BRIEF15.md and print every page of it.',
         brief: '/work/notes/BRIEF15.md',
-        lastReport: 'Rows are done; building both channels now.'
+        lastReport: 'Labels are glued; folding both boxes next.'
       },
       {
         name: 'Fix the footer',
@@ -110,7 +110,7 @@ describe('what a reloaded session is told', () => {
         manager: 'Director app',
         items: [
           {
-            text: 'Reload carries everything',
+            text: 'Kettle keeps water warm',
             state: 'doing',
             by: 'Director app',
             progress: 'Rewriting'

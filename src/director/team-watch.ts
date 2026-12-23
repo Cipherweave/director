@@ -26,6 +26,7 @@ export function teamWatch(entries: () => Entry[], update: () => void) {
   let next = 0
   let busy = false
   let swept = 0
+  let tidying: Promise<void> | undefined
   const memory: Memory = new Map()
   const here = (n: Chat) => !n.archived && !n.removed && !n.retired && !n.closing
   const find = (id: string) => {
@@ -70,6 +71,14 @@ export function teamWatch(entries: () => Entry[], update: () => void) {
     host.team.tell(n, `rests. ${h.words}. It goes on by itself; do not start it again.`)
   }
 
+  async function tidy(list: Entry[]) {
+    for (const { view } of list) {
+      for (const n of view.board.nodes.filter((x) => x.archived && x.task?.copy)) {
+        await dropCopy(view, n, undefined, 0).catch(() => undefined)
+      }
+    }
+  }
+
   async function look(now: number) {
     const list = [...entries()]
     const settings = list[0]?.view.settings
@@ -79,13 +88,10 @@ export function teamWatch(entries: () => Entry[], update: () => void) {
     if (!list.some((e) => e.host.clients.size)) {
       return
     }
-    if (now - swept > 60000) {
+    // One at a time, and seldom: each look at a copy that stays reads much and fills the cache.
+    if (!tidying && now - swept > 600000) {
       swept = now
-      for (const { view } of list) {
-        for (const n of view.board.nodes.filter((x) => x.archived && x.task?.copy)) {
-          void dropCopy(view, n, undefined, 0)
-        }
-      }
+      tidying = tidy(list).finally(() => (tidying = undefined))
     }
     const data = await measure()
     for (const n of list.flatMap((e) => e.view.board.nodes)) {

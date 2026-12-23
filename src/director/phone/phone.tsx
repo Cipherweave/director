@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
+import { itemCounts } from '../../shared/agent-map/layers'
 import type { ItemMark } from '../../shared/agent-map/types'
 import type { PhoneView } from '../phone-view'
 import { keptKey, readAddress } from './keys'
@@ -61,6 +62,7 @@ function List({ view }: { view: PhoneView }) {
     <section key={area.id}>
       <h2>
         {area.name}
+        <small>{itemCounts(area.items.map((c) => c.mark))}</small>
         {area.done > 0 && <small>{area.done} done</small>}
       </h2>
       <ul className="items">

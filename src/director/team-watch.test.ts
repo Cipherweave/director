@@ -21,6 +21,16 @@ const pc = (more: Partial<Computer>): Computer => ({
   agents: [],
   ...more
 })
+// Looking at a closed helper's copy reads its whole history.
+const looks = vi.hoisted(() => ({ asked: 0, open: 0, most: 0 }))
+vi.mock('./worker-close', () => ({
+  dropCopy: async () => {
+    looks.asked++
+    looks.most = Math.max(looks.most, ++looks.open)
+    await new Promise((done) => setTimeout(done, 100))
+    looks.open--
+  }
+}))
 const full = { total: 16 * gib, free: 1.5 * gib }
 const empty = { total: 24 * gib, free: 12 * gib }
 
@@ -122,6 +132,18 @@ describe('memory is short while every helper goes from step to step', () => {
       'New rests. Paused: memory is short. It goes on by itself; do not start it again.'
     ])
   })
+  it("looks at closed helpers' copies one at a time, and again only after ten minutes", async () => {
+    const t = await stand()
+    for (const n of [t.old, t.young]) {
+      Object.assign(n, { archived: true, task: { copy: { folder: n.id } } })
+    }
+    Object.assign(looks, { asked: 0, open: 0, most: 0 })
+    await t.run(300, () => pc({ memory: empty }))
+    expect(looks).toMatchObject({ asked: 2, most: 1 })
+    await t.run(360, () => pc({ memory: empty }))
+    expect(looks.asked).toBe(4)
+  })
+
   it('"Only tell me" pauses nobody', async () => {
     const w = await stand('tell')
     await w.run(90, () => pc({ memory: full }))

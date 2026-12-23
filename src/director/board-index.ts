@@ -1,0 +1,120 @@
+import type { ItemMark, MapArea, MapCheck } from '../shared/agent-map/types'
+import type { Board, Chat } from './shared'
+
+export class BoardIndex {
+  readonly now = Date.now()
+  readonly aliveById = new Map<string, Chat>()
+  readonly rowOn = new Map<Chat, string | undefined>()
+  readonly rowsByAgent = new Map<string, MapCheck[]>()
+  readonly byId = new Map<string, Chat>()
+  readonly children = new Map<string, Chat[]>()
+  readonly active: Chat[] = []
+  readonly observed: Chat[] = []
+  readonly liveChildren = new Map<string, Chat[]>()
+  readonly archivedResults = new Map<string, Chat[]>()
+  readonly asking: Chat[] = []
+  readonly names = new Map<string, Chat[]>()
+  readonly owners = new Map<MapArea, Map<MapCheck, Chat | undefined>>()
+  readonly marks = new Map<MapCheck, ItemMark>()
+  readonly working = new Map<string, boolean>()
+  readonly latest = new Map<Chat, string | undefined>()
+  latestReady = false
+  readonly ancestors = new Map<Chat, Map<string, boolean>>()
+  constructor(readonly board: Board) {
+    for (const n of board.nodes) {
+      if (!this.byId.has(n.id)) {
+        this.byId.set(n.id, n)
+      }
+      if (n.observed) {
+        this.observed.push(n)
+      }
+      if (n.parent && !n.archived && !n.removed) {
+        const live = this.liveChildren.get(n.parent) ?? []
+        live.push(n)
+        this.liveChildren.set(n.parent, live)
+      }
+      if (
+        n.parent &&
+        n.archived &&
+        !n.removed &&
+        n.result &&
+        // Stopped, paused or failed it stays listed until its hand-in is told: it may be held.
+        (n.state === 'Done' ||
+          (!!n.result.handed &&
+            n.result.finishedAt !== undefined &&
+            !n.result.seen?.includes(n.parent) &&
+            !n.result.finishedSeen?.includes(n.parent))) &&
+        !n.helper &&
+        !n.observed
+      ) {
+        const results = this.archivedResults.get(n.parent) ?? []
+        results.push(n)
+        this.archivedResults.set(n.parent, results)
+      }
+      if (n.parent) {
+        const children = this.children.get(n.parent) ?? []
+        children.push(n)
+        this.children.set(n.parent, children)
+      }
+      const name = n.name?.toLowerCase() ?? ''
+      const named = this.names.get(name) ?? []
+      named.push(n)
+      this.names.set(name, named)
+      if (!n.archived && !n.removed) {
+        if (!this.aliveById.has(n.id)) {
+          this.aliveById.set(n.id, n)
+        }
+        this.active.push(n)
+        if (n.question && n.askedAt) {
+          this.asking.push(n)
+        }
+      }
+    }
+    for (const area of board.areas ?? []) {
+      for (const item of area.checks) {
+        const ids = new Set([
+          ...(item.given ?? []),
+          ...(item.state === 'doing' && item.assignee ? [item.assignee] : [])
+        ])
+        for (const id of ids) {
+          const rows = this.rowsByAgent.get(id) ?? []
+          rows.push(item)
+          this.rowsByAgent.set(id, rows)
+        }
+      }
+    }
+  }
+  alive(id?: string) {
+    return id ? this.aliveById.get(id) : undefined
+  }
+}
+
+const reading = new WeakMap<Board, BoardIndex>()
+/** Arbitrary callbacks may write: each reader inside them starts its own fresh batch. */
+export function readBoard<T>(_board: Board, read: () => T): T {
+  return read()
+}
+/** Mutable IPC copies are never kept between batches. */
+export function rememberSnapshot(_board: Board) {
+  return false
+}
+export const boardNow = (board: Board) => reading.get(board)?.now ?? Date.now()
+/** One synchronous read batch shares its index; mutations between batches cannot leave stale facts. */
+export function readBoardFacts<T>(board: Board, read: (index: BoardIndex) => T): T {
+  const current = reading.get(board)
+  if (current) {
+    return read(current)
+  }
+  const index = new BoardIndex(board)
+  // Marks depend on time (question boxes and silent commands); refresh them each read batch.
+  index.marks.clear()
+  index.working.clear()
+  index.rowOn.clear()
+  reading.set(board, index)
+  try {
+    return read(index)
+  } finally {
+    reading.delete(board)
+  }
+}
+export const boardIndex = (board: Board) => reading.get(board) ?? new BoardIndex(board)

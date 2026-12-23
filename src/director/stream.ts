@@ -22,12 +22,19 @@ const UNSENT = 'Typed but not sent: open Terminal'
 export function reflect(view: View, n: Chat, e: Event) {
   if (e.user != null) {
     const draft = n.outgoing
-    const sent = draft && (!draft.failed || unpasted(e.user) === draft.text)
+    const sent =
+      draft &&
+      (n.agent === 'codex'
+        ? e.user === draft.text
+        : !draft.failed || unpasted(e.user) === draft.text)
     const text = sent ? draft.text : n.agent === 'claude' ? unpasted(e.user) : e.user
     if (n.kept) {
       reopen(n, sent ? draft.from : 'You')
     }
     add(n, text, sent ? draft.from : 'You')
+    if (draft && n.agent === 'codex' && !sent) {
+      tell(n, 'The program received different text. Check Terminal before continuing.')
+    }
     if (sent && draft.files?.length) {
       n.messages.at(-1)!.files = draft.files
     }

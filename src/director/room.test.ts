@@ -81,16 +81,13 @@ describe('starts that have not grown yet', () => {
     expect(book.flying()).toBe(0)
     const grown = pc(7.5 * gib - 1000 * mib, 20 * gib)
     expect(fit(grown, book.need(who, 1000)).room).toBe(0)
-    // Grown to 300 MB and measured as such by those that ended: the rest of it is free again.
-    for (let i = 0; i < 6; i++) {
-      book.sizes = learn(book.sizes, 'agents', '', 300 * mib)
-    }
+    // Settled at 300 MB: what they hold is in the reading, nothing more is kept for them.
     const now = pc(7.5 * gib - 3000 * mib, 20 * gib)
     book.reading(
-      2000,
+      GROWING + 100,
       Array.from({ length: 10 }, (_, i) => agent(`a${i}`, 100, 300 * mib))
     )
-    expect(fit(now, book.need(who, 2000)).room).toBe(7)
+    expect(fit(now, book.need(who, GROWING + 100)).room).toBe(4)
   })
   it('works without any memory of the agents: their place is given back as they age', () => {
     const book = roomBook()
@@ -339,10 +336,10 @@ describe('agents that have settled', () => {
   it('counts the memory that is free, not the most each agent ever took', () => {
     const b = book()
     const who = { project: 'p', side: 'ubuntu' as const }
-    // Ubuntu: 8.39 - 2.6 GB kept = 5.79 GB, at 878 MB a start: six.
-    expect(fit(reading(), b.need(who, 3600000))).toMatchObject({ room: 6, reason: 'Ubuntu memory' })
+    // Ubuntu: 8.39 - 2.6 GB kept = 5.79 GB, at 500 MB a start: eleven.
+    expect(fit(reading(), b.need(who, 3600000))).toMatchObject({ room: 11, reason: 'Ubuntu memory' })
     // Codex starts with a 2.75 GB peak first.
-    expect(fit(reading(), b.need({ ...who, agent: 'codex' }, 3600000)).room).toBe(4)
+    expect(fit(reading(), b.need({ ...who, agent: 'codex' }, 3600000)).room).toBe(7)
     expect(spare(reading(), b.need(who, 3600000))).toEqual([
       { name: 'Ubuntu memory', bytes: 8.39 * gib - 2.6 * gib },
       { name: 'Windows memory', bytes: 8.27 * gib - 2.6 * gib + gib }
@@ -355,7 +352,7 @@ describe('agents that have settled', () => {
       agent('new', 3600000, 100 * mib)
     ])
     const need = b.need({ project: 'p', side: 'ubuntu' }, 3600000)
-    expect(need.growth?.ubuntu).toBe((878 - 100) * mib)
+    expect(need.growth?.ubuntu).toBe((500 - 100) * mib)
   })
   it('live 2026-12-21: five idle agents 160 s old leave room for several more, not zero', () => {
     // The 22 sizes in the live agent-sizes.json (median 1.25 GB, the most any agent ever took).
@@ -384,5 +381,100 @@ describe('agents that have settled', () => {
     } finally {
       keepMemory(undefined)
     }
+  })
+})
+
+describe('agents just opened', () => {
+  // Made-up sizes: each agent's highest use, builds and tests included
+  // (middle 2,450 MB). Six agents of 0.1 to 0.3 GB then left room 0 with 8.7 GB free.
+  const highs = [
+    2474, 784, 2352, 2138, 2338, 2685, 2854, 2727, 2731, 2948, 2652, 2518, 2307, 2763, 2846, 2171,
+    2363, 2373, 2287, 2348, 2753, 490, 2933, 948, 2814, 2682, 2554, 1099, 762, 2425
+  ]
+  const saved = () =>
+    highs.reduce((all, n) => learn(all, 'agents', 'p', n * mib), noSizes())
+  const who = { project: 'p', side: 'ubuntu' as const }
+  const young = () => {
+    const book = roomBook(readSizes(JSON.stringify(saved())))
+    book.project = () => 'p'
+    book.reading(
+      1000,
+      Array.from({ length: 6 }, (_, i) => agent(`a${i}`, 1000, 300 * mib))
+    )
+    return book
+  }
+  it('are charged what agents hold after opening, not the most one ever took', () => {
+    const book = young()
+    expect(book.need(who, 1000).growth?.ubuntu).toBe(6 * 200 * mib)
+    book.start(who, 1000)
+    expect(book.need(who, 1000).growth?.ubuntu).toBe(6 * 200 * mib + 500 * mib)
+    expect(book.need(who, 1000).size).toBe(500 * mib)
+  })
+  it('leave room for more beside them', () => {
+    keepMemory(5)
+    try {
+      // 6.9 of 9.7 GB free beside six young agents.
+      const c = pc(6.9 * gib, 8 * gib, { wsl: { total: 9.7 * gib, free: 6.9 * gib } })
+      expect(fit(c, young().need({ ...who, agent: 'claude' }, 1000)).room).toBeGreaterThanOrEqual(8)
+    } finally {
+      keepMemory(undefined)
+    }
+  })
+  it('keep 2.75 GB for a Codex on its way, marked as starting or not, not for a native helper', () => {
+    const book = roomBook()
+    book.start({ agent: 'codex', id: 'x' }, 0)
+    book.start({ agent: 'codex', id: 'native:y' }, 0)
+    expect(book.need({}, 0).growth?.own).toBe((2816 + 500) * mib)
+  })
+  it('let 4 and 5 Codex started by hand all open: they do not wait for each other', () => {
+    keepMemory(5)
+    try {
+      for (const free of [8.3 * gib, 6.1 * gib]) {
+        for (const count of [4, 5]) {
+          const book = roomBook()
+          const ids = Array.from({ length: count }, (_, i) => `c${i}`)
+          for (const id of ids) {
+            book.start({ ...who, agent: 'codex', id }, 0)
+          }
+          const c = pc(free, 16 * gib, { wsl: { total: 9.7 * gib, free } })
+          for (const id of ids) {
+            expect(fit(c, book.need({ ...who, agent: 'codex', id }, 0)).room).toBeGreaterThan(0)
+          }
+        }
+      }
+    } finally {
+      keepMemory(undefined)
+    }
+  })
+  it('keep its own 2.75 GB for a Codex marked as starting, also beside another Codex', () => {
+    const book = roomBook()
+    book.start({ ...who, agent: 'codex', id: 'm' }, 0)
+    book.peak('m', who)
+    book.start({ ...who, agent: 'codex', id: 'u' }, 0)
+    const next = { ...who, agent: 'codex', id: 'next' }
+    expect(book.need(next, 0).growth?.ubuntu).toBe((2816 + 500) * mib)
+    expect(book.need({ ...who, agent: 'claude' }, 0).growth?.ubuntu).toBe(2 * 2816 * mib)
+  })
+  it("keep free only the person's own share and one agent's 500 MB", () => {
+    keepMemory(5)
+    try {
+      const book = young()
+      book.reading(
+        1000 + GROWING,
+        Array.from({ length: 6 }, (_, i) => agent(`a${i}`, 1000, 300 * mib))
+      )
+      // 5% of 9.7 GB is under the least share, 512 MB.
+      const c = pc(1012 * mib, 8 * gib, { wsl: { total: 9.7 * gib, free: 1012 * mib } })
+      expect(fit(c, book.need({ ...who, agent: 'claude' }, 1000 + GROWING)).room).toBe(1)
+    } finally {
+      keepMemory(undefined)
+    }
+  })
+  it('still leave the saved file readable and written as before', () => {
+    const book = young()
+    book.reading(1000 + GROWING, [agent('a0', 1000, 300 * mib)])
+    expect(book.reading(1001 + GROWING, [])).toBe(true)
+    expect(book.sizes.agents.p).toHaveLength(30)
+    expect(book.sizes.agents.p.at(-1)).toBe(300 * mib)
   })
 })

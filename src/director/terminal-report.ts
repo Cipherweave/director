@@ -32,8 +32,9 @@ const NO_CHAT = /No conversation found with session ID|No saved session found wi
 /** What Claude Code writes before it ends when it starts without internet; it may come without spaces. */
 const NO_INTERNET = /Unabletoconnectto(Anthropic|OpenAI)services?Failedtoconnect/
 
+export const LIMIT_REACHED = 'The limit of the plan is reached'
 const TROUBLES: [RegExp, string][] = [
-  [/rate|limit|overload/, 'The limit of the plan is reached'],
+  [/rate|limit|overload/, LIMIT_REACHED],
   [/auth|oauth|login/, 'It is signed out'],
   [/billing|credit/, 'The plan needs attention (billing)']
 ]

@@ -17,6 +17,8 @@ import { meant } from './item-words'
 import { sentBack } from '../shared/agent-map/checklist-words'
 
 const CLI = 'director orchestration checklist'
+const TICKED =
+  'The Director ticked this row done, so nothing changed: use --doing for new work on it, or --failed with what is wrong.'
 /** A manager or the Director: a helper has one job and needs no list. */
 export const keepsList = (n: Chat) => !n.observed && !n.helper && n.depth <= 1
 
@@ -38,6 +40,9 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   }
   const waits = word('waits'),
     after = word('after')
+  /** A tick stands: only new work or a failure, said as such, opens the row again. */
+  const ticked = (item: MapCheck) => !!n.parent && item.state === 'done'
+  const stands = (item: MapCheck) => ({ ...item, note: TICKED })
   const has = (name: string) => !!(arg as Partial<Arg>).has?.(name)
   const clearWait = has('clear-wait') || (has('waits') && !waits)
   const clearAfter = has('after') && !after
@@ -54,6 +59,9 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         : undefined
     const verbs = ['doing', 'ready', 'done'].some((v) => arg(v, false))
     if (target && !verbs && !arg('set', false)) {
+      if (ticked(target)) {
+        return stands(target)
+      }
       // Cleared where it stands: no move to open and back.
       Object.assign(target, {
         ...(clearWait ? { waits: undefined, waitsBy: undefined, waitsAt: undefined } : {}),
@@ -84,6 +92,9 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       throw new Error('No agent has that name.')
     }
     const item = find(said)
+    if (tie === 'link' && ticked(item)) {
+      return stands(item)
+    }
     if (tie === 'link') {
       link(item, helper)
     } else {
@@ -98,12 +109,17 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     if (!why) {
       throw new Error('Say what is wrong with --proof.')
     }
-    return mark(board, n, item, 'open', { progress: `Failed: ${why}`, clearWait: true })
+    mark(board, n, item, 'open', { progress: `Failed: ${why}`, clearWait: true })
+    item.failed = why
+    return item
   }
   const begun = arg('started', false)
   if (begun) {
     // Work on it began, and nobody is on it now.
     const item = find(begun)
+    if (ticked(item)) {
+      return stands(item)
+    }
     if (item.state !== 'done' && !item.ready) {
       mark(board, n, item, 'open', { progress })
     }
@@ -118,6 +134,9 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     const item = find(said)
     // For everyone but the Director, done is finished and waiting for the check.
     const finished = verb === 'ready' || (verb === 'done' && !!n.parent)
+    if (finished && ticked(item)) {
+      return stands(item)
+    }
     if (verb === 'doing' && onlyInstall(waits)) {
       // Built work that waits only for the install shows as a square, not as work in progress.
       throw new Error(
@@ -165,6 +184,9 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     if (state !== 'doing' && state !== 'done' && state !== 'open') {
       throw new Error('Invalid state')
     }
+    if (state !== 'doing' && ticked(t)) {
+      return stands(t)
+    }
     return mark(board, n, t, state, {
       progress,
       waits,
@@ -180,7 +202,11 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         'Waiting for the install is finished: use checklist --ready "words of the item" --proof "how it was checked".'
       )
     }
-    const item = mark(board, n, find(arg('item')), waits ? 'doing' : 'open', {
+    const row = find(arg('item'))
+    if (ticked(row)) {
+      return stands(row)
+    }
+    const item = mark(board, n, row, waits ? 'doing' : 'open', {
       progress,
       waits,
       after

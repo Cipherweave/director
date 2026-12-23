@@ -75,7 +75,7 @@ export function phoneView(view: View, open?: string): PhoneView {
       id: c.id,
       text: c.text,
       mark: itemMark(board, area, c),
-      note: c.question ?? c.waits ?? c.progress
+      note: c.failed ?? c.question ?? c.waits ?? c.progress
     }))
     const left = items.filter((c) => c.mark !== 'done')
     return { id: area.id, name: area.name, done: items.length - left.length, items: left }

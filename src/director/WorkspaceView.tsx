@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, useMemo } from 'react'
 import { Sun, Moon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ProgramFooter } from './ProgramFooter'
@@ -98,7 +98,9 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
       <RemoteDelay remote={view.remote} />
     </>
   )
-  const visible = mapBoard(board, now)
+  const visible = useMemo(() => {
+    return mapBoard(board, now)
+  }, [board, now])
   return (
     <main className={small ? '' : 'mapOnly'}>
       <section className="chat">

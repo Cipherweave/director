@@ -91,3 +91,8 @@
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
 }
+
+.am-chk[data-failed='true'] {
+  border-color: var(--failed);
+  color: var(--failed);
+}

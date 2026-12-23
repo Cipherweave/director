@@ -39,11 +39,32 @@ export function ubuntuGitArgv(folder: string, args: string[]) {
 export const ubuntuGitCommand = (folder: string, args: string[]) =>
   `exec ${ubuntuGitArgv(folder, args).map(quotePosixShell).join(' ')}`
 
+const isUbuntu = (folder: string) =>
+  process.platform === 'win32' && folder.startsWith('/') && !folder.startsWith('//')
+
+/**
+ * Is there a `.git` in a folder below, for a folder inside Ubuntu: one search there, not a read
+ * through Windows for each of thousands of folders. undefined: not known. null: not asked, it is no
+ * folder of Ubuntu or its shell does not run.
+ */
+export async function innerGitInUbuntu(folder: string): Promise<boolean | undefined | null> {
+  if (!isUbuntu(folder)) {
+    return null
+  }
+  const look = `cd ${quotePosixShell(folder)} && exec find . -path ./.git -prune -o -name .git -print -quit`
+  const r = await guestRunner('Ubuntu')
+    .run(look, { timeoutMs: 60_000 })
+    .catch(() => null)
+  if (!r) {
+    return null
+  }
+  return r.stdout.trim() ? true : r.code === 0 && !r.timedOut ? false : undefined
+}
+
 /** Runs where the folder is: for one inside Ubuntu, the git of Ubuntu. */
 export const git: Git = async (folder, ...args) => {
-  const win = process.platform === 'win32'
   const all = ['-c', 'core.quotePath=false', ...args]
-  const inUbuntu = win && folder.startsWith('/') && !folder.startsWith('//')
+  const inUbuntu = isUbuntu(folder)
   if (inUbuntu) {
     // In the Ubuntu shell that stays open: no wsl.exe, conhost.exe and wslhost.exe per call.
     const via = await guestRunner('Ubuntu')

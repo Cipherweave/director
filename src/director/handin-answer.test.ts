@@ -2,6 +2,7 @@
 import { expect, it, vi } from 'vitest'
 import { keepAnswer, keepHandedIn } from './answer'
 import { handIn } from './task'
+import { markRead, teamNote } from './team-note'
 import { pendingFor } from './wake-idle'
 import { chat, MIN, t0, world } from './team-world'
 import type { Chat } from './shared'
@@ -77,4 +78,75 @@ it('an answer already received is not told again with the hand-in', () => {
   const lines = note(t0 + MIN)
   expect(lines).toEqual([expect.stringContaining('Cake finished')])
   expect(lines[0]).not.toContain('oven')
+})
+
+it.each([0, 1000, 60000])(
+  'received words are not repeated on hand-in %i ms later, even after restart',
+  (gap) => {
+    const h = chat('Cake', 'd', { state: 'Working', task: { state: 'open', at: t0 } })
+    const w = world(h)
+    w.read(t0)
+    keepAnswer(h, 'CAKEOK', t0)
+    expect(w.read(t0 + 5000)).toContain('CAKEOK')
+    const board = JSON.parse(JSON.stringify(w.board))
+    const child = board.nodes.find((n: Chat) => n.id === 'Cake')!
+    const parent = board.nodes.find((n: Chat) => n.id === 'd')!
+    vi.setSystemTime(t0 + 7000 + gap)
+    handIn(child, 'CAKEOK')
+    const note = teamNote(board, parent, t0 + 10000 + gap)
+    expect(note?.text.split('\n').filter((l) => l.startsWith('- '))).toEqual(['- Cake finished.'])
+    note?.read()
+    expect(teamNote(board, parent, t0 + 70000 + gap)).toBeUndefined()
+  }
+)
+
+it.each(
+  [0, 1000, 4000, 60000].flatMap((gap) =>
+    ['Idle', 'Working'].flatMap((state) =>
+      [false, true].map((handedFirst) => ({ gap, state, handedFirst }))
+    )
+  )
+)(
+  'both orders with a $state parent, $gap ms apart, survive receipt and restart ($handedFirst)',
+  ({ gap, state, handedFirst }) => {
+    const h = chat('Cake', 'd', { state: 'Working', task: { state: 'open', at: t0 } })
+    const w = world(h)
+    w.d.state = state as Chat['state']
+    w.read(t0)
+    vi.setSystemTime(t0)
+    if (handedFirst) handIn(h, 'CAKEOK')
+    else keepAnswer(h, 'CAKEOK', t0)
+    const first = pendingFor(w.board, w.d, t0 + 7000)!
+    expect(first.text).toContain('CAKEOK')
+    first.sent(t0 + 7000)
+    const board = JSON.parse(JSON.stringify(w.board))
+    const parent = board.nodes[0]
+    const child = board.nodes[1]
+    vi.setSystemTime(t0 + 7000 + gap)
+    if (handedFirst) keepAnswer(child, 'CAKEOK', t0 + 7000 + gap)
+    else handIn(child, 'CAKEOK')
+    const next = pendingFor(board, parent, t0 + 10000 + gap)
+    expect(next?.text ?? '').not.toContain('CAKEOK')
+    if (handedFirst) expect(next).toBeUndefined()
+    else {
+      expect(next?.text.split('\n').filter((l) => l.startsWith('- '))).toEqual(['- Cake finished.'])
+      next?.sent(t0 + 10000 + gap)
+    }
+    // The actual transcript receipts still find the original result after the hand-in.
+    for (const owed of parent.owed ?? []) markRead(board, parent, owed.marks!)
+    parent.owed = undefined
+    expect(pendingFor(board, parent, t0 + 70000 + gap)).toBeUndefined()
+  }
+)
+
+it('different words after hand-in remain visible, including the earlier completion', () => {
+  const h = chat('Cake', 'd', { task: { state: 'open', at: t0 } })
+  const w = world(h)
+  w.read(t0)
+  vi.setSystemTime(t0)
+  handIn(h, 'CAKEOK')
+  keepAnswer(h, 'A different result.', t0 + 60000)
+  const text = w.read(t0 + 70000)!
+  expect(text).toContain('CAKEOK')
+  expect(text).toContain('A different result.')
 })

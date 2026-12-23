@@ -64,7 +64,7 @@ export function workspace(
   let timer: ReturnType<typeof setTimeout> | undefined
   const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
   const snapshot = () =>
-    remote.decorate(renderView(current(), list, active, recent, limits.status()))
+    remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
   function publish() {
     if (!closed && !win.isDestroyed()) {
       refreshNodes(list)

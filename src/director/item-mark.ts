@@ -40,6 +40,9 @@ export function mark(
   item.proof = state === 'done' ? proof : undefined
   item.completed = state === 'done' ? Date.now() : undefined
   item.progress = progress || item.progress
+  if (state === 'doing' || state === 'done' || ready) {
+    item.failed = undefined
+  }
   item.state = state
   item.paused = undefined
   item.ready = ready || undefined

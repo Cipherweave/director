@@ -1,7 +1,7 @@
 // An own git copy and branch for each helper that changes files. A copy is removed only when its
 // work is joined and nothing in it would be lost. Every doubt, also a failed check, keeps it.
 import { lstat, readdir } from 'node:fs/promises'
-import { git, type Git, type Result } from './git-run'
+import { git, innerGitInUbuntu, type Git, type Result } from './git-run'
 import { hostPath, inside, native } from './claims'
 import { locateAsync } from './claims-async'
 import type { Board, Chat } from './shared'
@@ -196,7 +196,8 @@ export async function unsaved(copy: Copy, run = git): Promise<string[]> {
   if (!now || flags.code !== 0 || stashes.code !== 0 || behind === undefined) {
     return doubt('its files')
   }
-  const inner = await innerRepository(copy.folder).catch(() => undefined)
+  const asked = await innerGitInUbuntu(copy.folder)
+  const inner = asked === null ? await innerRepository(copy.folder).catch(() => undefined) : asked
   // Stashes are shared by all copies: its own name the branch, or none since it was made.
   const stashed = line(stashes)
     .split('\n')
@@ -243,11 +244,14 @@ export async function removeCopy(
   }
   const tip = line(await run(copy.from, 'rev-parse', '--verify', '-q', `refs/heads/${copy.branch}`))
   const state = await joined(copy, run)
-  const why = [
-    ...(tip ? [] : ['its branch could not be found']),
-    ...(state.joined ? [] : [state.why!]),
-    ...(await unsaved(copy, run))
-  ]
+  // It stays in any case: the questions about its files read the whole history, so ask them later.
+  if (!tip || !state.joined) {
+    return stays(
+      ...(tip ? [] : ['its branch could not be found']),
+      ...(state.joined ? [] : [state.why!])
+    )
+  }
+  const why = await unsaved(copy, run)
   if (why.length) {
     return stays(...why)
   }

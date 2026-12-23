@@ -60,6 +60,8 @@ export type MapCheck = {
   auto?: boolean
   why?: string
   doneWhen?: string
+  /** Explicit failure and its reason, kept until work begins again or finishes. */
+  failed?: string
   progress?: string
   files?: string
   proof?: string
@@ -105,6 +107,7 @@ export type MapCheck = {
  */
 export type ItemMark =
   | 'open'
+  | 'failed'
   | 'started'
   | 'doing'
   | 'asks'

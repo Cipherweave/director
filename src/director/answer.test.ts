@@ -87,11 +87,12 @@ describe('what is kept', () => {
     keepAnswer(n, 'RECEIVED 0b8f7a52-6a7e-4a53-9d1c-111111111111', 2)
     expect(n.result!.text).toBe('All read.')
   })
-  it('what was handed in is not replaced by the Done after it', () => {
+  it('a different answer after hand-in is kept too', () => {
     const n = chat({ task: { state: 'handed in', at: 1 } })
     keepHandedIn(n, 'All read.', 1)
     keepAnswer(n, 'Done.', 2)
     expect(n.result).toMatchObject({ text: 'All read.', at: 1 })
+    expect(n.answers?.[0].text).toBe('Done.')
     n.task = { state: 'open', at: 1 }
     keepAnswer(n, 'And more.', 3)
     expect(n.result!.text).toBe('And more.')
