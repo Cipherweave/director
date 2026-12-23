@@ -221,15 +221,29 @@ async function mark(row, expected, point) {
   expectThat(seen === expected, `${point}: "${row}" reads ${seen}, expected ${expected}`)
 }
 const found = (value) => (Array.isArray(value?.areas) && value.areas.some((a) => a.checks?.length) ? value : Object.values(value && typeof value === 'object' ? value : {}).map(found).find(Boolean))
+// The app writes director.json at most once in 8 s (tab-files.ts stateFile, gap 8000), so a change
+// can be that old before it is on disk; 2 s more for the write under way and the next one.
+const SAVE_LIMIT = 8000 + 2000
 async function saved(when) {
-  await wait(3000)
-  const shown = await rows()
-  const disk = found(JSON.parse(readFileSync(join(data, 'director.json'), 'utf8')))?.areas.flatMap((a) => a.checks) ?? []
-  const differ = shown.filter((c) => {
-    const kept = disk.find((d) => d.text === c.text)
-    return !kept || kept.state !== c.state || Boolean(kept.ready) !== Boolean(c.ready) || kept.failed !== c.failed
-  })
-  expectThat(shown.length > 0 && !differ.length, `${when}: the saved list says what the window says${differ.length ? `, not for ${differ.map((c) => c.text).join(', ')}` : ''}`)
+  const began = Date.now()
+  let shown, differ, took
+  for (;;) {
+    shown = await rows()
+    const disk = found(JSON.parse(readFileSync(join(data, 'director.json'), 'utf8')))?.areas.flatMap((a) => a.checks) ?? []
+    differ = shown.filter((c) => {
+      const kept = disk.find((d) => d.text === c.text)
+      return !kept || kept.state !== c.state || Boolean(kept.ready) !== Boolean(c.ready) || kept.failed !== c.failed
+    })
+    took = Date.now() - began
+    if ((shown.length > 0 && !differ.length) || took >= SAVE_LIMIT) {
+      break
+    }
+    await wait(200)
+  }
+  const how = differ.length
+    ? `, not for ${differ.map((c) => c.text).join(', ')} after ${took} ms`
+    : ` (after ${took} ms, limit ${SAVE_LIMIT})`
+  expectThat(shown.length > 0 && !differ.length, `${when}: the saved list says what the window says${how}`)
 }
 
 const CASES = ['hands in', 'ends silently', 'program dies', 'is stopped']
