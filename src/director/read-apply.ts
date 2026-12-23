@@ -181,8 +181,8 @@ function section(board: Board, n: Chat, name = ''): MapArea {
 
 /**
  * A task name, not a chat line copied in: short, no question, not shouted. The reader is told the
- * same; this holds when it does not listen ("launch a swarm to finish up the tasks PLEASE" and
- * "THE ANTIVIRUS STOPS AND STARTS WITH DIRECTOR APP. FIX THIS" once became items).
+ * same; this holds when it does not listen ("start a crew to wrap up the boxes PLEASE" and
+ * "THE KETTLE BOILS AND COOLS WITH THE KITCHEN LIGHT. SWAP THIS" once became items).
  */
 export function taskName(text: string) {
   const t = text.trim()
