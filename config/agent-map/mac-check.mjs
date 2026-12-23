@@ -414,6 +414,10 @@ try {
     child.kill('SIGKILL')
   }
   await browser?.close().catch(() => {})
+  if (existsSync(join(home, 'team-error.log'))) {
+    copyFileSync(join(home, 'team-error.log'), join(evidence, 'team-error.log'))
+    note(`The stand-in's call failed: ${readFileSync(join(home, 'team-error.log'), 'utf8')}`)
+  }
   for (const name of ['signals.log', 'director.json']) {
     if (existsSync(join(data, name))) {
       copyFileSync(join(data, name), join(evidence, name))

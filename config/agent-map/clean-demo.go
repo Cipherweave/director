@@ -134,6 +134,8 @@ func main() {
 					}
 					cmd := exec.Command(os.Getenv("DIRECTOR_CLI"), append([]string{"orchestration"}, call...)...)
 					if out, err := cmd.CombinedOutput(); err != nil {
+						// The terminal is gone with the crash: the reason is kept for the evidence.
+						_ = os.WriteFile(filepath.Join(home, "team-error.log"), []byte(fmt.Sprintf("%s: %v %s", call[0], err, out)), 0600)
 						panic(fmt.Sprintf("Demo orchestration failed: %v %s", err, out))
 					}
 				}

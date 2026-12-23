@@ -172,6 +172,8 @@ async function open() {
   browser = await chromium.connectOverCDP(address)
   page = browser.contexts()[0].pages()[0]
   await until(() => page.locator('main').count(), 'first page')
+  const window_ = await page.context().newCDPSession(page)
+  await window_.send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1100, deviceScaleFactor: 1, mobile: false })
 }
 async function close() {
   await page.evaluate(() => setTimeout(() => window.director.command({ action: 'window', text: 'close' }), 50))
@@ -203,10 +205,17 @@ function expectThat(holds, point) {
     wrong.push(point)
   }
 }
+// What the window shows: the app's state holds no mark, the window works it out.
+const shownMark = (row) =>
+  page.evaluate((text) => {
+    const label = [...document.querySelectorAll('.am-text')].filter((e) => e.textContent === text).at(-1)
+    return label?.parentElement?.querySelector('.am-box')?.getAttribute('data-mark')
+  }, row)
 async function mark(row, expected, point) {
   let seen
   await until(async () => {
-    seen = (await rows()).find((c) => c.text === row)?.mark
+    // A ticked row leaves the open list: then its saved state says done.
+    seen = (await shownMark(row)) ?? ((await rows()).find((c) => c.text === row)?.state === 'done' ? 'done' : undefined)
     return seen === expected
   }, point, 45000).catch(() => {})
   expectThat(seen === expected, `${point}: "${row}" reads ${seen}, expected ${expected}`)
