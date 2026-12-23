@@ -48,7 +48,7 @@ export function AccountSettings({ view }: { view: View }) {
           </strong>
           <p>
             {view.available.includes(agent)
-              ? `Found in ${view.wsl ? 'Ubuntu' : view.windows ? 'Windows' : 'Linux'} · `
+              ? `Found in ${view.wsl ? 'Ubuntu' : view.windows ? 'Windows' : view.mac ? 'Mac' : 'Linux'} · `
               : ''}
             {status[agent] ?? 'Checking…'}
           </p>

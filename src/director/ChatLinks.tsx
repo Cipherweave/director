@@ -1,17 +1,15 @@
-import { ArrowLeft, ChevronRight, MessagesSquare } from 'lucide-react'
+import { ChevronRight, MessagesSquare } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { send } from './client'
 import type { Chat, View } from './shared'
 export function ChatLinks({
   waiting,
-  parent,
   node,
   view,
   pick
 }: {
   waiting?: Chat
-  parent?: Chat
   node: Chat
   view: View
   pick: (id: string) => void
@@ -24,12 +22,6 @@ export function ChatLinks({
           <MessagesSquare />
           Open {waiting.name}
           <ChevronRight />
-        </Button>
-      )}
-      {parent && (
-        <Button variant="outline" size="sm" onClick={() => pick(parent.id)}>
-          <ArrowLeft />
-          {parent.name}
         </Button>
       )}
       {node.pending && (

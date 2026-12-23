@@ -65,7 +65,7 @@ it.each(['claude', 'codex'] as const)(
       }
     } as unknown as View
     for (const n of [h, m]) {
-      handIn(view.board, n, 'OK')
+      handIn(n, 'OK')
       turnEnded(view.board, n)
     }
     expect(atPrompt(view, h, Date.now())).toBe('close')
@@ -118,11 +118,11 @@ describe('the mark of a checklist item', () => {
   it('turns only while its agent is working on it now', () => {
     expect(mark(board({ state: 'Working' }, {}), 1000)).toBe('doing')
     for (const state of ['Idle', 'Paused', 'Waiting for you', 'Failed', 'Done'] as const) {
-      expect(mark(board({ state, idleSince: 999 }, {}), 1000)).toBe('open')
+      expect(mark(board({ state, idleSince: 999 }, {}), 1000)).toBe('started')
     }
-    expect(mark(board({ archived: true }, {}), 1000)).toBe('open')
-    expect(mark(board({ away: 5 }, {}), 1000)).toBe('open')
-    expect(mark(board({ state: 'Working' }, { paused: true }), 1000)).toBe('open')
+    expect(mark(board({ archived: true }, {}), 1000)).toBe('started')
+    expect(mark(board({ away: 5 }, {}), 1000)).toBe('started')
+    expect(mark(board({ state: 'Working' }, { paused: true }), 1000)).toBe('started')
   })
   it('never turns for an item that is open or done, however busy the agent is', () => {
     expect(mark(board({ state: 'Working' }, { state: 'open' }), 1000)).toBe('open')

@@ -4,24 +4,42 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"time"
 )
 
+// mcpLineMost is the longest request line the server reads. Above it the line cannot be read
+// whole, so the server answers in words instead of stopping without a reply.
+const mcpLineMost = 4 << 20
+
 func orchestrationMCP(exe string) {
 	if os.Getenv("DIRECTOR_CALLER") == "" || os.Getenv("DIRECTOR_SOCKET") == "" {
+		// Said, not silent: the program that started this server keeps its error output in its log.
+		fmt.Fprintln(os.Stderr, "director mcp: started without DIRECTOR_CALLER or DIRECTOR_SOCKET; the program did not pass Director's environment")
 		return
 	}
-	in := bufio.NewScanner(os.Stdin)
-	in.Buffer(make([]byte, 4096), 128<<10)
-	out := json.NewEncoder(os.Stdout)
+	runMCP(os.Stdin, os.Stdout, exe)
+}
+
+func runMCP(stdin io.Reader, stdout io.Writer, exe string) {
+	in := bufio.NewScanner(stdin)
+	in.Buffer(make([]byte, 4096), mcpLineMost)
+	out := json.NewEncoder(stdout)
 	for in.Scan() {
 		reply := orchestrationReply(exe, in.Bytes())
 		if reply != nil && out.Encode(reply) != nil {
 			return
 		}
+	}
+	if errors.Is(in.Err(), bufio.ErrTooLong) {
+		// The request's id is lost with its line, so the answer carries none.
+		out.Encode(mcpError(nil, -32600, fmt.Sprintf("This request is more than %d KB; the most is %d KB. Put the long text in a file and pass its path.",
+			mcpLineMost/1024, requestMostBytes/1024)))
 	}
 }
 
@@ -69,7 +87,7 @@ func orchestrationReply(exe string, line []byte) map[string]any {
 	case "tools/list":
 		reply["result"] = map[string]any{"tools": []any{map[string]any{
 			"name":        "orchestration",
-			"description": "Manage your Director team: start helpers with worker-start, start managers with manager-start, send tasks, read results with team, and update the checklist. Use help for arguments. This tool only runs Director operations.",
+			"description": "Manage your Director team: the Director starts managers with manager-start, managers start helpers with worker-start, send tasks, read results with team, and update the checklist. Use help for arguments. This tool only runs Director operations.",
 			"inputSchema": map[string]any{
 				"type": "object", "required": []string{"args"}, "additionalProperties": false,
 				"properties": map[string]any{"args": map[string]any{

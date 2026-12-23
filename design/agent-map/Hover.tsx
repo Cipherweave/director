@@ -3,7 +3,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import type {AgentNode} from '@/../../shared/agent-map/types'
-import {duration,rowMark,rowTime} from '@/../../shared/agent-map/layers'
+import {duration,rowMark,rowTime,stepWords} from '@/../../shared/agent-map/layers'
 
 export type Over={id?:string;enter:(id:string,row:HTMLElement)=>void;leave:()=>void;press:(id:string)=>void}
 const REST=450,GRACE=180
@@ -17,6 +17,8 @@ function says(n:AgentNode){
  if(mark==='done')return 'Finished.'
  if(mark==='asks')return 'Waiting for your answer.'
  if(mark==='failed')return line||'Stopped with a problem.'
+ const step=stepWords(n)
+ if(step)return step.line+'.'
  if(mark==='idle')return n.item?'Idle, its item is still open.':'Idle.'
  return line&&!/^(?:Working|Ready)$/.test(line)?line:'Thinking.'
 }

@@ -1,26 +1,25 @@
 import { randomBytes } from 'node:crypto'
-import type { WebSocket } from 'ws'
-import type { Command } from './shared'
+import type { Command, View } from './shared'
 import { hostStore } from './remote-store'
 import { openListener, plainly } from './remote-listen'
-import { admit, freshLink, publishView, type Conn, type Share } from './remote-admit'
-import { addresses, deviceName, shareState } from './remote-state'
+import {
+  admit,
+  freshLink,
+  publishView,
+  sendPhone,
+  newConn,
+  forgetPhones,
+  forgetDevice,
+  type Conn,
+  type Hooks,
+  type Line,
+  type Share
+} from './remote-admit'
+import { phoneDoor } from './remote-phone'
+import { addresses, deviceName, shareState, disconnected } from './remote-state'
 import { cleanCommand, refusal, type Rights } from './remote-rules'
 import * as wire from './remote-wire'
 
-type Hooks = {
-  /** The window shows the share's state: draw it again. */
-  changed: () => void
-  /** Runs one checked command of a guest on the shared Director. */
-  run: (
-    run: string,
-    c: Command,
-    who: string,
-    out: (id: string, text: string) => void
-  ) => Promise<unknown>
-  left: (who: string, sized: boolean) => void
-  audit: (line: string) => void
-}
 /**
  * The host side of remote control. Nothing listens until a Director is shared; the listener closes
  * with the last share. A guest is let in by `admit`; after that it gets the view and terminal text
@@ -34,7 +33,7 @@ export function remoteHost(hooks: Hooks) {
     notice = ''
   const shares = new Map<string, Share>()
   const byRun = (run: string) => [...shares.values()].find((s) => s.run === run)
-  const pending = new Set<WebSocket>()
+  const pending = new Set<Line>()
   function send(c: Conn, message: object) {
     if (c.ws.readyState === c.ws.OPEN) {
       c.ws.send(JSON.stringify(message))
@@ -77,7 +76,9 @@ export function remoteHost(hooks: Hooks) {
     clearTimeout(c.timer)
     hooks.audit(`remote: ${c.name} (${c.device}) connected from ${c.ip}, ${share.rights}`)
     send(c, { t: 'welcome', rights: share.rights, name: deviceName() })
-    if (share.last) {
+    if (c.phone) {
+      sendPhone(share, c)
+    } else if (share.last) {
       c.ws.send(share.last)
     }
     hooks.changed()
@@ -91,8 +92,8 @@ export function remoteHost(hooks: Hooks) {
       if (c.busy >= 64) {
         throw new Error('Too many commands at once.')
       }
-      const clean = cleanCommand(wire.unpack(m.c))
-      const no = refusal(clean.action, share.rights)
+      const clean = cleanCommand(wire.unpack(m.c), !!c.phone)
+      const no = refusal(clean.action, share.rights, !!c.phone)
       if (no) {
         const asked = clean.action.replace(/[^\w-]/g, '?').slice(0, 24)
         hooks.audit(`remote: ${c.name} (${c.device}) refused "${asked}"`)
@@ -114,10 +115,13 @@ export function remoteHost(hooks: Hooks) {
     }
   }
   function receive(share: Share, c: Conn, text: string) {
+    if (c.ws.readyState !== c.ws.OPEN || !shares.has(share.id) || (c.phone && !share.phone)) {
+      return
+    }
     let m: Record<string, unknown>
     try {
       m = JSON.parse(text)
-      if (m?.t === 'part' && c.live && share.rights === 'full') {
+      if (m?.t === 'part' && c.live && !c.phone && share.rights === 'full') {
         const whole = c.put(m)
         if (!whole) {
           return
@@ -147,24 +151,18 @@ export function remoteHost(hooks: Hooks) {
     if (m?.t === 'ping') {
       return send(c, { t: 'pong', n: m.n })
     }
+    if (m?.t === 'open' && c.phone) {
+      c.phone.open = typeof m.id === 'string' ? m.id.slice(0, 80) : undefined
+      return sendPhone(share, c)
+    }
     if (m?.t === 'cmd') {
       return void command(share, c, m)
     }
     c.ws.close(1008)
   }
-  function connect(ws: WebSocket, share: Share, ip: string) {
-    const c: Conn = {
-      ws,
-      ip,
-      who: `remote:${randomBytes(6).toString('hex')}`,
-      nonce: wire.b64(randomBytes(24)),
-      name: '',
-      live: false,
-      busy: 0,
-      seen: Date.now(),
-      kinds: new Map(),
-      put: wire.assembler()
-    }
+  function connect(ws: Line, share: Share, ip: string, phone = false) {
+    pending.add(ws)
+    const c = newConn(ws, ip, phone)
     share.conns.add(c)
     // A connection that does not say who it is within 5 seconds is closed.
     c.timer = setTimeout(() => ws.terminate(), 5000)
@@ -173,18 +171,8 @@ export function remoteHost(hooks: Hooks) {
     )
     ws.on('error', () => ws.terminate())
     ws.on('close', () => {
-      clearTimeout(c.timer)
       pending.delete(ws)
-      share.conns.delete(c)
-      if (share.asking?.conn === c) {
-        clearTimeout(share.asking.timer)
-        share.asking = undefined
-      }
-      if (c.live) {
-        const sent = [...c.kinds].map(([k, n]) => `${k} ${n}`).join(', ')
-        hooks.audit(`remote: ${c.name} (${c.device}) disconnected; sent: ${sent || 'nothing'}`)
-        hooks.left(c.who, !!c.sized)
-      }
+      disconnected(share, c, hooks)
       hooks.changed()
     })
     send(c, { t: 'nonce', v: wire.VERSION, nonce: c.nonce })
@@ -203,15 +191,19 @@ export function remoteHost(hooks: Hooks) {
     address = to
   }
   function open(store: ReturnType<typeof hostStore>, to: string) {
-    return openListener(store, to, (path, ip, upgrade) => {
+    const full = () => pending.size >= 16
+    const phones = phoneDoor<Share>({
+      find: (path) => (shares.get(path)?.phone ? shares.get(path) : undefined),
+      full,
+      connect: (line, share, ip) => connect(line, share, ip, true),
+      audit: hooks.audit
+    })
+    return openListener(store, to, phones, (path, ip, upgrade) => {
       const share = shares.get(path)
-      if (!share || pending.size >= 16) {
+      if (!share || full()) {
         return false
       }
-      upgrade((ws) => {
-        pending.add(ws)
-        connect(ws, share, ip)
-      })
+      upgrade((ws) => connect(ws, share, ip))
       return true
     })
   }
@@ -257,6 +249,13 @@ export function remoteHost(hooks: Hooks) {
       return
     } else if (c.action === 'shareLink') {
       newLink(share, !c.force)
+    } else if (c.action === 'sharePhone') {
+      share.phone = c.text !== 'off'
+      hooks.audit(`remote: phones ${share.phone ? 'let in' : 'kept out'}`)
+      if (!share.phone) {
+        forgetPhones(share)
+        share.conns.forEach((x) => x.phone && drop(x, 'Phones were switched off there.', 'bye'))
+      }
     } else if (c.action === 'shareRights') {
       const rights: Rights = c.text === 'view' ? 'view' : 'full'
       share.rights = rights
@@ -270,8 +269,7 @@ export function remoteHost(hooks: Hooks) {
     } else if (c.action === 'shareRemove' && c.id) {
       delete store!.devices[c.id]
       for (const s of shares.values()) {
-        s.session.delete(c.id)
-        s.once.delete(c.id)
+        forgetDevice(s, c.id)
         s.conns.forEach((x) => x.device === c.id && drop(x, 'This device was removed.', 'bye'))
       }
       await store!.save()
@@ -279,7 +277,7 @@ export function remoteHost(hooks: Hooks) {
     }
     hooks.changed()
   }
-  const publish = (run: string, view: () => object) => publishView(byRun(run), view, shares)
+  const publish = (run: string, view: () => View) => publishView(byRun(run), view, shares)
   return {
     act,
     publish,

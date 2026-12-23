@@ -1,7 +1,14 @@
 import type { OnDelivery } from './news'
 import type { Hook } from './program-events'
+import type { Waited } from './waiter'
 export const DENY = Symbol('reload')
-type HookResult = string | void | typeof DENY | { deny: string }
+type HookResult =
+  | string
+  | void
+  | typeof DENY
+  | { deny: string }
+  | { allow: true }
+  | Waited
 const channels = new Map<string, (f: Hook) => Promise<HookResult>>()
 export function register(token: string, read: (f: Hook) => Promise<HookResult>) {
   let pending: Promise<HookResult> = Promise.resolve()
@@ -21,6 +28,10 @@ export async function signal(token: string | undefined, raw: string, delivered?:
     return
   }
   const note = await channel({ ...frame, delivered })
+  // A waiter is our own command, not a signal of the program: it gets the answer as it is.
+  if (frame.hook_event_name === 'DirectorWait') {
+    return note || undefined
+  }
   if (note === DENY) {
     return {
       hookSpecificOutput: {
@@ -35,11 +46,13 @@ export async function signal(token: string | undefined, raw: string, delivered?:
       hookSpecificOutput:
         typeof note === 'string'
           ? { hookEventName: frame.hook_event_name, additionalContext: note }
-          : {
-              hookEventName: frame.hook_event_name,
-              permissionDecision: 'deny',
-              permissionDecisionReason: note.deny
-            }
+          : 'deny' in (note as object)
+            ? {
+                hookEventName: frame.hook_event_name,
+                permissionDecision: 'deny',
+                permissionDecisionReason: (note as { deny: string }).deny
+              }
+            : { hookEventName: frame.hook_event_name, permissionDecision: 'allow' }
     }
   }
 }

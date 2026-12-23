@@ -1,6 +1,14 @@
 // On Windows, git in an Ubuntu folder runs in the one open Ubuntu shell: N calls, one process.
 import { execFileSync, spawn } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -36,7 +44,9 @@ vi.mock('./ubuntu-calls', async (actual) => {
   })
   return { ...real, guestRunner: () => runner, disposeGuestRunners: () => runner.dispose() }
 })
-import { git, project } from './copies'
+import { git } from './copies'
+import { inTheWay } from './copy-look'
+import { innerGitSearch } from './git-run'
 import { disposeGuestRunners } from './ubuntu-calls'
 
 let dir = ''
@@ -57,12 +67,42 @@ afterAll(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-it('20 git calls and a project look start one process, and no wsl.exe of their own', async () => {
+it('20 git calls start one process, and no wsl.exe of their own', async () => {
   for (let i = 0; i < 20; i++) {
     const r = await git(dir, 'rev-parse', '--show-toplevel')
     expect(r).toEqual({ code: 0, out: `${dir}\n`, error: '' })
   }
-  expect(await project(dir)).toMatchObject({ copies: true, top: dir, sub: '' })
   expect((await git(dir, 'cat-file', '-e', 'HEAD:nothing')).code).not.toBe(0)
   expect(count).toEqual({ loops: 1, direct: 0 })
 })
+
+it('a repository inside is found by one search in Ubuntu, and a doubt is no "no"', async () => {
+  const at = join(dir, "it's here")
+  const deep = join(at, 'a/b c/d')
+  mkdirSync(deep, { recursive: true })
+  mkdirSync(join(at, '.git/x/.git'), { recursive: true })
+  expect(await innerGitSearch(at)).toBe(false)
+  chmodSync(join(at, 'a'), 0)
+  expect(await innerGitSearch(at)).toBe(undefined)
+  chmodSync(join(at, 'a'), 0o755)
+  writeFileSync(join(deep, '.git'), 'gitdir: elsewhere')
+  expect(await innerGitSearch(at)).toBe(true)
+  expect(await innerGitSearch(join(dir, 'gone'))).toBe(undefined)
+  expect(await innerGitSearch('C:/work')).toBe(null)
+  expect(count).toEqual({ loops: 1, direct: 0 })
+})
+
+// The look reads /proc, which only Linux has; in the app it always runs in Ubuntu.
+it.skipIf(process.platform !== 'linux')(
+  'links and programs are looked at in that same shell',
+  async () => {
+    const at = join(dir, "copies/it's $(one)")
+    const other = join(dir, 'copies/two')
+    mkdirSync(at, { recursive: true })
+    mkdirSync(other)
+    expect(await inTheWay(at, [dir, at])).toBe(undefined)
+    symlinkSync(at, join(other, 'node_modules'))
+    expect(await inTheWay(at, [dir, at])).toBe(`${other}/node_modules leads into it`)
+    expect(count).toEqual({ loops: 1, direct: 0 })
+  }
+)

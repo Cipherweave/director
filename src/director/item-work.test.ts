@@ -41,14 +41,15 @@ describe('one current assignment survives turn boundaries', () => {
     restoreItemWork(board)
     expect(active()).toEqual(['item14'])
     manager.state = 'Idle'
-    expect(active()).toEqual(['item14'])
+    // An idle manager keeps its item, but nobody works on it now: no spinner.
+    expect(active()).toEqual([])
     area.checks[0].updated = 100
     const restored = JSON.parse(JSON.stringify(board)) as Board
     restoreItemWork(restored)
     expect(restored.nodes[0].workingItem).toBe('item14')
-    for (const state of ['Working', 'Idle', 'Waiting', 'Idle'] as const) {
+    for (const state of ['Working', 'Idle', 'Working', 'Idle'] as const) {
       manager.state = state
-      expect(active()).toEqual(['item14'])
+      expect(active()).toEqual(state === 'Working' ? ['item14'] : [])
     }
   })
   it('switches only on an item assignment and does not revive older items after handoff', () => {

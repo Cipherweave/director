@@ -1,12 +1,11 @@
 import { assess, capacity, fit, type Computer, type Side } from '../shared/agent-map/resources'
-import { FRESH, START_PEAK, type Start } from './room'
+import { FRESH, type Start } from './room'
 import { windows } from './runtime'
 import { startDisk } from './start-disk'
 import type { Chat, Sample, View } from './shared'
 import { teamOf, type Preferences } from './preferences'
 import { startReading, measure } from './usage'
 import { rooms } from './room-state'
-import { roomFor } from './start-queue'
 
 export class CapacityError extends Error {}
 
@@ -30,10 +29,7 @@ export async function projectRoom(view: View, sample: Sample) {
   applyTeam(view.settings)
   const now = Date.now()
   const stale = now - (sample.memoryAt ?? sample.at) > FRESH
-  const need = rooms.need({ project: view.folder, side: sideOf(view.wsl, sample) }, now)
-  if (view.available.includes('codex')) {
-    need.peak = START_PEAK
-  }
+  const need = rooms.need({ project: view.folder, side: sideOf(view.wsl, sample) })
   const data = { ...sample, disk: disk || sample.disk }
   return {
     ...data,
@@ -70,19 +66,19 @@ export async function checkStart(
       ? 'Waiting for a memory reading.'
       : manual
         ? capacity(sample, rooms.flying(), start)
-        : fit(sample, rooms.need(start, now)).why
+        : fit(sample, rooms.need(start)).why
   if (reason && !(manual && (force || reason.startsWith('Waiting')))) {
     throw new CapacityError(
       disk && reason.includes('disk space') ? `${reason} Check ${disk.folder}.` : reason
     )
   }
   // No wait between the look and the place taken: two starts at once never share one place.
-  const slot = sample ? rooms.start(start, now, sample.at) : undefined
+  const slot = sample ? rooms.start(start, now) : undefined
   // The room it tells is what is left after this start.
   return (
     sample && {
       ...sample,
-      ...assess(sample, rooms.need({ ...start, id: undefined }, now)),
+      ...assess(sample, rooms.need({ ...start, id: undefined })),
       slot,
       side: start.side
     }
@@ -108,7 +104,7 @@ export async function queuedReason(returning: boolean, view: View, n: Chat) {
     side: sideOf(view.wsl, data)
   }
   const sample = returning ? { ...data, limits: [] } : data
-  return fit(sample, rooms.need(who, Date.now())).why
+  return fit(sample, rooms.need(who)).why
 }
 
 export async function capacityNow(codex = true) {
@@ -116,15 +112,10 @@ export async function capacityNow(codex = true) {
   if (!sample?.memory) {
     return 'reading'
   }
-  const data = roomFor({ ...sample, limits: [] }, codex)
+  const agent = codex ? 'codex' : 'claude'
+  const data = assess({ ...sample, limits: [] }, rooms.need({ agent }))
   if (data.room) {
     return ''
   }
-  return /app load/.test(data.reason)
-    ? 'app load'
-    : /processor/.test(data.reason)
-      ? 'processor time'
-      : /disk/.test(data.reason)
-        ? 'disk space'
-        : 'memory'
+  return /disk/.test(data.reason) ? 'disk space' : 'memory'
 }

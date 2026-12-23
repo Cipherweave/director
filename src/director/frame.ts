@@ -35,7 +35,8 @@ export type Frame = {
       query?: string
     }
     command?: string
-    turn?: { status?: string }
+    turn?: { id?: string; status?: string }
+    threadId?: string
     tokenUsage?: { last?: { totalTokens?: number }; modelContextWindow?: number }
   } & Parameters<typeof observe>[1]
   error?: { message: string }
@@ -71,6 +72,8 @@ export type Event = {
   reported?: Chat['reported']
   conversation?: string
   user?: string
+  /** While a chat is reloaded: the prompt exactly as the program says it got it. */
+  received?: string
   /** A turn began with words the person did not type: another agent's, or the program's own. */
   woken?: boolean
   /** A command of the program itself ran: it is done and no turn came of it. */

@@ -1,4 +1,4 @@
-import { beforeAll, expect, it } from 'vitest'
+import { beforeAll, expect, it, vi } from 'vitest'
 import type { View } from './shared'
 import type { Event } from './frame'
 import type * as Workers from './workers'
@@ -6,6 +6,12 @@ import type * as Native from './native'
 import type * as Stream from './stream'
 import type * as Hooks from './session-hooks'
 import type * as Events from './program-events'
+import type * as Capacity from './capacity'
+
+vi.mock('./capacity', async (actual) => ({
+  ...(await actual<typeof Capacity>()),
+  checkStart: async () => ({ slot: 1 })
+}))
 
 let makeChat: typeof Workers.makeChat
 let nativeEvents: typeof Native.nativeEvents
@@ -53,7 +59,11 @@ it('chat arrival and child lifecycle facts replace stale map signs and placement
       })
     )
   try {
-    await hook('PreToolUse', { tool_name: 'spawn_agent', tool_input: { task: 'Review' } })
+    await hook('PreToolUse', {
+      tool_use_id: 'review',
+      tool_name: 'spawn_agent',
+      tool_input: { task: 'Review' }
+    })
     await hook('SubagentStart', { agent_id: child })
     const helper = view.board.nodes.find((n) => n.observed === child)!
     expect([helper?.name, helper?.parent, helper?.state]).toEqual(['Review', manager.id, 'Working'])

@@ -12,6 +12,9 @@ import { toolStart } from './activity'
 export type Hook = {
   delivered?: OnDelivery
   hook_event_name: string
+  /** A waiter's calls only: when it began, and the signal that began it. */
+  born?: number
+  from?: string
   session_id: string
   event_id?: string
   turn_id?: string

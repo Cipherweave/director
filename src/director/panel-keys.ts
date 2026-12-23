@@ -1,4 +1,5 @@
 import { useEffect } from 'react'
+import { held, onMac } from './mac-keys'
 import { getPrefs, setZoom, stepZoom, zoomOf, type PanelId } from './panel-prefs'
 
 const where: [string, PanelId][] = [
@@ -30,7 +31,7 @@ export function usePanelKeys() {
     let sum = 0
     const move = (e: PointerEvent) => (under = { x: e.clientX, y: e.clientY })
     const key = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || free()) {
+      if (!(held(e) || (e.metaKey && !onMac())) || e.altKey || free()) {
         return
       }
       const way = '=+'.includes(e.key) ? 1 : '-_'.includes(e.key) ? -1 : e.key === '0' ? 0 : 2

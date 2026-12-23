@@ -1,15 +1,7 @@
-import { Button } from '@/components/ui/button'
 import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
 import { Picker } from './Picker'
 import { command, report } from './client'
-import {
-  AUTOMATIC_LINE,
-  FIRST_PUSH,
-  initial,
-  teamOf,
-  type Preferences,
-  type TeamMode
-} from './preferences'
+import { AUTOMATIC_LINE, initial, teamOf, type Preferences, type TeamMode } from './preferences'
 
 const LABELS: Record<TeamMode, string> = {
   automatic: 'Automatic',
@@ -22,7 +14,7 @@ const KEEPS = [0, 5, 10, 15, 20, 30, 50]
 function change(s: Preferences, patch: Partial<Preferences>) {
   void command({ action: 'settings', settings: { ...s, ...patch } }).catch(report)
 }
-/** The three-way switch with its two numbers. Used by Settings and by the first-push notice. */
+/** The three-way switch with its two numbers. Used by Settings. */
 export function TeamChoice({ s = initial }: { s?: Preferences }) {
   const t = teamOf(s)
   return (
@@ -68,23 +60,5 @@ export function TeamSize({ s }: { s?: Preferences }) {
       <TeamChoice s={s} />
       <p>{AUTOMATIC_LINE}</p>
     </section>
-  )
-}
-/**
- * Said once, at the first push. Part F sets `show` (the first push has happened); the saved flag
- * `teamTold` makes it never come back after "Got it".
- */
-export function FirstPush({ s = initial, show }: { s?: Preferences; show?: boolean }) {
-  if (!show || s.teamTold) {
-    return null
-  }
-  return (
-    <div role="status" className="mb-3 grid min-w-0 gap-2 whitespace-normal">
-      <p>{FIRST_PUSH}</p>
-      <TeamChoice s={s} />
-      <Button size="sm" className="justify-self-end" onClick={() => change(s, { teamTold: true })}>
-        Got it
-      </Button>
-    </div>
   )
 }

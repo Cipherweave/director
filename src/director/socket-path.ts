@@ -1,12 +1,13 @@
 import { mkdtempSync, rmdirSync, writeFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 
-const socketLimit = 107
+const mac = process.platform === 'darwin'
+const socketLimit = mac ? 103 : 107
 
 export function withShortSocketTemp<T>(run: () => T): T {
   const temp = process.env.TMPDIR
   if (
-    process.platform !== 'linux' ||
+    process.platform === 'win32' ||
     !temp ||
     Buffer.byteLength(join(temp, 'scoped_dirXXXXXX', 'SingletonSocket')) <= socketLimit
   ) {
@@ -21,7 +22,7 @@ export function withShortSocketTemp<T>(run: () => T): T {
 }
 
 export function shortSocket(path: string) {
-  if (process.platform !== 'linux' || Buffer.byteLength(path) <= socketLimit) {
+  if (process.platform === 'win32' || Buffer.byteLength(path) <= socketLimit) {
     return { path }
   }
   const dir = mkdtempSync('/tmp/director-')

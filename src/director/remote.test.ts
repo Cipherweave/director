@@ -206,6 +206,20 @@ describe('what a guest may send and get', () => {
             computer: { TOKEN: 'SECRET-ENV' },
             nativeCheck: { command: 'SECRET-COMMAND' },
             notes: ['SECRET-NOTE'],
+            owed: [{ lines: ['SECRET-OWED'] }],
+            since: { 'SECRET-SINCE': 1 },
+            waitingSince: { 'SECRET-WAITING': 1 },
+            answers: [{ text: 'SECRET-ANSWER', at: 1 }],
+            brief: 'SECRET-BRIEF',
+            futurePrivate: 'SECRET-FUTURE',
+            first: { text: 'SECRET-FIRST' },
+            queued: [
+              { from: 'Director', text: 'SECRET-QUEUED', at: 1 },
+              { from: 'You', text: 'my next message', at: 2 }
+            ],
+            outgoing: { from: 'Manager', text: 'SECRET-OUTGOING' },
+            deferred: { text: 'SECRET-DEFERRED', returning: true, files: [] },
+            task: { state: 'open', at: 1, wish: { spec: 'SECRET-WISH', text: 'SECRET-TASK' } },
             transcript: { session: 's', path: '/SECRET-TRANSCRIPT' },
             history: { session: 's', path: '/SECRET-HISTORY', end: 4 }
           }
@@ -215,6 +229,7 @@ describe('what a guest may send and get', () => {
     const text = JSON.stringify(cleanView(full))
     expect(text).not.toContain('SECRET')
     expect(text).toContain('shown')
+    expect(text).toContain('my next message')
     expect(cleanView(full).board.nodes[0].history).toEqual({ session: 's', end: 4, path: '' })
   })
 })
@@ -288,11 +303,11 @@ describe('on a Windows computer', () => {
       ]
     }
     expect(listAddresses(cards)).toEqual([
-      { address: '172.19.112.1', label: '172.19.112.1 (vEthernet (WSL (Hyper-V firewall)))' },
-      { address: '172.28.0.1', label: '172.28.0.1 (vEthernet (Default Switch))' },
       { address: '192.168.1.20', label: '192.168.1.20 (Wi-Fi)' },
       { address: '100.101.102.103', label: '100.101.102.103 (Tailscale)' },
       { address: '10.0.0.5', label: '10.0.0.5 (Old system)' },
+      { address: '172.19.112.1', label: '172.19.112.1 (vEthernet (WSL (Hyper-V firewall)))' },
+      { address: '172.28.0.1', label: '172.28.0.1 (vEthernet (Default Switch))' },
       { address: '127.0.0.1', label: '127.0.0.1 (this computer only)' }
     ])
     for (const none of [undefined, null, {}, [], 'x', 7]) {

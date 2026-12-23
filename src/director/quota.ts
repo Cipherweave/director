@@ -3,9 +3,33 @@ import { writeLatest } from './file-writer'
 import { readdirSync, readFileSync } from 'node:fs'
 import { root, guestHome, terminalHome } from './runtime'
 import { quotaReader } from './limits'
-import { claudeSeenAt, snapshot, restoreLimits, statusFedAt } from './usage'
+import { claudeSeenAt, doubtClaude, snapshot, restoreLimits } from './usage'
+import { claudePace } from '../main/memory/map-limits'
+import { teamOf } from './preferences'
 import type { Program, View } from './shared'
 import type { provider } from './provider'
+
+/**
+ * Each check of Claude's limits reads gigabytes of saved chats: often enough to fill the computer's
+ * memory again and again. In between, the status lines of running agents bring the numbers.
+ */
+/** A window's new numbers did not come yet, or checks keep failing. */
+const NEAR = 5 * 60000
+/** How long to wait after a check of Claude made at `last`. A window that started again since: no wait. */
+function claudeWait(last: number, now: number, keep: number) {
+  const known = snapshot('claude')
+  const windows = [known?.session, known?.weekly, ...(known?.buckets ?? [])].filter((w) => !!w)
+  const over = windows.filter((w) => w.resetsAt != null && w.resetsAt <= now)
+  if (over.some((w) => w.resetsAt! > last)) {
+    return 0
+  }
+  const least = Math.min(100, ...windows.map((w) => 100 - w.usedPercent))
+  const pace = Math.min(over.length ? NEAR : Infinity, claudePace(least, keep) * 60000)
+  const renewals = windows.flatMap((w) =>
+    w.resetsAt != null && w.resetsAt > now ? w.resetsAt : []
+  )
+  return Math.min(pace, ...renewals.map((at) => at + 1000 - last))
+}
 
 type Cache = { folder?: string; at?: number; error?: string; data?: ReturnType<typeof snapshot> }
 
@@ -72,13 +96,13 @@ export function automaticLimits(
   // Right after a start every agent opens at once and a reading may not come through: soon again.
   const soon: Record<string, number> = {}
   const retry: Record<string, number> = {}
+  /** An agent was told its limit is reached: the numbers here are too old, however young. */
+  const hits = new Set<string>()
   function request(agent: Program, force = false) {
-    // Claude answers `/usage` for free, so it is asked more often than the setting says: every
-    // minute while it works and its status line brings no numbers of its own.
-    const fed = Date.now() - statusFedAt() < 60000
-    const busy = view.board.nodes.some((n) => n.agent === 'claude' && n.state === 'Working')
-    const cooldown =
-      (agent === 'claude' ? (busy && !fed ? 1 : 3) : (view.settings?.minutes ?? 5)) * 60000
+    const wait = (last: number, now: number) =>
+      agent === 'claude'
+        ? claudeWait(last, now, teamOf(view.settings).keep)
+        : (view.settings?.minutes ?? 5) * 60000
     const pending = active.get(agent)
     if (pending) {
       return pending
@@ -90,10 +114,15 @@ export function automaticLimits(
     const status = ((view.quotas ??= {})[agent] ??= {})
     const last = entry.at
     const now = Date.now()
-    const seen = now - claudeSeenAt()
-    if (agent === 'claude' && seen >= 0 && seen < 60000) {
-      // Every number is younger than a minute: no program is started for them.
-      later(now + 60000 - seen)
+    const cooldown = wait(last ?? 0, now)
+    const seen = now - claudeSeenAt(force)
+    // Every number is younger than a minute: no program is started for them. For the person's own
+    // Refresh that means every one, also a model's own. A limit an agent has hit is looked at a
+    // minute after the last check, whatever the agents bring.
+    const fresh = hits.has(mode + agent) ? now - (last ?? 0) : seen
+    const again = now >= (retry[mode + agent] ?? Infinity)
+    if (agent === 'claude' && !again && seen >= 0 && fresh >= 0 && fresh < 60000) {
+      later(now + 60000 - fresh)
       return Promise.resolve(true)
     }
     // After a restart, or at the person's own Refresh, the saved wait does not count.
@@ -101,13 +130,15 @@ export function automaticLimits(
     asked.add(mode + agent)
     if (
       !force &&
-      !(now >= (retry[mode + agent] ?? Infinity)) &&
+      !hits.has(mode + agent) &&
+      !again &&
       !(first && (entry.error || now - (entry.data?.updatedAt ?? 0) > 60000)) &&
       last != null &&
       now >= last &&
       now - last < cooldown
     ) {
-      later(last + cooldown)
+      // A status line may bring the plan near its end meanwhile: looked at again before that.
+      later(Math.min(last + cooldown, now + NEAR))
       status.error = entry.error
       status.next = last + cooldown
       return Promise.resolve(!!entry.data && !entry.error)
@@ -122,8 +153,8 @@ export function automaticLimits(
     }
     entry.at = now
     delete retry[mode + agent]
-    later(now + cooldown)
-    status.next = now + cooldown
+    hits.delete(mode + agent)
+    status.next = now + wait(now, now)
     status.busy = true
     status.error = undefined
     persist()
@@ -137,7 +168,8 @@ export function automaticLimits(
         entry.data = snapshot(agent)
         entry.error = undefined
         status.failed = undefined
-        soon[selected + agent] = 3
+        // One quick try again when a later one fails.
+        soon[selected + agent] = 2
         return true
       })
       .catch((err: unknown) => {
@@ -155,7 +187,9 @@ export function automaticLimits(
                 : 'Waiting for the first reading.'
         status.failed = !!entry.data && !entry.error
         const tries = (soon[selected + agent] = (soon[selected + agent] ?? 0) + 1)
-        const wait = tries <= 3 && !message.startsWith('Sign in') ? 10000 : 60000
+        // Claude's check is a heavy one, and a failed one no less: after three tries it waits longer.
+        const pause = message.startsWith('Sign in') || agent !== 'claude' ? 60000 : NEAR
+        const wait = tries <= 3 && !message.startsWith('Sign in') ? 10000 : pause
         // Its own moment: how long the normal wait is may change until then.
         retry[selected + agent] = Date.now() + wait
         later(Date.now() + wait)
@@ -167,7 +201,9 @@ export function automaticLimits(
         status.busy = false
         // The wait counts from the answer: a slow computer is not asked without a pause.
         entry.at = Date.now()
-        later(entry.at + cooldown)
+        later(
+          entry.at + (hits.has(selected + agent) ? 60000 : Math.min(NEAR, wait(entry.at, entry.at)))
+        )
         status.error = entry.error
         persist()
         if (selected !== mode) {
@@ -235,6 +271,19 @@ export function automaticLimits(
     status: () => view.quotas,
     request,
     refresh,
+    /** The program said the limit is reached: asked now, or as soon as the last answer is a minute old. */
+    reached(agent: Program) {
+      const now = Date.now()
+      const known = snapshot('claude')?.buckets?.some(
+        (b) => b.usedPercent >= 100 && (b.resetsAt ?? 0) > now
+      )
+      // Shown as used up already: every further message would only start the same heavy check.
+      if (agent === 'claude' && !known) {
+        hits.add(mode + agent)
+        doubtClaude()
+        void request(agent)
+      }
+    },
     stop() {
       clearTimeout(timer)
     }

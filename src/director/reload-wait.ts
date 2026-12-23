@@ -1,6 +1,7 @@
 // Reload never cuts off working helpers. A program's own sub agents and background tasks live
 // inside its process and would die with it, so while any is working Reload waits for them, or
 // stops them only when the person says so.
+import type { BoardIndex } from './board-index'
 import type { Chat, View } from './shared'
 
 type Row = Pick<Chat, 'id' | 'parent' | 'observed' | 'state' | 'archived' | 'retired'>
@@ -22,6 +23,42 @@ export function sessionHelpers<T extends Row>(nodes: T[], n: Pick<Chat, 'id'>): 
 /** Those of them still working: a reload now would cut these off. */
 export function workingHelpers<T extends Row>(nodes: T[], n: Pick<Chat, 'id'>): T[] {
   return sessionHelpers(nodes, n).filter((x) => x.state === 'Working' && !x.archived && !x.retired)
+}
+
+// A read batch has its own index object, so nothing here outlives the batch.
+const batches = new WeakMap<BoardIndex, Map<string, Chat[]>>()
+
+/**
+ * workingHelpers over the index's observed agents, worked out for every agent in one pass:
+ * asking it agent by agent searched the whole list again each time and froze the app.
+ */
+export function batchWorkingHelpers(index: BoardIndex, n: Pick<Chat, 'id'>): Chat[] {
+  let working = batches.get(index)
+  if (!working) {
+    batches.set(index, (working = new Map()))
+    // For each agent, the agents it lives inside so far: sessionHelpers' `inside`, turned round.
+    const insideOf = new Map<string, Set<string>>()
+    for (const x of index.observed) {
+      if (!x.parent) {
+        continue
+      }
+      const above = new Set(insideOf.get(x.parent)).add(x.parent)
+      const known = insideOf.get(x.id) ?? new Set<string>()
+      for (const id of above) {
+        known.add(id)
+        if (x.state === 'Working' && !x.archived && !x.retired) {
+          const list = working.get(id)
+          if (list) {
+            list.push(x)
+          } else {
+            working.set(id, [x])
+          }
+        }
+      }
+      insideOf.set(x.id, known)
+    }
+  }
+  return working.get(n.id) ?? []
 }
 
 export const helpersText = (count: number) =>
@@ -64,6 +101,8 @@ export function reloadGate(
       if (n.reloading) {
         return { waiting: true, helpers: workingHelpers(view.board.nodes, n).length }
       }
+      // The person asked: earlier cancelled tries no longer count.
+      n.reloadTries = undefined
       if (mode === 'cancel') {
         n.reloadWhenFree = undefined
         update()
@@ -84,22 +123,6 @@ export function reloadGate(
     /** Called on the app's regular sweep: reload the sessions whose helpers have all finished. */
     tick() {
       for (const n of view.board.nodes) {
-        // Repeated failures are evidence of decline; a compaction alone is normal.
-        if (
-          n.kept &&
-          !n.archived &&
-          !n.closing &&
-          !n.removed &&
-          !n.retired &&
-          !n.held &&
-          !n.reloadWhenFree &&
-          !n.reloading &&
-          !n.reloadError &&
-          ((n.health?.failed ?? 0) >= 3 || (n.health?.reopened ?? 0) >= 2)
-        ) {
-          n.reloadWhenFree = true
-          update()
-        }
         if (!n.reloadWhenFree) {
           continue
         }

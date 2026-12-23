@@ -1,15 +1,17 @@
 import { createServer } from 'node:https'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { pem } from './remote-cert'
 import { FRAME } from './remote-wire'
 
 /**
  * The one door of the host: TLS 1.3 only, on the chosen address and a port the system picks.
- * It answers nothing but a WebSocket for a share that is on; a slow or silent caller is cut.
+ * It answers a WebSocket for a share that is on, and a phone where the person let phones in. A slow or silent caller is cut.
  */
 export async function openListener(
   store: { key: string; certificate: string },
   to: string,
+  phones: (req: IncomingMessage, res: ServerResponse) => boolean,
   accept: (share: string, ip: string, upgrade: (then: (ws: WebSocket) => void) => void) => boolean
 ) {
   const server = createServer({
@@ -24,7 +26,11 @@ export async function openListener(
   // A caller that says nothing at all is cut too; a socket that became a WebSocket is exempt.
   server.timeout = 5000
   server.maxConnections = 24
-  server.on('request', (_req, res) => res.writeHead(404).end())
+  server.on('request', (req, res) => {
+    if (!phones(req, res)) {
+      res.writeHead(404).end()
+    }
+  })
   server.on('tlsClientError', () => undefined)
   const sockets = new WebSocketServer({ noServer: true, maxPayload: FRAME })
   server.on('upgrade', (req, socket, head) => {

@@ -1,18 +1,20 @@
 import { candidateStart, replacement } from './handover-start'
 import { randomUUID } from 'node:crypto'
+import { roleFor } from '../shared/agent-map/roles'
 import { roleText } from './runtime'
 import { provider, type Event } from './provider'
 import type { Chat, View } from './shared'
 import { hooksOf } from './hooks'
 import { unsafe, workingHelpers } from './reload-wait'
 import { clearAttempts } from './health'
-import { nativeEvents } from './native'
-import { reflect, properties } from './stream'
+import { properties } from './stream'
+import { callerMark } from './heavy-owner'
 import { record } from './handover-record'
-import { answer, duties, notesOf, handoverFailed as failed } from './readback'
+import { noteTaker, WORKING_AGAIN } from './handover-during'
+import { answer, duties, sameWords, handoverFailed as failed, type Notes } from './readback'
 
 type Client = ReturnType<typeof provider>
-type Host = {
+export type Host = {
   swaps: Map<string, (reason?: string) => void>
   preparing: Map<string, (e: Event) => void>
   verify: () => void
@@ -25,7 +27,9 @@ type Host = {
   root: string
 }
 
-export const WORKING_AGAIN = 'working'
+/** A reload that new work keeps cancelling stops here and says so. */
+const TRIES = 3
+const ROOM_WAIT = 600000
 
 export function reload(n: Chat, host: Host, options?: View['preference'], stop = false) {
   const { swaps, preparing, clients, view, update } = host
@@ -56,8 +60,16 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     finish()
     launch?.cancel()
     fresh?.stop()
-    if (reason === WORKING_AGAIN && !options && n.conversation === original) {
+    const again = reason === WORKING_AGAIN && !options && n.conversation === original
+    if (again) {
+      n.reloadTries = (n.reloadTries ?? 0) + 1
+    }
+    if (again && n.reloadTries! < TRIES) {
       n.reloadWhenFree = true
+    } else if (again) {
+      n.reloadTries = undefined
+      n.reloadError =
+        'Reload cancelled. New work kept starting while it ran. Press Reload when this chat is quiet.'
     } else {
       n.reloadError = `Reload cancelled. ${reason}`
     }
@@ -73,12 +85,8 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     }
   }
   const folder = n.folder || view.folder
-  const role = roleText(
-    n.depth === 0 ? view.roles.director : view.roles.manager,
-    folder,
-    options?.agent ?? n.agent
-  )
-  async function transfer(notes: NonNullable<ReturnType<typeof notesOf>>) {
+  const role = roleText(roleFor(view.roles, n), folder)
+  async function transfer(notes: Notes) {
     preparing.delete(n.id)
     n.reloading = 'Checking the handover'
     try {
@@ -99,7 +107,9 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         set: (obj, key, value) => Reflect.set(committed ? n : obj, key, value)
       })
       const read = answer()
+      const prompt = n.interactive ? check.prompt : [role, check.prompt].filter(Boolean).join('\n')
       let verified = false
+      let arrived = false
       function event(e: Event) {
         if (committed) {
           if (clients.get(n.id) === fresh) {
@@ -110,7 +120,8 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         if (!active()) {
           return
         }
-        if (failed(e) || (verified && (e.user || e.woken || e.screenState === 'busy'))) {
+        // Its screen may still show the finished turn for a moment: only new words mean new work.
+        if (failed(e) || (verified && (e.user || e.woken))) {
           return cancel('The new chat could not complete verification.')
         }
         if (e.conversation) {
@@ -126,10 +137,24 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         if (e.connectors) {
           candidate.connectors = e.connectors
         }
+        if (e.received != null) {
+          // The program's own word for what it was given: every part of the notes is in it.
+          if (!sameWords(e.received, prompt)) {
+            return cancel('Part of the notes did not reach the new chat.')
+          }
+          arrived = true
+        }
         const reply = read(e)
         if (reply !== undefined) {
-          if (verified || !reply || !check.matches(reply) || !candidate.conversation) {
-            return cancel('The new chat did not repeat the handover correctly.')
+          if (
+            verified ||
+            !reply ||
+            !check.matches(reply) ||
+            !candidate.conversation ||
+            // A terminal can lose typed text; the app interface takes a message whole or not at all.
+            (n.interactive && !arrived)
+          ) {
+            return cancel('The new chat did not confirm its notes.')
           }
           verified = true
         }
@@ -161,6 +186,8 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           health: candidate.health,
           mapUnavailable: candidate.mapUnavailable,
           tasks: candidate.tasks,
+          callers: callerMark(fresh.token),
+          step: undefined,
           swapped: Date.now(),
           reloading: undefined,
           restored: false,
@@ -183,6 +210,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           return cancel('Could not save the new chat.')
         }
         clearAttempts(n)
+        n.reloadTries = undefined
         launch!.commit(n.id, fresh)
         committed = true
         finish()
@@ -191,6 +219,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         host.release(n)
         host.deliver(n)
       }
+      let waiting = false
       launch = candidateStart(
         view,
         candidate,
@@ -205,13 +234,13 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           fresh = provider(
             folder,
             target,
-            n.interactive ? check.prompt : [role, check.prompt].filter(Boolean).join('\n'),
+            prompt,
             event,
             undefined,
             role,
             [],
             hooksOf(view, n, update),
-            view.settings?.codexAutoReview !== false
+            view.settings?.codexAutoReview
           )
           return fresh
         },
@@ -219,6 +248,15 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         () => {
           if (candidate.coming === 'queued') {
             n.reloading = candidate.line
+            // Waiting for room is not silence: the new chat has not been asked anything yet.
+            if (!waiting) {
+              waiting = true
+              clearTimeout(timer)
+              timer = setTimeout(() => {
+                const why = candidate.line.replace(/^Queued\. /, '')
+                cancel(`The new chat could not start. ${why}`)
+              }, ROOM_WAIT)
+            }
           }
           update()
         }
@@ -227,80 +265,31 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
       cancel('Could not save the handover or start the program.')
     }
   }
-  const collect = answer()
-  let notes: ReturnType<typeof notesOf>
+  const slow = () => cancel('The old chat did not finish the handover.')
   swaps.set(n.id, cancel)
   n.reloadError = undefined
   n.reloadWhenFree = undefined
   n.reloading = 'Collecting open work'
+  const take = noteTaker(
+    n,
+    current,
+    cancel,
+    () => {
+      clearTimeout(timer)
+      timer = setTimeout(slow, 150000)
+    },
+    (notes) => void transfer(notes)
+  )
   preparing.set(n.id, (e) => {
-    if (!active()) {
-      return
-    }
-    if (e.screenState) {
-      n.ready = e.screenState === 'ready'
-    }
-    if (failed(e) || e.woken || (e.user && e.user !== duties)) {
-      return cancel('The old chat could not finish the handover.')
-    }
-    const reply = collect(e)
-    if (reply !== undefined) {
-      notes = reply ? notesOf(reply) : undefined
-      if (!notes) {
-        return cancel('The old chat did not confirm its work was saved.')
-      }
-    }
-    if (notes && (!n.interactive || e.screenState === 'ready')) {
-      void transfer(notes)
+    if (active()) {
+      take(e)
     }
   })
-  timer = setTimeout(() => cancel('The old chat did not finish the handover.'), 150000)
+  timer = setTimeout(slow, 150000)
   try {
     update()
     current.ask(duties)
   } catch {
     cancel('Could not request the handover.')
   }
-}
-
-// Only the old session's own handover turn is private. New work cancels the swap.
-export function duringReload(
-  n: Chat,
-  e: Event,
-  swaps: Host['swaps'],
-  preparing: Host['preparing'],
-  view: View,
-  update: Host['update']
-) {
-  const cancel = swaps.get(n.id)
-  if (!cancel) {
-    return false
-  }
-  const draft = preparing.get(n.id)
-  if (
-    e.failure ||
-    e.cleared ||
-    e.question ||
-    e.woken ||
-    (e.user != null && (!draft || e.user !== duties))
-  ) {
-    cancel(e.failure || e.cleared ? 'The session changed.' : WORKING_AGAIN)
-    return false
-  }
-  if (!draft) {
-    if (e.note || e.say || e.delta || e.screenState === 'busy') {
-      cancel(WORKING_AGAIN)
-    }
-    return false
-  }
-  if (e.screenState === 'waiting' || e.screenState === 'unsent') {
-    reflect(view, n, e)
-  }
-  properties(n, e)
-  if (e.native) {
-    nativeEvents(n, view, e.native, update)
-  }
-  draft(e)
-  update()
-  return true
 }

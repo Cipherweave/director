@@ -32,6 +32,8 @@ export type AgentNode = {
   attached?: boolean
   /** Why it ended before its work was finished, in words. */
   stopped?: string
+  /** Its own heavy step (a build, a test) that goes on, or waits for its turn, without it. */
+  step?: { name: string; waiting: boolean }
   /** Queued, or resting by the app: what it waits for, in words. */
   waitsFor?: string
   /** Time spent working so far, and since when it has been working now: the row's timer. */
@@ -56,10 +58,10 @@ export type MapCheck = {
   assignee?: string
   /** The helpers started for it. It is worked on exactly while one of them works. */
   given?: string[]
-  /** Made by the app from the task of a helper no item was named for. */
-  auto?: boolean
   why?: string
   doneWhen?: string
+  /** Explicit failure and its reason, kept until work begins again or finishes. */
+  failed?: string
   progress?: string
   files?: string
   proof?: string
@@ -67,6 +69,8 @@ export type MapCheck = {
   ready?: boolean
   /** Tested build waiting for install; then waiting for its owner to confirm. */
   builtIn?: string
+  /** When work on it began. Never cleared: a begun row does not look untouched again. */
+  started?: number
   installedIn?: string
   /** Who did it, and what it said word for word: how it was checked, where the person has it. */
   maker?: string
@@ -81,6 +85,9 @@ export type MapCheck = {
   marked?: number
   /** Nobody can go on with it now: a person is needed ("Sam: the price"). */
   waits?: string
+  /** Who set the wait and when. It stands until an agent clears it or marks the row anew. */
+  waitsBy?: string
+  waitsAt?: number
   /** The words of the item that comes first. */
   after?: string
   /** From an older version: taken once, then left for another item. Reads as open. */
@@ -94,7 +101,16 @@ export type MapCheck = {
  * What the list shows for an item. asks = waits for an answer of the person; ready = finished,
  * the agent above checks it; update = finished and checked, goes out later; done needs proof.
  */
-export type ItemMark = 'open' | 'doing' | 'asks' | 'ready' | 'update' | 'confirm' | 'done'
+export type ItemMark =
+  | 'open'
+  | 'failed'
+  | 'started'
+  | 'doing'
+  | 'asks'
+  | 'ready'
+  | 'update'
+  | 'confirm'
+  | 'done'
 export type MapArea = { id: string; name: string; manager?: string; checks: MapCheck[] }
 export type AgentBoard = {
   run: string

@@ -1,3 +1,4 @@
+import { outputOf } from './hook-answer-fixture'
 import { describe, expect, it, vi } from 'vitest'
 import { afterEnd, ended, listeners, notices } from './notices'
 import { quoted } from './quoted'
@@ -52,7 +53,7 @@ describe('telling the parent', () => {
         batch.forEach((cb) => cb(ok))
       }
       const hook = async (hook_event_name: string, agent_id?: string) =>
-        (
+        outputOf(
           await signal(
             'test',
             JSON.stringify({
@@ -64,7 +65,7 @@ describe('telling the parent', () => {
               receipts.push(cb)
             }
           )
-        )?.hookSpecificOutput
+        )
       try {
         expect(await hook('PermissionRequest')).toBeUndefined()
         expect(await hook('PostToolUse', 'child')).toBeUndefined()

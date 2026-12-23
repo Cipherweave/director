@@ -1,4 +1,5 @@
 import { useEffect, useState, type PointerEvent } from 'react'
+import { onMac } from './mac-keys'
 import { bridge, command, report, send } from './client'
 
 const shape = {
@@ -35,6 +36,9 @@ export function Caption() {
     void command<boolean>({ action: 'window' }).then(set).catch(report)
     return bridge.maximized(set)
   }, [])
+  if (onMac()) {
+    return null
+  }
   const labels = ['Minimise', max ? 'Restore' : 'Maximise', 'Close'] as const
   return (
     <>

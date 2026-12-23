@@ -4,16 +4,24 @@ import { join } from 'node:path'
 import { providerPath } from './runtime'
 import { buildHandover } from './handover-data'
 import { conversation } from './transcript-turns'
-import { assignments, challenge, duties, type notesOf } from './readback'
+import { progressText } from './progress-note'
+import { assignments, duties, reloadNote, reloadText, sameWords, type Notes } from './readback'
 import type { Chat, View } from './shared'
 import { isDeepStrictEqual } from 'node:util'
+
+/** Who does what. Who is busy right now and how far along moves all the time in a working team. */
+const duty = ({ tasks, helpers, ...facts }: ReturnType<typeof assignments>) => ({
+  ...facts,
+  tasks: tasks.map(({ section, text, owner }) => ({ section, text, owner })),
+  helpers: helpers.map(({ name, parent, item, job }) => ({ name, parent, item, job }))
+})
 
 export async function record(
   view: View,
   n: Chat,
   root: string,
   next: string,
-  notes: NonNullable<ReturnType<typeof notesOf>>,
+  notes: Notes,
   model?: string
 ) {
   const folder = n.folder || view.folder
@@ -22,8 +30,8 @@ export async function record(
     .filter((m) => !m.tool && !m.note && !m.speed && m.text.trim())
     .map(({ from, text, at }) => ({ from, text, at }))
   const all = source?.turns.length ? source.turns : chat
-  const asked = all.findLastIndex((t) => t.text === duties)
-  const turns = asked === -1 ? all : all.slice(0, asked)
+  const asked = all.findLastIndex((t) => sameWords(t.text, duties))
+  const turns = (asked === -1 ? all : all.slice(0, asked)).filter((t) => !reloadText(t.text))
   const file = join(root, `handover-${next}.json`)
   const history = join(root, `history-${next}.json`)
   const settings = { mode: 0o600, flag: 'wx', flush: true }
@@ -36,18 +44,25 @@ export async function record(
     folder,
     model: model ?? n.reported?.model ?? n.model,
     turns,
-    first: source?.first,
+    first: source?.first && !reloadText(source.first.text) ? source.first : undefined,
     earlier: source?.earlier,
     notes: JSON.stringify(notes),
     transcript: source?.transcript,
     fullHistory: providerPath(folder, history),
     confirmation
   })
-  const goal = chat.find((t) => t.from !== n.name)?.text.slice(0, 1500) ?? payload.goal
-  const check = challenge(confirmation, facts, notes, goal)
+  const asks = (rows: typeof all) =>
+    rows.findLast((t) => ![n.name, 'Director app'].includes(t.from) && !reloadText(t.text))?.text
+  const check = reloadNote(facts, notes, {
+    file: providerPath(folder, file),
+    history: providerPath(folder, history),
+    request: asks(chat) ?? asks(turns),
+    progress: progressText(n)
+  })
   await retryFile(() =>
     writeFile(history, JSON.stringify({ turns, checklist: view.board.areas }), settings)
   )
   await retryFile(() => writeFile(file, JSON.stringify({ ...payload, facts, notes }), settings))
-  return { ...check, unchanged: () => isDeepStrictEqual(facts, assignments(view.board, n)) }
+  const given = duty(facts)
+  return { ...check, unchanged: () => isDeepStrictEqual(given, duty(assignments(view.board, n))) }
 }

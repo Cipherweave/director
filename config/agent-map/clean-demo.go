@@ -59,7 +59,8 @@ func main() {
 		}
 	}
 	if sid == "" {
-		panic("Only a Claude interactive demo session is supported")
+		// Started as a Codex helper: no session id is given, so the stand-in makes its own.
+		sid = fmt.Sprintf("demo-%d", time.Now().UnixNano())
 	}
 	transcript := filepath.Join(home, ".claude", "projects", "demo", sid+".jsonl")
 	if err := os.MkdirAll(filepath.Dir(transcript), 0700); err != nil {
@@ -114,6 +115,32 @@ func main() {
 		}
 		appendRow("user", text)
 		hook("UserPromptSubmit", text)
+		if os.Getenv("APP_DEMO_TEAM") == "1" {
+			var call []string
+			switch {
+			case strings.Contains(text, "DEMO_TEAM_START"):
+				call = []string{"manager-start", "--name", "Maple demo", "--agent", "claude", "--model", "claude-haiku-5-5", "--spec", "DEMO_HELPER_START"}
+			case strings.Contains(text, "DEMO_HELPER_START"):
+				call = []string{"worker-start", "--task-title", "Pebble demo", "--agent", "claude", "--model", "claude-haiku-5-5", "--reads", "yes", "--spec", "DEMO_HELPER_RUN"}
+			case strings.Contains(text, "DEMO_HELPER_RUN"):
+				time.Sleep(3 * time.Second)
+				call = []string{"worker-done", "--result", "Pebble demo result"}
+			}
+			marker := filepath.Join(home, "team-"+sid)
+			if len(call) > 0 {
+				if _, err := os.Stat(marker); os.IsNotExist(err) {
+					if err := os.WriteFile(marker, []byte(call[0]), 0600); err != nil {
+						panic(err)
+					}
+					cmd := exec.Command(os.Getenv("DIRECTOR_CLI"), append([]string{"orchestration"}, call...)...)
+					if out, err := cmd.CombinedOutput(); err != nil {
+						// The terminal is gone with the crash: the reason is kept for the evidence.
+						_ = os.WriteFile(filepath.Join(home, "team-error.log"), []byte(fmt.Sprintf("%s: %v %s", call[0], err, out)), 0600)
+						panic(fmt.Sprintf("Demo orchestration failed: %v %s", err, out))
+					}
+				}
+			}
+		}
 		appendRow("assistant", "DIRECTOR_DEMO_OK")
 		above = "● DIRECTOR_DEMO_OK"
 		paint(above, "")

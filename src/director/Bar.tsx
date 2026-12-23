@@ -1,3 +1,4 @@
+import { held } from './mac-keys'
 import { useEffect, useState, useRef } from 'react'
 import { RotateCw, Network } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -11,6 +12,7 @@ import { helpersText, workingHelpers } from './reload-wait'
 import { SharePanel } from './Share'
 import { Connect, RemoteMark } from './Remote'
 import { PanelSize } from './PanelSize'
+import { AgentTitle } from './AgentTitle'
 const noTabs: Tab[] = []
 export function Bar({
   view,
@@ -18,7 +20,8 @@ export function Bar({
   settings,
   showing,
   change,
-  back
+  back,
+  open
 }: {
   view: View
   node?: Chat
@@ -26,6 +29,7 @@ export function Bar({
   showing: boolean
   change: (v: boolean) => void
   back: () => void
+  open: (id: string) => void
 }) {
   const [confirm, set] = useState<Tab>()
   const dialog = useRef<HTMLDialogElement>(null)
@@ -49,6 +53,7 @@ export function Bar({
     active = view.active ?? view.board.run
   const terminal = tabs.find((t) => t.id === active)?.terminal
   const pick = (id: string) => send('pick', id)
+  const parent = terminal ? undefined : view.board.nodes.find((n) => n.id === node?.parent)
   function close(id: string) {
     const t = tabs.find((x) => x.id === id)
     if (t?.count || t?.live) {
@@ -62,7 +67,7 @@ export function Bar({
     function shortcut(e: KeyboardEvent) {
       if (
         document.querySelector('.settings-page') ||
-        !e.ctrlKey ||
+        !(e.ctrlKey || held(e)) ||
         e.altKey ||
         document.querySelector('dialog[open]') ||
         !tabs.length
@@ -73,7 +78,7 @@ export function Bar({
       const next =
         e.key === 'Tab'
           ? (index + (e.shiftKey ? -1 : 1) + tabs.length) % tabs.length
-          : /^[1-9]$/.test(e.key)
+          : held(e) && /^[1-9]$/.test(e.key)
             ? Number(e.key) - 1
             : -1
       if (tabs[next]) {
@@ -86,20 +91,24 @@ export function Bar({
   }, [tabs, active])
   return (
     <header>
-      <Tabs
-        tabs={tabs}
-        active={active}
-        pick={pick}
-        close={close}
-        move={(id, text) => send('move', id, text)}
-        create={(term) => send(term ? 'newTerminal' : 'new')}
-        connect={() => show('connect')}
-        menu={(child) => (
-          <Menu view={view} about={settings} share={() => show('share')}>
-            {child}
-          </Menu>
-        )}
-      />
+      {node && parent ? (
+        <AgentTitle node={node} parent={parent} open={open} />
+      ) : (
+        <Tabs
+          tabs={tabs}
+          active={active}
+          pick={pick}
+          close={close}
+          move={(id, text) => send('move', id, text)}
+          create={(term) => send(term ? 'newTerminal' : 'new')}
+          connect={() => show('connect')}
+          menu={(child) => (
+            <Menu view={view} about={settings} share={() => show('share')}>
+              {child}
+            </Menu>
+          )}
+        />
+      )}
       <span className="spacer" />
       {view.remote && <RemoteMark remote={view.remote} />}
       {panel === 'share' && <SharePanel view={view} close={() => show(undefined)} />}
@@ -123,7 +132,10 @@ export function Bar({
           dateTime={new Date(node.swapped).toISOString()}
         >
           Refreshed{' '}
-          {new Date(node.swapped).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          {new Date(node.swapped).toLocaleTimeString([], {
+            hour: 'numeric',
+            minute: '2-digit'
+          })}
         </time>
       )}
       {!terminal && node && <ConnectorButton node={node} terminal={() => change(true)} />}
@@ -224,7 +236,11 @@ export function Bar({
           <Button
             onClick={() => {
               dialog.current?.close()
-              void command({ action: 'closeTab', id: confirm?.id, force: true }).catch(report)
+              void command({
+                action: 'closeTab',
+                id: confirm?.id,
+                force: true
+              }).catch(report)
             }}
           >
             Close

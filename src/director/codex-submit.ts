@@ -10,7 +10,7 @@ function promptBox(screen: string, expected: string) {
     return
   }
   // A helper's task includes an empty row before its hand-in instruction.
-  let blanks = expected.split('\n').filter((s) => !s.trim()).length
+  let blanks = expected ? expected.split('\n').filter((s) => !s.trim()).length : 0
   const end = lines.findIndex((s, i) => i > start && !s.trim() && blanks-- === 0)
   if (end === -1) {
     return
@@ -30,7 +30,7 @@ function promptEcho(screen: string, expected: string) {
     return
   }
   const { lines, start, end } = box
-  if (!/^›[ \u00a0]/.test(lines[start])) {
+  if (!(expected ? /^›[ \u00a0]/ : /^›(?:[ \u00a0]|$)/).test(lines[start])) {
     return
   }
   let offset = 0
@@ -114,7 +114,9 @@ export function codexSubmission(
     clearTimeout(timeout)
     clearTimeout(settle)
     draft.failed = true
-    restore()
+    if (touched) {
+      restore()
+    }
     report('unsent', reason)
   }
   function arm() {
@@ -125,6 +127,10 @@ export function codexSubmission(
     if (!draft) {
       return
     }
+    clearTimeout(timeout)
+    // A Codex just started reads far later. Given up on, its text still arrives in the box, with
+    // nobody to send it.
+    timeout = setTimeout(() => fail('paste echo not seen in 60 seconds', false), 60000)
     const remaining = draft.text.slice(draft.typed.length)
     let chunk = remaining
     if (draft.bracketed) {
@@ -150,16 +156,16 @@ export function codexSubmission(
     if (!box) {
       return
     }
-    return JSON.stringify([box.lines.slice(box.start, box.end), parser.cursor()])
+    return JSON.stringify(box.lines.slice(box.start, box.end))
   }
-  /** Ours to send again: all of it typed, nobody typed into the terminal, the box shows exactly it. */
+  /** Only an exact echo of our accepted prefix may be continued; human edits always veto it. */
   function ours() {
     return (
       !!draft &&
       !draft.touched &&
-      draft.typed === draft.text &&
+      !!draft.typed &&
       draft.bracketed === parser.paste() &&
-      !!promptEcho(parser.text(), draft.text)
+      !!promptEcho(parser.text(), draft.typed)
     )
   }
   function inspect() {
@@ -177,8 +183,8 @@ export function codexSubmission(
       return
     }
     if (draft.snapshot && draft.snapshot !== snapshot) {
-      fail('screen changed after echo')
-      return
+      clearTimeout(settle)
+      draft.snapshot = undefined
     }
     if (!snapshot || draft.snapshot) {
       return
@@ -192,7 +198,8 @@ export function codexSubmission(
           return
         }
         if (proof() !== snapshot) {
-          fail('screen changed before submit')
+          draft.snapshot = undefined
+          inspect()
           return
         }
         if (!complete) {
@@ -200,6 +207,8 @@ export function codexSubmission(
           return
         }
         draft.entered = true
+        clearTimeout(timeout)
+        arm()
         record('verified return')
         write({ data: '\r' })
         entered()
@@ -209,6 +218,9 @@ export function codexSubmission(
   }
   return {
     start(text: string) {
+      if (draft || !allowed() || !promptEcho(parser.solid(), '')) {
+        throw new Error('Check the text in Terminal. Nothing was typed.')
+      }
       if (!parser.paste() && text.includes('\n')) {
         throw new Error('Open Terminal for multiline input without bracketed paste.')
       }
@@ -255,6 +267,18 @@ export function codexSubmission(
       clearTimeout(settle)
       arm()
       inspect()
+    },
+    confirm(text?: string) {
+      if (!draft) {
+        return true
+      }
+      if (!draft.touched && draft.entered && text === draft.text) {
+        record('whole submitted prompt confirmed')
+        clear()
+        return true
+      }
+      fail('submitted prompt differs from our task', true, true)
+      return false
     },
     inspect,
     clear,

@@ -1,4 +1,5 @@
 import { launchProgram, stopProgram } from './runtime'
+import { askProgram } from './ubuntu-calls'
 import { createInterface } from 'node:readline'
 import { observe, setClaudeWindows } from './usage'
 import { parseUsageText, signedOut } from './usage-text'
@@ -9,8 +10,9 @@ import type { provider } from './provider'
 const PATIENCE = 120000
 
 /** `claude -p "/usage"` answers from Claude itself: no prompt to wait for, no tokens, no saved session. */
-export function claudeUsage(folder: string) {
-  const child = launchProgram(
+export async function claudeUsage(folder: string) {
+  const began = Date.now()
+  const { stdout } = await askProgram(
     folder,
     'claude',
     [
@@ -22,53 +24,29 @@ export function claudeUsage(folder: string) {
       '--setting-sources=',
       '--strict-mcp-config'
     ],
-    'list'
-  )
-  const began = Date.now()
-  return new Promise<boolean>((resolve, reject) => {
-    let closed = false,
-      out = ''
-    const timeout = setTimeout(() => finish(), PATIENCE)
-    function finish() {
-      if (closed) {
-        return
-      }
-      closed = true
-      clearTimeout(timeout)
-      stopProgram(child)
-      let text = out
+    PATIENCE,
+    'list',
+    undefined,
+    (out) => {
       try {
-        text = String(JSON.parse(out).result ?? out)
+        return !!JSON.parse(out)
       } catch {
-        /* Not JSON: read it as text. */
-      }
-      const rows = parseUsageText(text)
-      if (rows.length) {
-        setClaudeWindows(rows, began)
-        resolve(true)
-      } else {
-        reject(new Error(signedOut(text) ? 'Sign in to Claude to see your limits.' : ''))
+        return false
       }
     }
-    child.on('error', () => finish()).on('close', () => finish())
-    child.stderr.resume()
-    child.stdin.on('error', () => finish())
-    child.stdin.end()
-    child.stdout.on('data', (d) => {
-      out += d
-      if (out.length > 1 << 20) {
-        finish()
-        return
-      }
-      try {
-        // The whole answer is there: its program may take long to close.
-        JSON.parse(out)
-      } catch {
-        return
-      }
-      finish()
-    })
-  })
+  )
+  let text = stdout
+  try {
+    text = String(JSON.parse(stdout).result ?? stdout)
+  } catch {
+    /* Not JSON: read it as text. */
+  }
+  const rows = parseUsageText(text)
+  if (!rows.length) {
+    throw new Error(signedOut(text) ? 'Sign in to Claude to see your limits.' : '')
+  }
+  setClaudeWindows(rows, began)
+  return true
 }
 
 function codexUsage(folder: string) {

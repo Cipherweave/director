@@ -5,6 +5,7 @@ const CHECK = /^--director-check=[0-9a-f]{32}$/
 
 type Place = {
   windows: boolean
+  mac?: boolean
   env: NodeJS.ProcessEnv
   argv: string[]
   home: string
@@ -12,15 +13,22 @@ type Place = {
   slug: string
 }
 
+/** The folder in which the data folder of each channel is. */
+export function dataBase({ windows, mac, env, home }: Omit<Place, 'argv' | 'product' | 'slug'>) {
+  return windows
+    ? env.LOCALAPPDATA!
+    : join(home, mac ? 'Library/Application Support' : '.local/share')
+}
+
 /**
  * The packaged app's data folder. On Windows a hidden launch (a check or a test copy) never opens
  * the person's own: it gets the check folder it names, or a new one. Elsewhere a test copy has
  * a home of its own.
  */
-export function dataRoot({ windows, env, argv, home, product, slug }: Place) {
+export function dataRoot({ windows, mac, env, argv, home, product, slug }: Place) {
   const own = join(
-    windows ? env.LOCALAPPDATA! : join(home, '.local/share'),
-    windows ? product : `${slug}-appimage`,
+    dataBase({ windows, mac, env, home }),
+    windows || mac ? product : `${slug}-appimage`,
     'data'
   )
   const hidden = env.ORCA_BACKGROUND_LAUNCH === '1' || argv.includes('--director-mouse-check')

@@ -1,6 +1,7 @@
 // What may be done to an agent on the map, whoever asks for it: the Director by command, for
 // any agent under it and in any state, a manager for its own helpers, the person in the window.
 import { rowMark, sameName } from '../shared/agent-map/layers'
+import { readBoardFacts } from './board-index'
 import { under } from './item-state'
 import { retire } from './native'
 import { resume } from './resume'
@@ -117,7 +118,11 @@ export function controls(
       throw new Error('A manager stays under the Director. Only helpers move.')
     }
     const by = to.depth + 1 - n.depth
-    for (const x of view.board.nodes.filter((x) => under(view.board, x, n.id))) {
+    // One reading for all of them, over before anything is changed.
+    const along = readBoardFacts(view.board, () =>
+      view.board.nodes.filter((x) => under(view.board, x, n.id))
+    )
+    for (const x of along) {
       x.depth += by
     }
     n.parent = to.id
@@ -173,7 +178,10 @@ export function controls(
         // A working agent takes it in after its current step, an idle one at once.
         const from = view.board.nodes[0]
         const { queued } = say(n, text, n.parent === from.id ? 'Director' : from.name)
-        return { agent: n.name, ...(queued ? { queued: true } : { sent: true }) }
+        return {
+          agent: n.name,
+          ...(queued ? { queued: true } : { sent: true })
+        }
       }
     }
   }
@@ -196,7 +204,9 @@ export function controls(
     if (rows.includes(actor)) {
       throw new Error('An agent cannot do this to itself.')
     }
-    const mine = rows.filter((n) => under(view.board, n, actor.id))
+    const mine = readBoardFacts(view.board, () =>
+      rows.filter((n) => under(view.board, n, actor.id))
+    )
     if (mine.length !== 1) {
       throw new Error(
         mine.length
@@ -216,5 +226,9 @@ export function controls(
     }
     return act(verb, n, force, arg)
   }
-  return { route, rename, pause, end, clients }
+  /** The person's own window: the same pause, resume and stop the Director has by command. */
+  function person(n: Chat, verb: 'pause' | 'resume' | 'stop') {
+    return act(verb, n, true, (() => '') as unknown as ReturnType<typeof flags>)
+  }
+  return { route, rename, pause, end, clients, person }
 }

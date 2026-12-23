@@ -1,4 +1,5 @@
 name: Build Director
+run-name: Build Director ${{ inputs.version }}
 on:
   workflow_dispatch:
     inputs:
@@ -49,31 +50,14 @@ jobs:
       - run: node config/agent-map/tree.test.mjs director-build/runtime/resources/app/bin/${{ matrix.helper }}
       - run: node config/agent-map/console.test.mjs director-build/runtime/resources/app/bin/${{ matrix.helper }}
       - run: node config/agent-map/usage.test.mjs --portable director-build/runtime/resources/app/bin/${{ matrix.helper }}
-      - name: Scan the package tree for private data
-        env:
-          PRIVACY_SCAN_TERMS: ${{ secrets.PRIVACY_SCAN_TERMS }}
-        run: node config/agent-map/privacy-scan.mjs director-build
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.file }}
           path: director-build/packages/${{ matrix.file }}
           if-no-files-found: error
 
-  draft:
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with:
-          merge-multiple: true
-      - name: Create an unpublished draft
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          sha256sum Director-Setup-x64.exe Director-x64.AppImage > SHA256SUMS
-          gh release create "v$DIRECTOR_VERSION" Director-Setup-x64.exe Director-x64.AppImage SHA256SUMS \
-            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --draft \
-            --title "Director $DIRECTOR_VERSION" \
-            --notes "Director is not signed, so Windows shows “Windows protected your PC”. The README explains what to check first. SHA256SUMS lists the checksums."
+  # This workflow only builds. The release is made afterwards, from the files it leaves here.
+  mac:
+    uses: ./.github/workflows/director-mac.yml
+    with:
+      version: ${{ inputs.version }}

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 	"unsafe"
@@ -37,6 +38,31 @@ type membership struct {
 
 func (m *membership) refresh(job w.Handle) bool {
 	return w.QueryInformationJobObject(job, w.JobObjectBasicProcessIdList, uintptr(unsafe.Pointer(m)), uint32(unsafe.Sizeof(*m)), nil) == nil
+}
+
+// describe reads what a member is called and who started it; empty where Windows will not say.
+func describe(pid uint32) process {
+	row := process{pid: pid}
+	p, err := w.OpenProcess(w.PROCESS_QUERY_LIMITED_INFORMATION, false, pid)
+	if err != nil {
+		return row
+	}
+	defer w.CloseHandle(p)
+	var basic w.PROCESS_BASIC_INFORMATION
+	var size uint32
+	if w.NtQueryInformationProcess(p, w.ProcessBasicInformation, unsafe.Pointer(&basic), uint32(unsafe.Sizeof(basic)), &size) == nil {
+		row.parent = uint32(basic.InheritedFromUniqueProcessId)
+	}
+	name := make([]uint16, 1024)
+	length := uint32(len(name))
+	if w.QueryFullProcessImageName(p, 0, &name[0], &length) == nil {
+		row.image = filepath.Base(w.UTF16ToString(name[:length]))
+	}
+	buf := make([]uint64, 8192)
+	if w.NtQueryInformationProcess(p, w.ProcessCommandLineInformation, unsafe.Pointer(&buf[0]), uint32(len(buf)*8), &size) == nil {
+		row.line = (*w.NTUnicodeString)(unsafe.Pointer(&buf[0])).String()
+	}
+	return row
 }
 
 type point struct {
@@ -304,7 +330,9 @@ func run(mode string, args []string) bool {
 			next := map[uint32]sample{}
 			steps := heavyRows()
 			apart := heavyParts(steps)
+			all := []process{}
 			for _, id := range members.IDs[:members.Count] {
+				all = append(all, describe(uint32(id)))
 				if apart[uint32(id)] {
 					continue
 				}
@@ -314,7 +342,7 @@ func run(mode string, args []string) bool {
 				}
 			}
 			last = next
-			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1), "processes": rows, "heavy": steps})
+			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1-toolProcesses(all, pi.ProcessId)), "processes": rows, "heavy": steps, "heavyEnded": heavyEnded()})
 		}
 	}
 }

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { command, report } from './client'
 import { copyText } from './Copy'
+import { PhoneShare } from './PhoneShare'
 import type { View } from './shared'
 
 export const REACH =
@@ -135,6 +136,7 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
           <small>
             Listening on {state.address}, port {state.port}.
           </small>
+          <PhoneShare state={state} />
           <strong className="share-head">Shared with</strong>
           {!state.devices.length && <small>No device yet.</small>}
           {state.devices.map((d) => (
@@ -288,20 +290,27 @@ export function Allow({ view }: { view: View }) {
         It used the link with code <b>{asking?.code}</b>.
         {asking?.rights === 'view'
           ? ' It can look, not type.'
-          : ' It can type to the agents and run commands in the terminal of this computer.'}
+          : asking?.phone
+            ? ' It can read the chats and write to the agents.'
+            : ' It can type to the agents and run commands in the terminal of this computer.'}
       </p>
       <p>
-        Allow once ends when it disconnects. Always allow lets this device come back by itself while
-        sharing is on, and does not ask again when it brings a later link for this Director.
+        {asking?.phone
+          ? 'A phone disconnects whenever its screen turns off. Allow once ends there. Allow while shared lets it come back by itself until you stop sharing.'
+          : 'Allow once ends when it disconnects. Always allow lets this device come back by itself while sharing is on, and does not ask again when it brings a later link for this Director.'}
       </p>
       <div className="line">
         <Button variant="ghost" onClick={() => answer('deny')}>
           Deny
         </Button>
-        <Button variant="outline" onClick={() => answer('always')}>
-          Always allow
+        <Button variant={asking?.phone ? 'default' : 'outline'} onClick={() => answer('always')}>
+          {asking?.phone ? 'Allow while shared' : 'Always allow'}
         </Button>
-        <Button autoFocus onClick={() => answer('once')}>
+        <Button
+          autoFocus
+          variant={asking?.phone ? 'outline' : 'default'}
+          onClick={() => answer('once')}
+        >
           Allow once
         </Button>
       </div>

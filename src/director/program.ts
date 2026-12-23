@@ -1,6 +1,6 @@
 import { lifetime } from './program-lifetime'
 import { DENY, register } from './hook-channel'
-import { relayLine } from './hook-relay'
+import { relayedHook } from './hook-relay'
 import { countCompactions } from './compactions'
 import { screenTail } from './screen-tail'
 import { terminalReport, turnTrouble } from './terminal-report'
@@ -24,6 +24,7 @@ import { childSession, programObserver } from './program-observe'
 import { handing } from './hand-in'
 import { uncovers } from './resume'
 import { codexReviews } from './codex-review'
+import { subagentRoom } from './subagent-room'
 import { chatProcess } from '../main/memory/agent-process-registry'
 import type { Turns } from './hooks'
 import type { Chat, Stored } from './shared'
@@ -37,7 +38,7 @@ export function program(
   resume?: string,
   role = '',
   turns?: Turns,
-  autoReview = true
+  autoReview?: boolean
 ) {
   const [token, screen, id] = [randomUUID(), randomUUID(), resume || randomUUID()]
   const report = terminalReport(node, folder, token, id)
@@ -91,13 +92,18 @@ export function program(
     uncover(text)
   })
   const seen = programObserver(node, folder, receive, () => closed)
+  const subRoom = subagentRoom(node, folder, () => turns?.settings?.())
   const said = replies(node, folder)
   const reviewer = node.agent === 'codex' ? codexReviews(node, folder) : undefined
   const asked = promptOrigin(node, folder, receive, () => closed)
   const draft = drafts(receive)
   let turn: { prompt?: string; id?: string } | undefined
   const handed = handing(node, folder, record, () => !closed && receive({ handed: true }))
-  const off = register(token, (f) => handleHook(f).finally(guard.check))
+  const off = register(token, (f) =>
+    f.hook_event_name === 'DirectorWait'
+      ? Promise.resolve(turns?.wait?.(f))
+      : handleHook(f).finally(guard.check)
+  )
   /** Its conversation, also to the host: that one belongs to this program alone. */
   function follow(session: string) {
     void (session !== conversation && child.stdin.write(`${JSON.stringify({ chat: session })}\n`))
@@ -121,15 +127,15 @@ export function program(
       if (conversation === f.session_id && !f.agent_id && remember(node, f)) {
         await countCompactions(node, folder, f).catch(() => undefined)
         receive({ compacted: true })
+        // Its guide was only in what the program just summed up.
+        return role
       }
       return
     }
     if (childSession(node.agent, conversation, f)) {
       if (remember(node, f)) {
-        turns?.note?.(f)
-        const deny = name === 'PreToolUse' ? await turns?.edit?.(f) : undefined
+        await subRoom.hook(f)
         await seen.hook(f)
-        return deny
       }
       return
     }
@@ -170,7 +176,7 @@ export function program(
       return
     }
     follow(f.session_id)
-    turns?.note?.(f)
+    await subRoom.hook(f)
     if (f.transcript_path && !f.agent_id) {
       node.transcript = { session: f.session_id, path: f.transcript_path }
     }
@@ -200,10 +206,13 @@ export function program(
       return
     } else if (name === 'UserPromptSubmit') {
       await handed.settle(f)
+      if (node.reloading) {
+        receive({ received: f.prompt ?? '' })
+      }
       turn = { prompt: f.prompt, id: f.turn_id }
       said.start(f.prompt, f.session_id)
       await asked.heard(f)
-      guard.event(name)
+      guard.event(name, f.prompt)
       return !closed && !f.agent_id ? turns?.start(f) : undefined
     } else if (name === 'Stop') {
       await handed.settle(f)
@@ -232,26 +241,23 @@ export function program(
       const answer = f.last_assistant_message ?? reply?.at(-1)?.text
       receive({ done: true, trouble, ended: { answer } })
     } else if (name === 'PreToolUse' || name.startsWith('PostToolUse')) {
-      // A sub agent edits for the row it belongs to.
-      const word = name === 'PreToolUse' ? await turns?.edit?.(f) : undefined
-      if (!f.agent_id) {
-        // What it wrote before this step appears before it, as it is written.
-        for (const part of await said.read(f).catch(() => [])) {
-          receive({ say: part.text, beforeTool: part.beforeTool, conversation })
-        }
-        if (!closed) {
-          receive(tool(f))
-          guard.event(name)
-          if (name.startsWith('PostToolUse')) {
-            return [handed.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
-          }
-        }
-        return word
+      // A sub agent edits for the row it belongs to. Its steps are no turn of the chat, which may
+      // long have ended: they would hold the chat "working", and its messages, until all are done.
+      if (f.agent_id) {
+        return name === 'PreToolUse' ? undefined : guard.helped()
       }
-      if (word) {
+      // What it wrote before this step appears before it, as it is written.
+      for (const part of await said.read(f).catch(() => [])) {
+        receive({ say: part.text, beforeTool: part.beforeTool, conversation })
+      }
+      if (!closed) {
+        receive(tool(f))
         guard.event(name)
-        return word
+        if (name.startsWith('PostToolUse')) {
+          return [handed.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
+        }
       }
+      return
     } else if (name === 'Notification') {
       if (f.notification_type === 'idle_prompt') {
         // The screen guard decides: mid turn it believes this only once the busy line is gone.
@@ -262,17 +268,13 @@ export function program(
       }
     }
     const reviewed = name === 'PermissionRequest' && (await reviewer?.(f))
+    if (reviewed && f.agent_id) {
+      return
+    }
     guard.event(reviewed ? 'AutoReview' : name)
   }
   createInterface({ input: child.stderr }).on('line', (line) => {
-    // A hook of a chat in Ubuntu, through its owner: answered on the owner's input.
-    const relayed = relayLine(line, token, (text, sent) => {
-      if (closed || child.stdin.destroyed) {
-        return sent(false)
-      }
-      child.stdin.write(text, (error) => sent(!error))
-    })
-    if (!relayed) {
+    if (!relayedHook(line, token, child.stdin, closed)) {
       seen.lineReceived(line, child.pid ?? 0, report, record)
     }
   })
@@ -281,6 +283,7 @@ export function program(
       return
     }
     closed = true
+    subRoom.close()
     seen.stop()
     guard.close()
     port.close()

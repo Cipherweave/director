@@ -2,10 +2,12 @@
 import { models } from './catalog'
 import { projectRoom } from './capacity'
 import { measure } from './usage'
+import { setHold } from './go-hold'
 import { step } from './activity'
 import { flags, help } from './commands'
-import { checklist } from './checklist'
+import { checklist, tellFailed } from './checklist'
 import { handIn } from './task'
+import { recordNote, recordProgress } from './progress-note'
 import { teamOf, turnDownOnly } from './preferences'
 import { teamList, teamOne } from './team'
 import type { Chat, View } from './shared'
@@ -51,6 +53,7 @@ export function executor(
     const arg = flags(rest)
     if (op === 'checklist') {
       const result = checklist(view.board, actor, arg)
+      tellFailed(view.board, actor, arg, result)
       update()
       return result
     }
@@ -61,6 +64,14 @@ export function executor(
       const result = await attachChat(view, launch, arg('name'), arg('session'), false, false)
       update()
       return result
+    }
+    if (op === 'go-hold') {
+      if (actor.parent) {
+        throw new Error('Only the Director holds the go.')
+      }
+      const hold = setHold(view, Number(arg('minutes')))
+      update()
+      return hold
     }
     if (op === 'team-size') {
       if (actor.depth >= 2) {
@@ -82,6 +93,7 @@ export function executor(
     }
     if (op === 'task-update') {
       actor.line = step(arg('note'))
+      recordNote(actor, arg('note'))
       update()
       return { updated: true }
     }
@@ -91,7 +103,10 @@ export function executor(
     }
     if (op === 'worker-done') {
       const report = arg('result')
-      const result = handIn(view.board, actor, report)
+      const build = arg('in', false)
+      const proof = arg('proof', false)
+      const result = handIn(actor, report, build || proof ? { build, proof } : undefined)
+      recordProgress(actor, { done: report, blocker: null })
       team().handed(actor, report)
       update()
       return result

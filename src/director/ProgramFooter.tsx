@@ -42,7 +42,11 @@ export function ProgramFooter({
               {view.blocked}
               <button
                 onClick={() =>
-                  void command({ action: 'warm', run: view.board.run, force: true }).catch(report)
+                  void command({
+                    action: 'warm',
+                    run: view.board.run,
+                    force: true
+                  }).catch(report)
                 }
               >
                 Start anyway
@@ -64,7 +68,7 @@ export function ProgramFooter({
       )}
       <div className="bottom program-options">
         {gear}
-        {!node.parent && <SessionOptions node={node} view={view} />}
+        <SessionOptions node={node} view={view} />
 
         {view.plan?.ready && !!view.plan.eligible.length && (
           <Button size="sm" onClick={chat}>

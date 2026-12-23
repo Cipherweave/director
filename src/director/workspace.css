@@ -262,3 +262,36 @@ body:has(.welcome-scroll) #root:before {
   overflow: hidden;
   flex-shrink: 0;
 }
+.agent-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  app-region: no-drag;
+}
+.agent-title > svg {
+  flex: none;
+}
+.agent-title > strong {
+  min-width: 48px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+}
+.chat > header .agent-back {
+  flex: 0 100 auto;
+  min-width: 28px;
+  padding-inline: 6px;
+}
+.agent-back span {
+  overflow: hidden;
+  max-width: 160px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container chat-pane (max-width: 420px) {
+  .agent-back span {
+    display: none;
+  }
+}

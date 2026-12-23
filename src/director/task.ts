@@ -1,27 +1,22 @@
 // A helper is started with a task, and the task is open until it is handed in or someone closes
 // it. The end of a turn says nothing about that: a program that waits for its own check ends its
 // turn too. What runs is read from the board, never from what an agent said earlier.
-import { keepHandedIn, toRead } from './answer'
+import { keepHandedIn } from './answer'
+import { HAND_IN } from '../shared/agent-map/checklist-words'
+import { isCommand, SILENT } from './item-state'
 import { workingHelpers } from './reload-wait'
-import { givenTo } from './item-state'
-import type { MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat, View } from './shared'
 
 /** Rows of background tasks appear within two checks after the last step: decide after that. */
 export const SETTLE = 6000
-export const HAND_IN = 'director orchestration worker-done --result "what you did and found"'
+export { HAND_IN }
 
 /** Started for one job: not the Director, not a manager, not a row the app only watches. */
 export const isHelper = (n: Chat) => !!n.parent && !n.kept && !n.helper && !n.observed
 
-const isFor = (c: MapCheck, n: Chat) => c.assignee === n.id || !!c.given?.includes(n.id)
-
-/** Its result was given, or its own item was marked finished (or finished except for a check). */
-export function handedIn(board: Board, n: Chat) {
-  return (
-    n.task?.state === 'handed in' ||
-    board.areas.some((a) => a.checks.some((c) => isFor(c, n) && (c.state === 'done' || c.ready)))
-  )
+/** Its result was given. A row says nothing about that: one agent may hold several. */
+export function handedIn(n: Chat) {
+  return n.task?.state === 'handed in'
 }
 
 /** The end of a turn is not the end of the task: `atPrompt` decides later what it means. */
@@ -31,9 +26,8 @@ export function turnEnded(
   trouble?: string,
   tell?: (n: Chat, text: string) => void
 ) {
-  n.state = isHelper(n) && handedIn(board, n) ? 'Done' : 'Idle'
+  n.state = isHelper(n) && handedIn(n) ? 'Done' : 'Idle'
   n.end = Date.now()
-  toRead(n)
   if (trouble) {
     n.trouble = n.line = trouble
     if (n.task) {
@@ -44,11 +38,13 @@ export function turnEnded(
   }
 }
 
-/** Something of it goes on by itself: a background task, an agent under it, a message, a timer. */
+/** Something of it goes on by itself: a background task, a heavy step, an agent under it, a message, a timer. */
 export function running(view: Pick<View, 'board'>, n: Chat) {
   return (
     workingHelpers(view.board.nodes, n).length > 0 ||
     view.board.nodes.some((c) => c.parent === n.id && isHelper(c) && !c.archived && !c.retired) ||
+    !!n.step ||
+    !!n.stepEnds?.length ||
     !!n.queued?.length ||
     !!n.outgoing ||
     !!n.wake
@@ -75,8 +71,12 @@ export function atPrompt(view: View, n: Chat, now: number): Verdict {
   ) {
     return
   }
-  if (handedIn(view.board, n)) {
-    return view.board.nodes.some((c) => c.parent === n.id && isHelper(c) && !c.archived)
+  if (handedIn(n)) {
+    // Closing it would end sub agents of its own that still work. A command left behind may never
+    // end, and the end of a sub agent may never be told: neither holds it for ever.
+    const own = now - n.end < SILENT ? workingHelpers(view.board.nodes, n) : []
+    return own.some((c) => !isCommand(c)) ||
+      view.board.nodes.some((c) => c.parent === n.id && isHelper(c) && !c.archived)
       ? undefined
       : 'close'
   }
@@ -89,32 +89,22 @@ export function atPrompt(view: View, n: Chat, now: number): Verdict {
 
 export const ASK = `Your task is still open and nothing of yours is running. Finished: ${HAND_IN}. Not finished: go on with it.`
 
-export function handIn(board: Board, n: Chat, result: string) {
+export function handIn(n: Chat, result: string, evidence?: { build: string; proof: string }) {
   if (!n.parent || n.helper || n.observed) {
     throw new Error('Only a manager or helper can hand in work.')
   }
   n.reminder = undefined
-  // A manager's report says nothing about which of its section's items were completed.
-  if (n.kept) {
+  // A manager's report without a build is its ordinary answer.
+  if (n.kept && !evidence) {
     return { handedIn: true }
   }
-  keepHandedIn(n, result)
-  toRead(n)
-  n.task = { ...n.task, state: 'handed in', at: Date.now(), result: result.trim().slice(0, 4000) }
-  // A report is not build or test evidence; its owner still checks it.
-  for (const c of board.areas.flatMap((a) => a.checks)) {
-    // With several helpers, review begins when the last one hands in.
-    const others = givenTo(board, c).filter((x) => x !== n && x.task?.state !== 'handed in')
-    if (isFor(c, n) && c.state !== 'done' && !c.builtIn && !others.length) {
-      Object.assign(c, {
-        state: 'doing',
-        ready: undefined,
-        waits: c.waits || c.after || c.question || 'Owner: check reported work',
-        maker: n.id,
-        updated: n.result?.at ?? Date.now(),
-        revision: c.revision + 1
-      })
-    }
+  // The manager reads this and sets its row: the commit and the test go with the words.
+  const said = evidence
+    ? `${result}\n${[evidence.build && `Built in ${evidence.build}.`, evidence.proof && `Passed: ${evidence.proof}`].filter(Boolean).join(' ')}`
+    : result
+  keepHandedIn(n, said)
+  if (!n.kept) {
+    n.task = { ...n.task, state: 'handed in', at: Date.now(), result: said.trim().slice(0, 4000) }
   }
   return { handedIn: true }
 }
@@ -128,7 +118,6 @@ export function reopen(n: Chat, from: string) {
     n.task = {
       ...n.task,
       state: 'open',
-      files: undefined,
       result: undefined,
       asked: undefined
     }

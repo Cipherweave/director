@@ -34,6 +34,8 @@ export function programScreen(
     lit = false,
     again = false
   const banner = observeBanner(agent, receive)
+  // What it rested on when the question came up: a sub agent may ask while the chat rests.
+  let before = ''
   let revision = 0,
     parsed = 0,
     task = initial
@@ -62,7 +64,7 @@ export function programScreen(
   }
   let stale: ReturnType<typeof setTimeout> | undefined
   const submit = agent === 'claude' ? claudeSubmission : codexSubmission
-  const outbound = submit(
+  const outbound: ReturnType<typeof claudeSubmission> | ReturnType<typeof codexSubmission> = submit(
     parser,
     write,
     () => !closed && !!idle && !working && !manual && !question && !pending(),
@@ -297,7 +299,7 @@ export function programScreen(
     slash = command || line.startsWith('/')
     outbound.start(line, images)
   }
-  function event(name: string) {
+  function event(name: string, prompt?: string) {
     if (closed) {
       return
     }
@@ -311,6 +313,12 @@ export function programScreen(
       record('ignored: question pending')
       return
     }
+    if (name === 'SessionStart' && agent === 'codex' && outbound.active()) {
+      // Codex opens its session with the first prompt: that prompt is going in, not lost.
+      record('session opened by the prompt')
+      begun = true
+      return
+    }
     // An idle report during an open turn counts only once the busy line is gone (interrupted).
     const turning = working && turn.shown()
     if (name === 'idle_prompt' && (manual || outbound.active() || turning)) {
@@ -319,13 +327,25 @@ export function programScreen(
     }
     if (name === 'UserPromptSubmit' || slash) {
       slash = false
-      outbound.clear()
+      if (name === 'UserPromptSubmit' && 'confirm' in outbound) {
+        if (!outbound.confirm(prompt)) {
+          working = true
+          return
+        }
+      } else if ('receipt' in outbound) {
+        outbound.receipt(prompt)
+      } else {
+        outbound.clear()
+      }
     } else if (outbound.active()) {
       outbound.fail('hook during submit')
     }
     clearTimeout(settle)
     begun ||= name === 'SessionStart'
     settling = false
+    if (!question) {
+      before = working ? '' : idle
+    }
     question = false
     manual = false
     local = false
@@ -374,6 +394,19 @@ export function programScreen(
     retry: outbound.retry,
     missing,
     event,
+    /**
+     * A step of a sub agent: its question, if one was open, is answered once the input box is back,
+     * whatever words it was asked in. The chat rests on as before, unless it works by now.
+     */
+    helped() {
+      if (!closed && question && !pending() && !veto() && typed() !== undefined) {
+        const works = turn.shown() || running(parser.text())
+        const back = before && !works ? 'idle_screen' : 'PostToolUse'
+        record('question of a sub agent answered')
+        question = false
+        event(back)
+      }
+    },
     feed(data: Buffer) {
       const current = ++revision
       parser.feed(data, () => {

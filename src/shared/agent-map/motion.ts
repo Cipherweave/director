@@ -12,12 +12,16 @@ export type { Frame, Place }
 const FADE = 100
 const GO = 140
 const GLIDE = 190
+/** One step in, as in rows.css. */
+const STEP = 22
 /** Who only changes its place goes and comes in the time of one movement. */
 const SWIFT = { fade: 0.7, line: 0.55 }
 const USUAL = { fade: 1, line: 1 }
 const REST = { swap: 0, leaving: false, under: [], over: [], reach: 1, kept: 0 }
+/** Where in the map a place is: only a new width or a change of sides makes it another one. */
 const seat = <T extends MapNode>(c: Place<T>) =>
-  [c.node.parent, c.side, c.indent, c.left.share, c.width.share].join()
+  [c.side, c.indent, c.left.share, c.width.share].join()
+const markX = <T extends MapNode>(c: Place<T>) => c.x + c.indent * STEP
 /** A long line across the map takes a little longer than a short one down. */
 const draw = (px: number) => 160 + Math.min(70, px / 6)
 
@@ -128,14 +132,23 @@ export class Motion<T extends MapNode> {
     const other = cells[0]?.node.id !== this.root
     this.team = team
     this.root = cells[0]?.node.id ?? ''
+    // Another agent above it: it goes and comes again. Another side under the same one: it slides over.
     const moves = new Set<string>()
+    const slides = new Set<string>()
     let reseated = false
     for (const c of cells) {
       const s = this.tracks.get(c.node.id)
-      const anew = !!s && seat(s.next ?? s.place) !== seat(c)
-      reseated ||= anew
-      if (s?.next || anew || (s && moves.has(c.node.parent ?? ''))) {
+      if (!s) {
+        continue
+      }
+      const was = s.next ?? s.place
+      const other = was.node.parent !== c.node.parent
+      const beside = seat(was) !== seat(c)
+      reseated ||= other || beside
+      if (s.next || other || moves.has(c.node.parent ?? '')) {
         moves.add(c.node.id)
+      } else if (beside) {
+        slides.add(c.node.id)
       }
     }
     if (other || how.now || (same && reseated)) {
@@ -166,7 +179,7 @@ export class Motion<T extends MapNode> {
     const below = (c: Place<T>) => c.line - (here.get(c.node.parent ?? '') ?? cells[0]).line
     const depth = new Map<string, number>()
     for (const c of cells) {
-      if (c.branch) {
+      if (c.branch && !slides.has(c.node.id)) {
         depth.set(half(c), Math.max(depth.get(half(c)) ?? 0, pathOf(c, below(c), z).trunk))
       }
     }
@@ -201,7 +214,9 @@ export class Motion<T extends MapNode> {
       const s = this.tracks.get(id)!
       if (!s.leaving && !s.next) {
         const own = was.get(id)!
-        const near = cells.filter((c) => was.has(c.node.id) && !beside(c, s.place))
+        const near = cells.filter(
+          (c) => was.has(c.node.id) && !slides.has(c.node.id) && !beside(c, s.place)
+        )
         const others = near.map((c) => c.node.id).filter((x) => !moves.has(x))
         s.under = others.filter((x) => was.get(x)! > own + 0.9)
         s.over = others.filter((x) => was.get(x)! < own - 0.9)
@@ -211,6 +226,7 @@ export class Motion<T extends MapNode> {
       Object.assign(s, { hold, next, swap: next ? swap : end, leaving: !next })
     }
     this.until = Math.max(this.until, swap, end)
+    const slid = slides.size > 0 || [...this.tracks.values()].some((s) => s.slide)
     for (const c of cells) {
       const id = c.node.id
       const s = this.tracks.get(id)
@@ -232,13 +248,26 @@ export class Motion<T extends MapNode> {
         begun.add(id)
       } else if (!moves.has(id)) {
         if (s.leaving) {
-          // It comes back: its line goes on from where it was.
+          // It comes back: its line goes on from where it was. Nearly gone, and another row slid to where
+          // it stood: it comes like a new one, else that row would have to make room in one frame.
           const p = this.line(id, s, t, z)
+          const anew = slid && at(s.show, t) < 0.1
           s.leaving = false
           begun.add(id)
           s.kept = 0
-          s.line = still(p.all ? p.drawn / p.all : 1)
-          this.into(s, 0, t, p.all - p.drawn, { fade: 1, line: 1 - at(s.line, t) })
+          s.line = still(anew ? 0 : p.all ? p.drawn / p.all : 1)
+          if (anew) {
+            s.show = still(0)
+          }
+          this.into(s, 0, t, anew ? p.all : p.all - p.drawn, { fade: 1, line: 1 - at(s.line, t) })
+        }
+        if (slides.has(id)) {
+          // Those that go fade first, so no name slides over another one.
+          const off = markX(s.place) - markX(c) + (s.slide ? at(s.slide, t) : 0)
+          const t0 = t + (this.calm ? lead : gone.length || moves.size ? FADE : 0)
+          const t1 = this.calm ? t0 : t0 + GLIDE
+          s.slide = ramp(off, 0, t0, t1)
+          this.until = Math.max(this.until, t1)
         }
         s.place = c
         const now = was.get(id)!
@@ -253,7 +282,7 @@ export class Motion<T extends MapNode> {
     this.until = Math.max(this.until, asked && swap + 1)
     makeRoom(this.tracks, begun, t)
     this.seen.t = -1
-    return asked > 0
+    return asked > 0 || slides.size > 0
   }
   /** Takes the steps due at t. True if the rows must be drawn anew, because one left or changed its place. */
   step(t: number, z: Sizes) {
@@ -285,7 +314,13 @@ export class Motion<T extends MapNode> {
     }
     if (!this.moving(t)) {
       for (const s of this.tracks.values()) {
-        Object.assign(s, { hold: undefined, under: [], over: [], y: still(s.place.line) })
+        Object.assign(s, {
+          hold: undefined,
+          slide: undefined,
+          under: [],
+          over: [],
+          y: still(s.place.line)
+        })
       }
       this.seen.t = -1
     }

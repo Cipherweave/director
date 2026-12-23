@@ -1,5 +1,16 @@
 /* Checklist marks. All are 16 by 16 in one column and differ by shape: an empty box, a turning ring,
-   a question mark (waits for the person), a box with a solid core (finished), a tick (done). */
+   a half filled box
+   (started, nobody on it), a question mark (waits for the person), a box with a solid core (finished), a tick (done). */
+.am-chk[data-started='true'] {
+  border-color: color-mix(in srgb, var(--foreground) 62%, var(--background));
+}
+.am-chk[data-started='true']::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+  background: color-mix(in srgb, var(--foreground) 82%, var(--background));
+}
 .am-chk[data-ready='true'] {
   border-color: color-mix(in srgb, var(--foreground) 62%, var(--background));
 }
@@ -40,10 +51,10 @@
   max-width: 100%;
 }
 .am-team .am-head > small {
-  flex: none;
+  min-width: 0;
   margin-left: 0;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  white-space: normal;
 }
 .am-detail .am-stands {
   margin-bottom: 2px;
@@ -79,4 +90,9 @@
   margin-left: 6px;
   color: var(--muted-foreground);
   font-variant-numeric: tabular-nums;
+}
+
+.am-chk[data-failed='true'] {
+  border-color: var(--failed);
+  color: var(--failed);
 }

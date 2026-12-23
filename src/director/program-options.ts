@@ -1,3 +1,4 @@
+import { launchModel } from '../shared/agent-map/newest-model'
 import type { Chat } from './shared'
 import { claudeContextEnabled } from './signals'
 import { hookFile, nativeInfo } from './native-launch'
@@ -19,7 +20,7 @@ export function options(
   id: string,
   folder: string,
   resume?: string,
-  autoReview = true
+  autoReview?: boolean
 ) {
   node.mapUnavailable = undefined
   const names = [
@@ -29,18 +30,30 @@ export function options(
     'UserPromptSubmit',
     'PreToolUse',
     'PostToolUse',
+    'PostToolUseFailure',
     'PermissionRequest',
     'Stop'
   ]
-  const model = node.model ? ['--model', node.model] : []
+  const model = node.model ? ['--model', launchModel(node)] : []
   const command = 'director --director-hook'
   if (node.agent === 'claude') {
     const hooks: Record<string, unknown> = Object.fromEntries(
-      [...names, 'StopFailure', 'Notification', 'PostToolUseFailure'].map((k) => [
+      [...names, 'StopFailure', 'Notification'].map((k) => [
         k,
         [{ hooks: [{ type: 'command', command }] }]
       ])
     )
+    // One more command at the start and end of a turn, left waiting in the background: what it is
+    // given wakes the idle chat (waiter.ts). Claude's own asyncRewake; nothing is typed.
+    const waiting = {
+      type: 'command',
+      command: `${command} wait`,
+      asyncRewake: true,
+      timeout: 2592000
+    }
+    for (const k of ['SessionStart', 'UserPromptSubmit', 'Stop']) {
+      hooks[k] = [{ hooks: [{ type: 'command', command }, waiting] }]
+    }
     if (showsMessages(folder)) {
       // Its own short way through the helper: the terminal shows a line only after this ran.
       const display = { type: 'command', command: `${command} display`, timeout: 2 }
@@ -82,7 +95,10 @@ export function options(
     ...(node.effort ? ['-c', `model_reasoning_effort=${JSON.stringify(node.effort)}`] : []),
     // Nobody sits at a helper's terminal to answer "Update available": the Director's own still asks.
     ...(node.depth ? ['-c', 'check_for_update_on_startup=false'] : []),
-    ...names.flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${command}"}]}]`]),
+    // PostToolUseFailure is Claude's alone: Codex has no such signal and loads nothing for it.
+    ...names
+      .filter((k) => k !== 'PostToolUseFailure')
+      .flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${command}"}]}]`]),
     ...codexMcpConfig(folder),
     ...codexReviewArgs(autoReview)
   ]

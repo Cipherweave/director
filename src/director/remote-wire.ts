@@ -20,6 +20,8 @@ export function formatLink(l: Link) {
   const host = l.host.includes(':') ? `[${l.host}]` : l.host
   return `director://${host}:${l.port}/${l.share}#${l.fingerprint}.${l.secret}`
 }
+/** The same link for a phone's browser: what follows # never leaves the phone by itself. */
+export const phoneLink = (l: Link) => formatLink(l).replace('director:', 'https:')
 const shape =
   /^director:\/\/(\[[0-9a-fA-F:.]{2,45}\]|[A-Za-z0-9.-]{1,253}):(\d{1,5})\/([\w-]{12})#([\w-]{43})\.([\w-]{22})$/
 export function parseLink(text: string): Link {

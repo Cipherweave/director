@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { checklist, matching, nudge, NUDGE } from './checklist'
-import { turnNote } from './turn-note'
+import { checklist } from './checklist'
+import { matching } from './item-words'
+import { itemWords } from '../shared/agent-map/layers'
 import { areaAtWork, itemMark } from './item-state'
 import { flags } from './commands'
 import { mapBoard } from './board'
@@ -63,26 +64,24 @@ describe('every state of an agent against every state of an item', () => {
     for (const [check, mark] of [
       [item('x'), 'open'],
       [item('x', { ready: true }), 'ready'],
-      [item('x', { state: 'doing' }), works ? 'doing' : 'open'],
-      [item('x', { state: 'doing', paused: true }), 'open'],
+      [item('x', { state: 'doing' }), works ? 'doing' : 'started'],
+      [item('x', { state: 'doing', paused: true }), 'started'],
       [item('x', { state: 'done' }), 'done']
     ] as const) {
       const { board, area } = setup(state, [check])
       expect(itemMark(board, area, check)).toBe(mark)
-      expect(areaAtWork(board, area)).toBe(works)
+      expect(areaAtWork(board, area)).toBe(mark === 'doing')
       const shown = mapBoard(board, 1).areas[0]
-      expect([shown.working, shown.checks[0].mark]).toEqual([works, mark])
+      expect([shown.working, shown.checks[0].mark]).toEqual([mark === 'doing', mark])
     }
   })
-  it('counts an unrelated helper for its section, not for the manager’s item', () => {
-    const { board, area } = setup({}, [item('x', { state: 'doing' })])
-    const helper = node('h', 'Prices', { state: 'Working', helper: 'Process' })
-    board.nodes.push(helper)
-    expect(areaAtWork(board, area)).toBe(false)
-    helper.helper = undefined
-    expect([areaAtWork(board, area), itemMark(board, area, area.checks[0])]).toEqual([true, 'open'])
-    helper.state = 'Waiting for you'
-    expect(areaAtWork(board, area)).toBe(false)
+  it('spins a heading only for a row of its own section', () => {
+    const { board, area, m } = setup({ state: 'Working' }, [item('x', { state: 'doing' })])
+    const other = { id: 'b', name: 'Marks', manager: m.id, checks: [item('y')] }
+    board.areas.push(other)
+    m.workingItem = 'x'
+    expect([areaAtWork(board, area), areaAtWork(board, other)]).toEqual([true, false])
+    expect(mapBoard(board, 1).areas.map((a) => a.working)).toEqual([true, false])
   })
   it('keeps the items of a section with whoever manages it now', () => {
     const { board, area, m } = setup({}, [item('x', { state: 'doing', assignee: 'Prices' })])
@@ -90,61 +89,6 @@ describe('every state of an agent against every state of an item', () => {
     board.nodes.push(node('New', 'Director', { state: 'Working' }))
     area.manager = 'New'
     expect(itemMark(board, area, area.checks[0])).toBe('doing')
-  })
-})
-
-describe('what an agent is told, through hooks that run anyway', () => {
-  it('gets its open items as a turn starts, with one line that marks one', () => {
-    const { board, m, d } = setup({}, [
-      item('Late quotes', { state: 'doing', progress: 'Reading' }),
-      item('Replay the open'),
-      item('Built', { ready: true }),
-      item('Old', { state: 'done' })
-    ])
-    const note = turnNote(board, m)!
-    expect(note).toContain('- Late quotes (in work: “Reading”)')
-    expect(note).toContain('- Replay the open')
-    expect(note).toContain('--doing "words of the item"')
-    expect(note).not.toContain('Old')
-    expect(note.length).toBeLessThan(700)
-    // Nobody stands behind the finished one: the Director is the next to look at it.
-    expect(turnNote(board, d)).toContain('Finished, waits for your check:\n- Built')
-    expect(turnNote(board, node('h', 'Prices'))).toBeUndefined()
-  })
-  it('is asked once a minute while nothing is marked, and never once something is', () => {
-    const { board, m, run } = setup({ state: 'Working', workingSince: 1000 }, [
-      item('Replay "the" open'),
-      item('Late quotes')
-    ])
-    expect(nudge(board, m, 1000 + NUDGE - 1)).toBeUndefined()
-    const line = nudge(board, m, 1000 + NUDGE)!
-    expect(line).toContain(
-      'Mark the item you are working on: director orchestration checklist --doing "Replay the open"'
-    )
-    expect(nudge(board, m, 1000 + 2 * NUDGE - 1)).toBeUndefined()
-    expect(nudge(board, m, 1000 + 2 * NUDGE)).toBeTruthy()
-    run(m, '--doing "Replay the open"')
-    expect(nudge(board, m, Date.now() + 10 * NUDGE)).toBeUndefined()
-  })
-  it('never has to mark its only open item: the app does it after a minute', () => {
-    const { board, m } = setup({ state: 'Working', workingSince: 1000 }, [
-      item('Summary of the notes'),
-      item('Built', { ready: true }),
-      item('Old', { state: 'done' })
-    ])
-    expect(nudge(board, m, 1000 + NUDGE - 1)).toBeUndefined()
-    expect(board.areas[0].checks[0].state).toBe('open')
-    expect(nudge(board, m, 1000 + NUDGE)).toContain('marked "Summary of the notes"')
-    expect(board.areas[0].checks.map((c) => c.state)).toEqual(['doing', 'open', 'done'])
-    expect(nudge(board, m, Date.now() + 10 * NUDGE)).toBeUndefined()
-  })
-  it('is asked to add an item when none is left', () => {
-    const { board, m, run } = setup({ state: 'Working', workingSince: 1 })
-    expect(nudge(board, m, NUDGE + 1)).toContain('--add "what you are doing" --set doing')
-    run(m, '--add "Compare the clocks" --set doing')
-    expect(board.areas[0].checks[0]).toMatchObject({ text: 'Compare the clocks', state: 'doing' })
-    // The Director talks with the person too: no list of its own, no question about it.
-    expect(nudge(board, { ...board.nodes[0], workingSince: 1 } as Chat, 9 * NUDGE)).toBeUndefined()
   })
 })
 
@@ -174,11 +118,8 @@ describe('marking by words', () => {
     run(m, '--ready "replay" --in v2 --proof "Focused test passed"')
     expect(area.checks[1]).toMatchObject({
       state: 'open',
-      ready: true,
-      progress: 'Built and tested, waiting for installation'
+      ready: true
     })
-    expect(() => run(m, '--done "replay"')).toThrow(/proof/)
-    area.checks[1].installedIn = 'v2'
     run(m, '--done "replay" --proof "Ran it"')
     expect(area.checks[1]).toMatchObject({ state: 'done', ready: undefined, proof: 'Ran it' })
     // Said twice is fine, and the Director may mean any section.
@@ -197,5 +138,63 @@ describe('marking by words', () => {
       1,
       'doing'
     ])
+  })
+})
+
+describe('the box shows what is really happening', () => {
+  it('of the items a working helper holds, spins only the one it is on', () => {
+    const a = item('Windows mode', { state: 'doing', assignee: 'h' })
+    const b = item('Opens on every tablet', { state: 'doing', assignee: 'h', given: ['h'] })
+    const { board, area } = setup({ state: 'Idle' }, [a, b])
+    board.nodes.push(node('h', 'Prices', { state: 'Working' }))
+    expect([itemMark(board, area, a), itemMark(board, area, b)]).toEqual(['doing', 'started'])
+    board.nodes.find((n) => n.id === 'h')!.state = 'Idle'
+    expect([itemMark(board, area, a), itemMark(board, area, b)]).toEqual(['started', 'started'])
+  })
+})
+
+describe('work that stopped says so', () => {
+  it.each([
+    ['Failed', 'failed'],
+    ['Connection lost', 'lost its connection'],
+    ['Stopped', 'was stopped'],
+    ['Waiting for you', 'waits for an answer']
+  ])('a helper in %s: its item reads stopped, with the reason', (state, words) => {
+    const a = item('Windows mode', { state: 'doing', assignee: 'h', given: ['h'] })
+    const { board } = setup({ state: 'Idle' }, [a])
+    board.nodes.push(node('h', 'Prices', { state: state as Chat['state'] }))
+    const shown = mapBoard(board, 1).areas[0].checks[0]
+    expect(shown.mark).toBe('started')
+    expect(shown.stopped).toContain(words)
+  })
+})
+
+describe('an item that waits shows who it waits for', () => {
+  const mark = (waits: string, extra: Partial<MapCheck> = {}) => {
+    const s = setup({}, [item('x', { state: 'doing', waits, ...extra })])
+    s.board.nodes.push(node('Parent manager', 'Director', { kept: true }))
+    return { s, mark: itemMark(s.board, s.area, s.area.checks[0]) }
+  }
+  it('a wait for the person is a question for them, with its words', () => {
+    for (const w of [
+      "Director: Sam's OK to publish (then: add secret)",
+      'Sam: one admin click so Windows lets the other computer in',
+      'the person must decide'
+    ]) {
+      const { s, mark: m } = mark(w)
+      expect(m, w).toBe('asks')
+      expect(itemWords(m, { ...s.area.checks[0] })).toContain(w)
+    }
+  })
+  it('a wait for another agent is neither work nor a question', () => {
+    const { s, mark: m } = mark('Parent manager: enable the flag first')
+    expect(m).toBe('started')
+    expect(itemWords(m, s.area.checks[0])).toContain('Parent manager: enable')
+  })
+  it('a wait for the install is no status of its own: the mark comes from who works', () => {
+    const { s, mark: m } = mark('install in the next build')
+    s.m.state = 'Idle'
+    expect(m).not.toBe('asks')
+    expect(itemMark(s.board, s.area, s.area.checks[0])).toBe('started')
   })
 })

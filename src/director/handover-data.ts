@@ -3,6 +3,7 @@
 import { shortModel } from '../shared/agent-map/layers'
 import type { MapArea } from '../shared/agent-map/types'
 import type { Chat } from './shared'
+import { progressText } from './progress-note'
 
 export type Turn = { from: string; text: string; at?: number }
 /** The person's turns carry this name in a conversation. */
@@ -110,6 +111,7 @@ export function buildHandover(input: {
     you: { name: n.name, folder: input.folder, model: shortModel(input.model) || undefined },
     goal: goal ? clip(goal.text, 1500) : undefined,
     summaryOfEarlierWork: input.earlier ? clip(input.earlier, 4000) : undefined,
+    progressNote: progressText(n),
     openWorkInYourOwnWords: input.notes ? clip(input.notes, 6000) : undefined,
     lastAsksOfThePerson: asks.slice(-12).map((t) => ({ at: when(t.at), text: clip(t.text, 1500) })),
     team: team(input.nodes, n),
@@ -149,6 +151,7 @@ export function freshConversation(n: Chat) {
     transcriptCursor: undefined,
     eventIds: undefined,
     health: undefined,
+    progress: undefined,
     context: undefined,
     reported: undefined,
     outgoing: undefined,

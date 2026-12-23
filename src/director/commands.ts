@@ -90,6 +90,7 @@ export function serve(
 }
 export function flags(args: string[]) {
   const opts = new Map<string, string>()
+  const every: [string, string][] = []
   for (let i = 0; i < args.length; i++) {
     const name = args[i]
     if (name === '--json') {
@@ -98,20 +99,35 @@ export function flags(args: string[]) {
     if (name === '--force' && (!args[i + 1] || args[i + 1].startsWith('--'))) {
       throw new Error('Write --force yes.')
     }
+    // `--waits ""` and `--after ""` clear what they set; `--clear-wait` needs no value.
+    if (CLEARING.has(name) && (args[i + 1] === undefined || args[i + 1].startsWith('--'))) {
+      opts.set(name, name === '--clear-wait' ? 'yes' : '')
+      continue
+    }
     const value = args[++i]
+    if (CLEARING.has(name) && name !== '--clear-wait' && value?.trim() === '') {
+      opts.set(name, '')
+      continue
+    }
     if (!name.startsWith('--') || !value?.trim() || value.startsWith('--')) {
       throw new Error(`Missing value for ${name}`)
     }
     opts.set(name, value.trim())
+    every.push([name, value.trim()])
   }
-  return (name: string, required = true) => {
+  const arg = (name: string, required = true) => {
     const value = opts.get(`--${name}`)
     if (!value && required) {
       throw new Error(`Missing --${name}`)
     }
     return value ?? ''
   }
+  /** Every value of a flag that may be said more than once. */
+  const all = (name: string) => every.filter((x) => x[0] === `--${name}`).map((x) => x[1])
+  /** Given at all, also empty: `--waits ""` is a clear, not a missing flag. */
+  return Object.assign(arg, { has: (name: string) => opts.has(`--${name}`), all })
 }
+const CLEARING = new Set(['--waits', '--after', '--clear-wait'])
 export const help = {
   command: 'director orchestration',
   examples: [
@@ -120,28 +136,31 @@ export const help = {
     'models --json',
     'checklist --json',
     'checklist --doing "words of the item" --progress "Reading"',
-    'checklist --ready "words of the item" --in BUILD --proof "Test passed"',
+    'checklist --ready "words of the item"',
+    'checklist --started "words of the item"',
+    'checklist --failed "words of the item" --proof "What is wrong"',
+    'checklist --link "words of the item" --agent "Review"',
+    'checklist --unlink "words of the item" --agent "Review"',
     'checklist --waits "Sam: the price" --item "words of the item"',
+    'checklist --clear-wait "words of the item"',
     'checklist --after "words of the first item" --item "words of the item"',
-    'checklist --done "words of the item" --proof "Reviewed"',
+    'checklist --done "words of the item" --proof "What you saw"',
     'checklist --release "1.4" --take next',
-    'checklist --out "1.4" --proof "Live since noon"',
     'checklist --add "Read the notes" --set doing',
     'checklist --area "Review" --add "Read the notes" --why "Check changes" --done-when "Reviewed"',
     'checklist --id ID --set open',
     'checklist --id ID --drop yes',
-    'worker-start --task-title "Review" --spec "Check the change" --item "words of its item"',
-    'worker-start --task-title "Review" --spec "Check the change" --under "Web site"',
-    'worker-start --task-title "Budget" --spec "Add March" --files "Budget.xlsx, notes/"',
-    'worker-start --task-title "Review" --spec "Read the notes" --reads yes',
+    'worker-start --task-title "Review" --spec "Check the change" --item "words of its item" --item "a second one"',
     'heavy -- npm test',
     'team-size --at-most 4',
+    'go-hold --minutes 10',
     'worker-move --name "Review" --under "Web site"',
     'worker-message --name "Review" --spec "Report progress"',
     'worker-stop --name "Review" --reason "Finished"',
     'team --json',
     'team --name "Review"',
     'worker-done --result "What you did and found"',
+    'worker-done --result "Built and tested" --in COMMIT --proof "Test passed"',
     'task-update --note "Checking the notes"',
     'manager-start --name "Review" --spec "Check changes"',
     'manager-attach --name "Research" --session SESSION_ID',
@@ -156,12 +175,11 @@ export const help = {
     'checklist --area "Review" --manager "Checks"'
   ],
   notes: [
-    'Directly under the Director stand only managers, one per subject, each with its own checklist section. A subject is what the person would call one: School, Marketing, Customer 1. A single task is never a subject: it goes to a helper under the manager of its subject.',
+    'Directly under the Director stand managers, one per subject, each with its own checklist section. Under a manager stand its helpers.',
     'Every manager- command also works for a helper, and takes --id instead of --name.',
     'The Director can use them for any agent under it, a manager for its own helpers.',
     'Pause closes the program and keeps its place. Resume goes on where it was. Stop also drops its waiting messages and timer. Remove takes it off the map. The checklist and the saved chat always stay.',
-    'A helper that changes a git project works in its own copy and branch: join the branch, then Director removes the copy. Elsewhere one helper at a time changes a file or folder: name them with --files, or the whole folder is meant.',
-    'A start waits by itself when the computer is full or its files are taken, and starts when it can: do not start it again.',
+    'A start that must wait starts by itself.',
     '--force yes is needed to stop or remove an agent that is working, and gets one that is stuck to obey.'
   ]
 }

@@ -56,24 +56,16 @@ const start = (state: string) => {
   return v
 }
 
-it('asks about every minute while Claude works, every three minutes while it rests', async () => {
-  start('Working')
-  await minutes(9.5)
-  expect(asked.length).toBeGreaterThanOrEqual(8)
-  limits.stop()
-  asked.length = 0
-  await minutes(9)
-  start('Idle')
-  await minutes(9.5)
-  expect(asked.length).toBeGreaterThanOrEqual(3)
-  expect(asked.length).toBeLessThanOrEqual(5)
-})
-it('its own reading does not count as the status line, also when it takes a while', async () => {
-  slow = 4000
-  start('Working')
-  await minutes(9.5)
-  slow = 0
-  expect(asked.length).toBeGreaterThanOrEqual(8)
+it('asks every 15 minutes, at work and at rest: four or five times an hour', async () => {
+  for (const state of ['Working', 'Idle']) {
+    start(state)
+    await minutes(60)
+    expect(asked.length).toBeGreaterThanOrEqual(4)
+    expect(asked.length).toBeLessThanOrEqual(5)
+    limits.stop()
+    asked.length = 0
+    await minutes(61)
+  }
 })
 it('a reading that fails right after the start is tried again ten seconds later', async () => {
   fail = true
@@ -100,7 +92,7 @@ it('a failed read keeps the numbers, says it tries again, and Refresh asks at on
   await limits.request('claude', true)
   const n = asked.length
   expect(v.quotas?.claude).toMatchObject({ error: undefined, failed: true, busy: false })
-  await minutes(1.1)
+  await minutes(0.3)
   expect(asked.length).toBe(n + 1)
   fail = false
   await limits.request('claude', true)
@@ -131,7 +123,9 @@ it('one read at a time, also when an answer takes a minute, and a pause after it
   await minutes(0.6)
   expect(v.quotas?.claude?.busy).toBe(false)
   expect(asked.length).toBe(1)
-  await minutes(1.1)
+  await minutes(13)
+  expect(asked.length).toBe(1)
+  await minutes(3)
   slow = 0
   expect(asked.length).toBe(2)
 })

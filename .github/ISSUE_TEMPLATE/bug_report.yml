@@ -1,87 +1,49 @@
-name: Bug report
-description: Report a problem with Orca
-title: '[Bug]: '
-type: Bug
+name: Something does not work
+description: Report a problem with Director
 labels:
   - bug
 body:
   - type: markdown
     attributes:
       value: |
-        Use this form for Orca bugs. Include enough detail for someone else to reproduce the issue.
-
-        Please write your issue in English.
+        Everybody can read this. Please leave out private project text, passwords and keys, also in pictures.
 
   - type: dropdown
-    id: where
+    id: system
     attributes:
-      label: Where were you using Orca?
-      description: Where you saw the bug.
+      label: Which system do you use?
       options:
-        - Desktop only
-        - Desktop + SSH host
-        - Desktop + Orca server
-        - Desktop + WSL
-        - Mobile app
-        - Web browser
-        - Other
+        - Windows
+        - Windows, with Claude or Codex inside Ubuntu (WSL)
+        - Linux
+        - Mac with an Apple chip
+        - Mac with an Intel processor
     validations:
       required: true
-
-  - type: dropdown
-    id: os
-    attributes:
-      label: Operating system
-      description: 'The device you were using. WSL: pick Windows. Phone: pick iOS or Android.'
-      options:
-        - macOS
-        - Windows
-        - Linux
-        - iOS
-        - Android
-        - Other
-    validations:
-      required: true
-
-  - type: dropdown
-    id: remote_os
-    attributes:
-      label: Remote host operating system
-      description: Only for SSH, Orca server or web.
-      options:
-        - Linux
-        - macOS
-        - Windows
-        - Other
-        - Not sure
-    validations:
-      required: false
 
   - type: input
-    id: orca_version
+    id: version
     attributes:
-      label: Orca version
-      description: 'macOS: Orca > About Orca. Windows/Linux: Help > About Orca. Mobile: Settings > About.'
-      placeholder: v1.4.2
+      label: Which version of Director?
+      description: You find it under Settings → About. If Director does not open, write the name of the file you downloaded.
+      placeholder: 1.1.0
     validations:
-      required: false
+      required: true
 
   - type: textarea
-    id: details
+    id: did
     attributes:
-      label: Details
-      description: Describe the bug in your own words. Include a short summary, reproduction steps, and anything else that seems relevant.
+      label: What did you do?
       placeholder: |
-        Short summary:
-        Orca crashes when ...
+        1. I opened ...
+        2. I chose ...
+    validations:
+      required: true
 
-        What happened?
-
-        How can we reproduce it?
-        1. ...
-        2. ...
-        3. ...
-
-        Anything else that might help:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened?
+      description: And what did you expect instead? A picture helps.
     validations:
       required: true

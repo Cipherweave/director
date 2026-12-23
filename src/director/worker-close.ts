@@ -1,34 +1,45 @@
 import { add, type Chat, type View } from './shared'
 import { releaseChildren, retire } from './native'
-import { keepHandedIn, toRead } from './answer'
+import { keepHandedIn } from './answer'
 import type { provider } from './provider'
-import { letGo } from './claims'
-import { removeCopy } from './copies'
-import { boards } from './starts'
-/** Its copy goes once everything in it is in the project; until then it stays, and why is said. */
-export async function dropCopy(
-  view: View,
-  n: Chat,
-  tell?: (n: Chat, text: string) => void,
-  after = 1500
-) {
+import { holdsWork, removeCopy } from './copies'
+import { audit } from './signals'
+import { open } from './starts'
+/** Says where its work is when that is not in the project yet. Nothing is removed at closing. */
+async function tellCopy(n: Chat, tell?: (n: Chat, text: string) => void) {
+  const copy = n.task?.copy
+  if (!copy || copy.joined || !tell) {
+    return
+  }
+  // The row leaves the map first.
+  await new Promise((done) => setTimeout(done, 1500))
+  const why = await holdsWork(copy).catch(() => ['git gave no answer'])
+  if (why.length && n.archived) {
+    tell(
+      n,
+      `left its work in ${copy.folder}, branch ${copy.branch}: ${why.join('; ')}. Join that branch into your project.`
+    )
+  }
+}
+
+/** Removes the copy of a closed helper when nothing in it can be lost, and writes that down. */
+export async function dropCopy(n: Chat) {
   const copy = n.task?.copy
   if (!copy || copy.joined) {
     return
   }
-  // The row leaves the map first.
-  await new Promise((done) => setTimeout(done, after))
-  const { removed, why } = await removeCopy(boards(), n).catch((e: unknown) => ({
-    removed: false,
-    why: [e instanceof Error ? e.message : 'git gave no answer']
-  }))
+  let begun = false
+  const begin = () => {
+    begun = true
+    audit(`clean-up: removing the finished copy ${copy.folder}`)
+  }
+  const tabs = () => [...open].map((view) => ({ ...view.board, folder: view.folder }))
+  const { removed, why } = await removeCopy(tabs, n, { begin })
   if (removed) {
     copy.joined = Date.now()
-  } else if (n.archived) {
-    tell?.(
-      n,
-      `left its work in ${copy.folder}, branch ${copy.branch}: ${why.join('; ')}. Join that branch into your project; the copy is removed by itself then.`
-    )
+    audit(`clean-up: removed. Its work is in ${copy.from}, its branch ${copy.branch} stays`)
+  } else if (begun) {
+    audit(`clean-up: NOT removed, look at what is left there: ${why.join('; ')}`)
   }
 }
 export function closers(
@@ -74,16 +85,14 @@ export function closers(
     if (!automatic && parent) {
       add(parent, `Closed. ${reason}`, n.name)
     }
-    letGo(n)
     retire(view, n, update)
-    void dropCopy(view, n, tell)
+    void tellCopy(n, tell)
     update()
     return { closed: n.id, reason, result }
   }
   /** At once, not when its program is closed: the parent may go on with it now. */
   function handed(n: Chat, report: string) {
     keepHandedIn(n, report)
-    toRead(n)
     update()
   }
   return { finish, handed }

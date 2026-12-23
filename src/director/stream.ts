@@ -5,6 +5,7 @@ import { add, tell, type View, type Chat } from './shared'
 import type { Event } from './provider'
 import { handedIn, isHelper, reopen } from './task'
 import { endGrown, grow, settleGrown } from './growing'
+import { unpasted } from './readback'
 
 export const SLOW = 'Slow to open'
 export function settle(n: Chat, failed: boolean, id?: string) {
@@ -16,23 +17,24 @@ export function settle(n: Chat, failed: boolean, id?: string) {
   }
   n.writing = false
 }
-function terminalText(text: string) {
-  return text.replace(
-    /<pasted_content id="([\w-]+)">([\s\S]*?)<\/pasted_content id="\1">/g,
-    (_, _id, body: string) => body.replace(/^(?:\r?\n| )|(?:\r?\n| )$/g, '')
-  )
-}
 /** What the map says about a message that was typed and did not go in. */
 const UNSENT = 'Typed but not sent: open Terminal'
 export function reflect(view: View, n: Chat, e: Event) {
   if (e.user != null) {
     const draft = n.outgoing
-    const sent = draft && (!draft.failed || terminalText(e.user) === draft.text)
-    const text = sent ? draft.text : n.agent === 'claude' ? terminalText(e.user) : e.user
+    const sent =
+      draft &&
+      (n.agent === 'codex'
+        ? e.user === draft.text
+        : !draft.failed || unpasted(e.user) === draft.text)
+    const text = sent ? draft.text : n.agent === 'claude' ? unpasted(e.user) : e.user
     if (n.kept) {
       reopen(n, sent ? draft.from : 'You')
     }
     add(n, text, sent ? draft.from : 'You')
+    if (draft && n.agent === 'codex' && !sent) {
+      tell(n, 'The program received different text. Check Terminal before continuing.')
+    }
     if (sent && draft.files?.length) {
       n.messages.at(-1)!.files = draft.files
     }
@@ -105,7 +107,7 @@ export function reflect(view: View, n: Chat, e: Event) {
     n.state = 'Idle'
     n.line = e.screenState === 'missing' ? 'No recent signal' : 'Check Terminal to send the task'
   } else if (n.ready || e.screenState === 'idle') {
-    n.state = isHelper(n) && n.completedTurn && handedIn(view.board, n) ? 'Done' : 'Idle'
+    n.state = isHelper(n) && n.completedTurn && handedIn(n) ? 'Done' : 'Idle'
     n.line = n.ready ? 'Ready' : 'Check Terminal'
   } else {
     n.state = 'Working'
