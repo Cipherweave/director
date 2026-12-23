@@ -47,7 +47,9 @@ def turn(text,delivered):
   while not os.path.exists(act):
    time.sleep(.5);hook('PostToolUse',tool_name='Read',tool_use_id='s'+str(time.time_ns()))
   what=open(act).read().strip();os.unlink(act);log('acts.jsonl',job=job,what=what)
-  if what=='fail':os._exit(1)
+  if what=='fail':
+   # Written first: opened again after the crash, it only answers and does not go on working.
+   open(B+'/ran-'+job,'w').write(what);os._exit(1)
   if what=='limit':
    open(B+'/ran-'+job,'w').write(what);hook('StopFailure',error='rate_limit');paint('limit');return
   if what=='done':mcp(['worker-done','--result',job+' is finished.'])
@@ -256,7 +258,7 @@ try {
       tell(`H${i}`, ACT[name])
     }
   }
-  control(manager.conversation, ['worker-stop', '--name', 'Helper 3', '--reason', 'Not needed'])
+  control(manager.conversation, ['worker-stop', '--name', 'Helper 3', '--reason', 'Not needed', '--force', 'yes'])
   await wait(20000)
   // No helper is on these rows any more, and nothing was checked: begun, never ticked by itself.
   for (const name of CASES) {
