@@ -5,7 +5,7 @@ import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { uptime } from 'node:os'
 import { join } from 'node:path'
 import { audit } from './signals'
-import { stateSaver } from './state-saver'
+import { stateSaver, wholeText } from './state-saver'
 import type { View } from './shared'
 
 const BEAT = 15000
@@ -110,7 +110,10 @@ export function lastRun(
   }
   let state: () => State = () => ({ agents: 0, working: 0, commands: 0 })
   let mine: LastRun = { pid: process.pid, started: now(), seen: now(), ...state() }
-  const saver = stateSaver(file, () => JSON.stringify(mine), { wait: 0 })
+  const saver = stateSaver(
+    wholeText(file, () => JSON.stringify(mine)),
+    { wait: 0 }
+  )
   const write = saver.request
   let closed: Promise<void> | undefined
   function beat() {

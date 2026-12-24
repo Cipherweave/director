@@ -48,7 +48,7 @@ func main() {
 		os.Exit(heavy(args[2:]))
 	}
 	if len(args) == 1 && args[0] == "--heavy-room" {
-		fmt.Println(readRoom().free)
+		tellRoom()
 		return
 	}
 	if len(args) >= 4 && args[0] == "--heavy-run" {
@@ -111,6 +111,23 @@ func main() {
 	}
 	fmt.Fprintln(os.Stderr, "Director is not running or unavailable. Start this copy of Director.")
 	os.Exit(1)
+}
+
+// tellRoom writes the free memory of this computer now, and again twice a second until its input ends: the
+// line to Windows (heavy_linux.go). Without an input that is one number, as an older host wants it.
+func tellRoom() {
+	ended := make(chan struct{})
+	go func() { io.Copy(io.Discard, os.Stdin); close(ended) }()
+	for {
+		if _, err := fmt.Println(readRoom().free); err != nil {
+			return
+		}
+		select {
+		case <-ended:
+			return
+		case <-time.After(tells):
+		}
+	}
 }
 
 // display passes a few new lines of an answer on while Claude writes it. Claude shows them in its

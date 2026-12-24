@@ -10,6 +10,7 @@ import { Models, useModels, CapacityNotice, overrideAllowed } from './Models'
 import { Logo } from './Conversation'
 import { Effort } from './Controls'
 import { Motion } from './Motion'
+import { useUnsent } from './unsent'
 
 export function Manager({
   view,
@@ -26,8 +27,11 @@ export function Manager({
     preset?.agent && view.available.includes(preset.agent)
       ? { ...root, agent: preset.agent, model: preset.model ?? '' }
       : root
-  const [name, setName] = useState('')
-  const [job, setJob] = useState('')
+  const { unsent, keep } = useUnsent()
+  const mine = (field: string) => `${field} of a new manager, ${view.board.run}`
+  const [name, job] = [unsent(mine('Name')), unsent(mine('Job'))]
+  const setName = (text: string) => keep(mine('Name'), text)
+  const setJob = (text: string) => keep(mine('Job'), text)
   // The second way: an existing chat, by its session id.
   const [existing, setExisting] = useState(false)
   const [session, setSession] = useState('')

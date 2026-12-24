@@ -3,6 +3,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mapBoard } from './board'
 import { checklist } from './checklist'
 import { flags } from './commands'
+import { itemOwner } from './item-state'
 import { subagents } from './observed'
 import type { Frame } from './frame'
 import type { Hook } from './program-events'
@@ -146,6 +147,24 @@ describe.each(['claude', 'codex'] as const)('own helpers of %s', (program) => {
     expect(marks()).toEqual({ Build: 'doing', Garden: 'started', Street: 'open' })
   })
 
+  it('never hold the row: that stays with a helper of the app or the manager', () => {
+    const own = programs[program]()
+    const real = chat('w', 'm', { depth: 2 })
+    view.board.nodes.push(real)
+    run('--doing', 'Build')
+    own.start('Walls')
+    run('--link', 'Build', '--agent', 'w')
+    expect(row('Build').assignee).toBe('w')
+    run('--unlink', 'Build', '--agent', 'w')
+    expect(row('Build').assignee).toBe('m')
+    expect(row('Build').given).toEqual([named('Walls').id])
+    // Its holder closed: the row goes back to the manager, not to the program's own helper.
+    row('Build').assignee = 'w'
+    real.archived = true
+    expect(itemOwner(view.board, view.board.areas[0], row('Build'))?.id).toBe('m')
+    expect(marks().Build).toBe('doing')
+  })
+
   it('are gone after a restart of the app; new ones get the saved row', () => {
     const own = programs[program]()
     run('--doing', 'Build')
@@ -218,4 +237,24 @@ it('a finished row, or none, takes no helper', () => {
   expect(row('Build')).toMatchObject({ ready: true })
   expect(row('Build').given).toBeUndefined()
   expect([named('Walls').workingItem, named('Roof').workingItem]).toEqual([undefined, undefined])
+})
+
+it('a helper comes back to work when its starter talks to it again', () => {
+  vi.useFakeTimers()
+  const own = programs.claude()
+  run('--doing', 'Build')
+  own.start('Walls')
+  const id = named('Walls').id
+  own.end('Walls')
+  vi.advanceTimersByTime(300)
+  own.start('Walls')
+  vi.advanceTimersByTime(1000)
+  expect(named('Walls')).toMatchObject({ id, state: 'Working', archived: false, retired: false })
+  own.end('Walls')
+  vi.advanceTimersByTime(1000)
+  expect(named('Walls')).toMatchObject({ state: 'Done', archived: true })
+  own.start('Walls')
+  expect(named('Walls')).toMatchObject({ id, state: 'Working', archived: false })
+  expect(marks().Build).toBe('doing')
+  vi.useRealTimers()
 })

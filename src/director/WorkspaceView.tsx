@@ -20,6 +20,7 @@ import { Manager } from './Manager'
 import { Agents } from './Agents'
 import { Strip } from './Strip'
 import { mapBoard } from './board'
+import { useUnsent } from './unsent'
 import { contextMenu } from './Copy'
 import { missingReading, type View } from './shared'
 import { RemoteState, RemoteDelay } from './Remote'
@@ -47,7 +48,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
     )
     return () => clearTimeout(timer)
   }, [])
-  const [drafts, set] = useState<Record<string, string>>({})
+  const { unsent, keep } = useUnsent()
   const [small, toggle] = useState(true)
   const [listing, list] = useState(false)
   const board = view.board
@@ -183,13 +184,8 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
               view={view}
               node={node}
               pick={pick}
-              draft={node ? (drafts[node.id] ?? '') : ''}
-              edit={(next) =>
-                set((all) => ({
-                  ...all,
-                  [node.id]: typeof next === 'string' ? next : next(all[node.id] ?? '')
-                }))
-              }
+              draft={unsent(node.id)}
+              edit={(next) => keep(node.id, next)}
             />
           ) : view.remote ? (
             <RemoteState remote={view.remote} bare />
@@ -215,10 +211,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           select={(n) => pick(n.id)}
           tell={(item) => {
             pick(director.id)
-            set((all) => ({
-              ...all,
-              [director.id]: `${(all[director.id] ?? '') + item.text}\n`
-            }))
+            keep(director.id, (now) => `${now + item.text}\n`)
           }}
           listControls={<PanelSize id="list" />}
           controls={

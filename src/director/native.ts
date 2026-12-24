@@ -27,6 +27,10 @@ export function retire(view: View, n: Chat, update: () => void) {
     view.selected = n.parent ?? view.board.nodes[0]?.id
   }
   setTimeout(() => {
+    // Talked to again meanwhile.
+    if (!n.retired) {
+      return
+    }
     n.archived = true
     n.retired = false
     update()
@@ -100,7 +104,14 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       observedWork.add(x.id)
     }
     if (x.retired || x.archived) {
-      return
+      if (frame.subtype !== 'task_started' || ended.test(status)) {
+        return
+      }
+      // Its starter talks to it again: the same agent works on.
+      x.retired = x.archived = false
+      x.state = 'Working'
+      x.end = undefined
+      observedWork.add(x.id)
     }
     observedParent(board.nodes, x, own(under))
     if (

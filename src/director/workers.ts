@@ -168,8 +168,10 @@ export function workers(
     if (keep) {
       Object.assign(worker, { brief: text, first: { text, at: Date.now() } })
     } else {
-      const own = 'You can take your own git worktree if you need one.'
-      const spec = `${text}\n\nWhen it is finished: ${HAND_IN}\n\n${own}`
+      // Its commits stay in the project when a worktree goes; a file the task named would not.
+      const own =
+        'You can take your own git worktree if you need one; use the same one for every step. Commit your work there on a branch and remove that worktree, both before you hand in. Leave everything the task names or asks for, however large. Of large temporary folders only those that were your own idea go too.'
+      const spec = `${text}\n\n${own}\n\nWhen it is finished: ${HAND_IN}`
       worker.task = { state: 'open', at: worker.start, wish: { spec, text, from } }
     }
     const force = manual && (request.force || view.settings?.force)

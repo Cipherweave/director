@@ -18,11 +18,14 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
+import { goEnv } from './go.mjs'
+import { removeAtExit } from './test-folder.mjs'
 
 const [first, newer] = process.argv.slice(2).map((dir) => resolve(dir))
 const evidence = resolve('mac-evidence')
 mkdirSync(evidence, { recursive: true })
 const work = realpathSync(mkdtempSync('/tmp/dm-'))
+removeAtExit(work)
 const home = join(work, 'home')
 const tools = join(home, 'my tools/bin')
 mkdirSync(tools, { recursive: true })
@@ -52,13 +55,17 @@ async function until(test, name, timeout = 30000) {
   throw new Error(`Timed out: ${name}`)
 }
 
-run('go', [
-  'build',
-  '-o',
-  join(tools, 'claude'),
-  'config/agent-map/clean-demo.go',
-  'config/agent-map/clean-console-posix.go'
-])
+run(
+  'go',
+  [
+    'build',
+    '-o',
+    join(tools, 'claude'),
+    'config/agent-map/clean-demo.go',
+    'config/agent-map/clean-console-posix.go'
+  ],
+  { env: { ...process.env, ...goEnv() } }
+)
 copyFileSync(join(tools, 'claude'), join(tools, 'codex'))
 // Only the person's own shell knows this folder: the app must ask it.
 writeFileSync(join(home, '.zshrc'), 'echo "Welcome back"\nexport PATH="$HOME/my tools/bin:$PATH"\n')

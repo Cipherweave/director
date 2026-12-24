@@ -14,8 +14,8 @@ import (
 // macOS tells the largest process of a step in bytes.
 const rssUnit = 1
 
-// readRoom uses the system's own share of memory that new programs can have, as the app does.
-func readRoom() room {
+// measureRoom uses the system's own share of memory that new programs can have, as the app does.
+func measureRoom() room {
 	total, _ := unix.SysctlUint64("hw.memsize")
 	percent, err := unix.SysctlUint32("kern.memorystatus_level")
 	if err != nil || percent > 100 {

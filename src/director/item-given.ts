@@ -2,6 +2,7 @@
 // anything for the list to show who works on what.
 import { randomUUID } from 'node:crypto'
 import type { MapArea, MapCheck } from '../shared/agent-map/types'
+import { boardIndex } from './board-index'
 import { matching } from './item-words'
 import { currentRow, sections, todo } from './item-state'
 import { quoted } from './quoted'
@@ -48,10 +49,12 @@ export function joinRow(board: Board, starter: Chat, helper: Chat) {
   helper.workingItem = item.id
 }
 
-export function unlink(item: MapCheck, helper: Chat) {
+export function unlink(board: Board, item: MapCheck, helper: Chat) {
   item.given = (item.given ?? []).filter((id) => id !== helper.id)
   if (item.assignee === helper.id) {
-    item.assignee = item.given.at(-1) ?? helper.parent ?? undefined
+    // A program's own helper is never the holder of a row: it is gone after its one answer.
+    const others = item.given.filter((id) => !boardIndex(board).alive(id)?.observed)
+    item.assignee = others.at(-1) ?? helper.parent ?? undefined
   }
   item.updated = Date.now()
   item.revision++

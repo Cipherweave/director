@@ -12,6 +12,8 @@ vi.mock('electron-builder', () => ({
   Arch: { x64: 1, arm64: 3 }
 }))
 vi.mock('node:child_process', () => ({ execFileSync: mocks.exec }))
+// Nothing is built here, so there is nothing to collect in a folder of the run.
+vi.mock('../../config/agent-map/test-folder.mjs', () => ({ runFolder: vi.fn() }))
 
 const work = mkdtempSync(join(tmpdir(), 'director-package-'))
 afterEach(() => {
@@ -24,6 +26,8 @@ test('the opening note passes the DMG builder workspace boundary', async () => {
   vi.stubGlobal('process', {
     ...process,
     platform: 'darwin',
+    // Go is not run here, so it needs no store.
+    env: { ...process.env, CI: '1' },
     argv: [process.execPath, 'package-mac.mjs', dest]
   })
   mocks.exec.mockImplementation(() => {

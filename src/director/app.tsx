@@ -5,7 +5,7 @@ import { SettingsPage } from './Settings'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Opening } from './Motion'
 import { Caption } from './Caption'
-import { command, bridge, message } from './client'
+import { command, bridge, message, send } from './client'
 import type { View } from './shared'
 import { Allow } from './Share'
 import { Workspace } from './WorkspaceView'
@@ -101,6 +101,12 @@ function App() {
       window.removeEventListener('failure', handle)
     }
   }, [])
+  // Only then comes the next one (one-at-a-time.ts): a slow window never collects views.
+  useEffect(() => {
+    if (view) {
+      send('drawn')
+    }
+  }, [view])
   useEffect(() => {
     const light = matchMedia('(prefers-color-scheme: light)')
     const sync = () =>

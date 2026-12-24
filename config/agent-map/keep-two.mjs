@@ -1,10 +1,12 @@
-// Keeps the last two of what Director's own build and install steps make: builds, way-back folders.
+// Keeps one of what Director's own build and install steps make (builds, way-back folders), and the
+// way back from it: the installed one, or the one before it when it is the installed one itself. Of a
+// build that is only the way back the installers stay; the open copy of what is in them goes.
 // A folder can go only when all of this is true; anything else, and every doubt, keeps it:
 //   - it was marked when a tool made it (build-mark.mjs), and never moved to another place;
 //   - it was finished: a list in it names every file with its size and date, and all still fit;
 //   - it holds nothing else, so a person's own or changed file keeps the whole folder;
-//   - two newer finished ones of other commits are there, it is not the installed one or the one
-//     before that, has no file KEEP, no agent points to it and no program uses it.
+//   - a newer finished one is there, it is not the way back, has no file KEEP, no agent points to
+//     it and no program uses it.
 // Only files on the list are deleted, one by one. A link is removed itself, never followed.
 import {
   appendFileSync,
@@ -30,6 +32,8 @@ const NOTES = new Set([MARK, LIST, `${LIST}.new`, GOING, 'COMMIT', 'SHA256SUMS',
 const isNote = (path, name) => NOTES.has(name) && lstatSync(join(path, name)).isFile()
 const CHANNEL = /^(windows|linux)(-dev)?$/
 const LOG = 'director-clean-up.log'
+/** In a build: what its installers hold too, open for the checks of the newest one. */
+const SPARE = /^(?:windows|linux)(?:-dev)?\/(?:runtime|packages\/(?:win|linux)-unpacked)(?:\/|$)/
 
 const look = (path) => {
   try {
@@ -111,12 +115,12 @@ function judge(path) {
   }
 }
 
-function whole({ path, parts }) {
+function whole({ path, parts, slim }) {
+  const same = (list) => JSON.stringify(slim ? list.filter(([row]) => !SPARE.test(row)) : list)
   return readdirSync(path).every(
     (name) =>
       isNote(path, name) ||
-      (Object.hasOwn(parts, name) &&
-        JSON.stringify(rows(path, name)) === JSON.stringify(parts[name]))
+      (Object.hasOwn(parts, name) && same(rows(path, name)) === same(parts[name]))
   )
 }
 
@@ -141,11 +145,16 @@ export function finished(folder, commit, names) {
   const list = {
     number: before?.number ?? Math.max(0, ...numbers) + 1,
     commit,
+    slim: before?.slim,
     parts: {
       ...before?.parts,
       ...Object.fromEntries(names.map((name) => [name, rows(path, name)]))
     }
   }
+  writeList(path, list)
+}
+
+function writeList(path, list) {
   // Aside first: a list cut short, also by a full disk, is no list.
   writeFileSync(join(path, `${LIST}.new`), JSON.stringify(list))
   renameSync(join(path, `${LIST}.new`), join(path, LIST))
@@ -160,6 +169,7 @@ const stands = (newer, old) =>
   sameKind(newer, old) &&
   channels(old).every((name) => channels(newer).includes(name))
 
+const WAY_BACK = ['installed', 'the one before the installed one']
 /** Why it stays although it is finished, or undefined. */
 function needed(one, all, { commits, busy }) {
   const isInstalled = (o) => commits.some((c) => c.startsWith(o.commit) || o.commit.startsWith(c))
@@ -167,23 +177,32 @@ function needed(one, all, { commits, busy }) {
   if (use || one.going) {
     return use
   }
-  if (isInstalled(one)) {
-    return 'installed'
-  }
   const good = all.filter((o) => !o.why && !o.going)
   const newer = good.filter((o) => stands(o, one))
-  if (new Set(newer.map((o) => o.commit)).size < 2) {
-    return 'one of the last two'
+  if (isInstalled(one)) {
+    return newer.length ? WAY_BACK[0] : 'installed, and the newest'
   }
-  // Also when the installed one is marked KEEP, was changed or was built for one system only.
+  if (!newer.some((o) => o.commit !== one.commit)) {
+    return newer.length ? undefined : 'the newest'
+  }
+  // With no package of the installed one here, there is no way back to tell: the last two stay.
+  if (!all.some((o) => o.commit && isInstalled(o))) {
+    const sameAgain = newer.some((o) => o.commit === one.commit)
+    return !sameAgain && new Set(newer.map((o) => o.commit)).size === 1
+      ? 'one of the last two, and none here is the installed one'
+      : undefined
+  }
+  // Also when the installed one is marked KEEP, was changed or was built for one system only. With a
+  // newer one there, the installed one is the way back itself.
   const before = all.some(
     (now) =>
       now.number > one.number &&
       isInstalled(now) &&
       sameKind(now, one) &&
+      !good.some((o) => stands(o, now) && o.commit !== now.commit) &&
       !newer.some((o) => o.number < now.number && o.commit !== now.commit)
   )
-  return before ? 'the one before the installed one' : undefined
+  return before ? WAY_BACK[1] : undefined
 }
 
 /** Every folder on the way down is still a real one: a link would lead outside. */
@@ -192,6 +211,48 @@ const straight = (path, name) =>
     .split('/')
     .slice(0, -1)
     .every((_, i, all) => look(join(path, ...all.slice(0, i + 1)))?.isDirectory())
+
+/** Takes away what these rows name and nothing else. False: it was marked KEEP meanwhile. */
+function clear(path, list) {
+  for (const row of list.filter(([, kind]) => kind !== 'dir')) {
+    const [name] = row
+    if (look(join(path, 'KEEP'))) {
+      return false
+    }
+    if (straight(path, name) && look(join(path, name))) {
+      if (JSON.stringify(rows(path, name)) === JSON.stringify([row])) {
+        unlinkSync(join(path, name))
+      }
+    }
+  }
+  for (const [name] of list.filter(([, kind]) => kind === 'dir').toReversed()) {
+    if (straight(path, name)) {
+      empty(join(path, name))
+    }
+  }
+  return true
+}
+
+function empty(folder) {
+  try {
+    rmdirSync(folder)
+  } catch (e) {
+    if (!['ENOTEMPTY', 'EEXIST', 'ENOENT', 'ENOTDIR'].includes(e.code)) {
+      throw e
+    }
+  }
+}
+
+/** Of a build that is only the way back: the open copy of what its installers hold goes. */
+function slim({ path, all, number, commit, parts }) {
+  const spare = all.filter(([row]) => SPARE.test(row))
+  if (!spare.some(([row]) => look(join(path, row)))) {
+    return false
+  }
+  // Noted first: cut short, it is still a whole build and the rest goes next time.
+  writeList(path, { number, commit, slim: true, parts })
+  return clear(path, spare)
+}
 
 function remove(one) {
   let { path } = one
@@ -208,30 +269,8 @@ function remove(one) {
     }
     path += '.going'
   }
-  for (const row of one.all.filter(([, kind]) => kind !== 'dir')) {
-    const [name] = row
-    if (look(join(path, 'KEEP'))) {
-      return { kept: 'marked KEEP while it was removed', path }
-    }
-    if (straight(path, name) && look(join(path, name))) {
-      if (JSON.stringify(rows(path, name)) === JSON.stringify([row])) {
-        unlinkSync(join(path, name))
-      }
-    }
-  }
-  const empty = (folder) => {
-    try {
-      rmdirSync(folder)
-    } catch (e) {
-      if (!['ENOTEMPTY', 'EEXIST', 'ENOENT', 'ENOTDIR'].includes(e.code)) {
-        throw e
-      }
-    }
-  }
-  for (const [name] of one.all.filter(([, kind]) => kind === 'dir').toReversed()) {
-    if (straight(path, name)) {
-      empty(join(path, name))
-    }
+  if (!clear(path, one.all)) {
+    return { kept: 'marked KEEP while it was removed', path }
   }
   if (readdirSync(path).some((name) => !isNote(path, name))) {
     return { kept: 'something was put in it while it was removed', path }
@@ -269,6 +308,15 @@ export function keepTwo(parent, { commits, busy }) {
         why = `its removal stopped: ${e.message}`
       }
       note(parent, why ? `NOT removed in full, ${at}: ${why}` : `removed ${basename(at)}`)
+    }
+    if (WAY_BACK.includes(why) && !judge(one.path).why) {
+      try {
+        if (slim(one)) {
+          note(parent, `only the installers stay of ${basename(at)}`)
+        }
+      } catch (e) {
+        note(parent, `NOT made smaller, ${at}: ${e.message}`)
+      }
     }
     if (why) {
       kept.push({ path: at, why })

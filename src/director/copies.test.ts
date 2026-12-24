@@ -71,42 +71,51 @@ afterEach(() => {
 })
 
 describe('joined', () => {
-  it('by a merge, one by one, not before, and not by half', async () => {
+  const is = async (made: Made) => (await joined(made.copy)).joined
+  /** What a fetch or a push leaves here; no remote is asked. */
+  const remote = (name: string, at: string) => g(repo, 'update-ref', `refs/remotes/${name}`, at)
+  it('by its last commit in another branch, not before, and not by half', async () => {
     const made = await start()
     expect(await joined(made.copy)).toEqual({ joined: true, commits: 0 })
     commit(made.folder, 'one.ts')
     commit(made.folder, 'two.ts')
-    expect(await joined(made.copy)).toEqual({
-      joined: false,
-      commits: 2,
-      why: '2 commits not joined'
-    })
-    commit(repo, 'other.ts')
-    g(repo, 'cherry-pick', `${made.copy.branch}~1`)
-    expect((await joined(made.copy)).joined).toBe(false)
-    g(repo, 'cherry-pick', made.copy.branch)
-    expect((await joined(made.copy)).joined).toBe(true)
-    g(repo, 'reset', '-q', '--hard', 'HEAD~2')
-    expect((await joined(made.copy)).joined).toBe(false)
+    const why = '2 commits not joined'
+    expect(await joined(made.copy)).toEqual({ joined: false, commits: 2, why })
+    g(repo, 'merge', '-q', `${made.copy.branch}~1`)
+    expect(await joined(made.copy)).toMatchObject({ joined: false, commits: 1 })
     g(repo, 'merge', '-q', made.copy.branch)
     expect(await joined(made.copy)).toEqual({ joined: true, commits: 0 })
   })
-  it('not when a merge made in the copy was left out', async () => {
+  it('also in a branch the project folder is not on, here or on a remote', async () => {
     const made = await start()
     commit(made.folder, 'one.ts')
-    commit(repo, 'other.ts')
-    g(made.folder, 'merge', '-q', '--no-ff', '-m', 'm', 'main')
-    g(repo, 'cherry-pick', `${made.copy.branch}~1`)
-    expect((await joined(made.copy)).joined).toBe(false)
-  })
-  it('never when the project is on no branch, or the answer fails', async () => {
-    const made = await start()
+    g(repo, 'branch', 'release', made.copy.branch)
+    expect(await is(made)).toBe(true)
     g(repo, 'checkout', '-q', '--detach')
-    expect((await joined(made.copy)).joined).toBe(false)
-    g(repo, 'checkout', '-q', 'main')
+    expect(await is(made)).toBe(true)
+    g(repo, 'branch', '-D', 'release')
+    expect(await is(made)).toBe(false)
+    remote('origin/main', made.copy.branch)
+    expect(await is(made)).toBe(true)
+  })
+  it('never by its own branch on a remote, by a second name of that, by a tag or a stash', async () => {
+    const made = await start()
+    commit(made.folder, 'one.ts')
+    remote(`origin/${made.copy.branch}`, made.copy.branch)
+    remote(`team/fork/${made.copy.branch}`, made.copy.branch)
+    g(repo, 'symbolic-ref', 'refs/remotes/origin/HEAD', `refs/remotes/origin/${made.copy.branch}`)
+    g(repo, 'tag', 'v1', made.copy.branch)
+    g(repo, 'update-ref', 'refs/stash', made.copy.branch)
+    expect(await is(made)).toBe(false)
+  })
+  it('never when its branch is gone or git gives no answer', async () => {
+    const made = await start()
+    expect(
+      (await joined(made.copy, async () => ({ code: null, out: '0', error: '' }))).joined
+    ).toBe(false)
     g(repo, 'worktree', 'remove', made.folder)
     g(repo, 'branch', '-D', made.copy.branch)
-    expect((await joined(made.copy)).joined).toBe(false)
+    expect(await is(made)).toBe(false)
   })
 })
 
@@ -309,6 +318,13 @@ describe.runIf(process.platform === 'linux')('removing', () => {
     put(dev, 'director.json', '{"board":{"nodes":[{"fol')
     await stays(made, 'could not be read in full')
     put(dev, 'director.json', '{"board":{"nodes":[]}}\n')
+    // What it changed since it last wrote its store whole.
+    const step = JSON.stringify([[['board', 'nodes', 0, 'folder'], join(made.folder, 'src')]])
+    put(dev, 'director.json.changes', `mark\n${step}\n`)
+    await stays(made, 'another Director names it')
+    put(dev, 'director.json.changes', `mark\n${step.slice(0, 12)}`)
+    await stays(made, 'could not be read in full')
+    rmSync(join(dev, 'director.json.changes'))
     const forget = saved(dev, { nodes: [made] })
     await stays(made, 'another Director names it')
     forget()
@@ -510,8 +526,9 @@ describe.runIf(process.platform === 'linux')('removing', () => {
       await dropCopy(n)
       expect([existsSync(made.folder), !!n.task?.copy?.joined]).toEqual([false, true])
       await vi.waitFor(() => expect(log()).toHaveLength(2))
-      expect(log()[0]).toContain(`clean-up: removing the finished copy ${made.folder}`)
-      expect(log()[1]).toContain(`its branch ${made.copy.branch} stays`)
+      expect(log()[0]).toContain(`clean-up: removing the finished copy ana-12345678`)
+      expect(log()[1]).toContain('its branch stays')
+      expect(log().join()).not.toContain(dir)
     } finally {
       open.delete(view)
     }

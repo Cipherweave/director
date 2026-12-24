@@ -14,9 +14,11 @@ func TestWhatMayRunTogether(t *testing.T) {
 	pc := room{free: 8 * gib, total: 10 * gib}
 	with := func(change func(*room)) room { r := pc; change(&r); return r }
 	windows := func(free, held uint64) room {
-		return with(func(r *room) { r.held, r.windows = held, func() uint64 { return free } })
+		return with(func(r *room) { r.held, r.windows = held, &said{free: free, at: now} })
 	}
-	long := step{Place: 1, Began: now.Unix(), Known: true, Need: 2 * gib, Memory: 2 * gib, Name: "go test"}
+	long := step{Place: 1, Began: now.Unix(), Known: true, Need: 5 * gib / 2, Memory: 2 * gib, Name: "go test"}
+	unknown := step{Place: 2, Began: now.Add(-time.Hour).Unix(), Need: gib, High: 5 * gib / 2, Memory: 5 * gib / 2}
+	known := step{Place: now.UnixNano(), Known: true, Need: guess}
 	fresh := step{Place: now.UnixNano(), Need: guess}
 	small := step{Place: now.UnixNano() + 1, Known: true, Need: gib / 2}
 	big := step{Place: now.UnixNano() - 1, Known: true, Need: 9 * gib}
@@ -40,6 +42,10 @@ func TestWhatMayRunTogether(t *testing.T) {
 		// 0.5 GB the test may still take, 2.5 GB this one, 1 GB stays.
 		{"it just fits", fresh, []step{long}, with(func(r *room) { r.free = 4 * gib }), 0, true},
 		{"it just does not fit", fresh, []step{long}, with(func(r *room) { r.free = 4*gib - 1 }), 0, false},
+		{"it may turn out larger than usual", fresh, []step{long}, with(func(r *room) { r.free, r.large = 5*gib-1, 7*gib/2 }), 0, false},
+		{"only one of two may", fresh, []step{long, unknown}, with(func(r *room) { r.free, r.large = 5*gib, 7*gib/2 }), 0, true},
+		{"one that is large already may not", known, []step{long, unknown}, with(func(r *room) { r.free, r.large = 4*gib, 5*gib/2 }), 0, true},
+		{"6 GB: a tenth stays", small, []step{long}, room{free: 16 * gib / 10, total: 6 * gib}, 0, true},
 		{"not into what the other still takes", small, []step{{Place: 1, Began: now.Unix(), Need: 5 * gib}}, with(func(r *room) { r.free = 6 * gib }), 0, false},
 		{"a small one passes a big one", small, []step{long, big}, pc, 0, true},
 		{"not one that waited ten minutes", small, []step{long, old}, pc, 0, false},
@@ -47,7 +53,7 @@ func TestWhatMayRunTogether(t *testing.T) {
 		{"Windows has none", fresh, []step{long}, windows(4*gib-1, 0), 0, false},
 		{"Ubuntu holds it already", fresh, []step{long}, windows(2*gib, 3*gib), 0, true},
 		{"Windows is full", fresh, []step{long}, windows(gib/2, 8*gib), 0, false},
-		{"Windows does not answer", fresh, []step{long}, windows(0, 8*gib), 0, false},
+		{"Windows does not answer", fresh, []step{long}, with(func(r *room) { r.held, r.windows = 8*gib, &said{} }), 0, false},
 	} {
 		v := turn(c.me, append([]step{c.me}, c.all...), c.r, c.alone)
 		if v.start != c.start {
@@ -59,7 +65,9 @@ func TestWhatMayRunTogether(t *testing.T) {
 	}
 	// What it says: the place, what runs, and why. The same state says the same key, whatever the time.
 	first := turn(small, []step{small, long}, with(func(r *room) { r.free = 3 * gib / 2 }), 0)
-	if want := "Waiting for a turn, 1 before you. Running now: go test (0 s). There is not enough free memory."; first.text != want {
+	// How long it runs is not compared: a second may just have passed.
+	before, after, _ := strings.Cut(first.text, " s). ")
+	if !strings.HasPrefix(before, "Waiting for a turn, 1 before you. Running now: go test (") || after != "There is not enough free memory." {
 		t.Errorf("%q", first.text)
 	}
 	long.Began -= 600
@@ -162,26 +170,67 @@ func TestEightJobsOfDifferentSizes(t *testing.T) {
 func TestPlannedSizeOfARunningStep(t *testing.T) {
 	now := time.Now()
 	mb := gib / 1024
-	young, settled := now.Unix(), now.Add(-settling-time.Second).Unix()
+	young, settled := now.Unix(), now.Add(-time.Minute).Unix()
+	usual := 700 * mb
 	for _, c := range []struct {
 		name string
 		s    step
 		want uint64
 	}{
-		{"waiting and new: the guess", step{Need: guess}, guess},
-		{"young: the guess", step{Began: young, Need: guess, High: 5 * mb}, guess},
-		{"young and already over the guess", step{Began: young, Need: guess, High: 3 * gib}, 9 * gib / 2},
-		{"a settled file scan", step{Began: settled, Need: guess, High: 5 * mb}, 5*mb + gib},
-		{"grown from 5 MB to 3 GB", step{Began: settled, Need: guess, High: 3 * gib}, 9 * gib / 2},
-		{"shrunk or swapped out: the most counts", step{Began: settled, Need: guess, High: 3 * gib, Memory: gib}, 9 * gib / 2},
-		{"never measured: the guess", step{Began: settled, Need: guess}, guess},
-		{"measured before: its size from the start", step{Began: young, Known: true, Need: 2 * gib}, 5 * gib / 2},
-		{"measured before, small", step{Began: settled, Known: true, Need: 5 * mb, High: 5 * mb}, 261 * mb},
-		{"larger than it ever was", step{Began: settled, Known: true, Need: gib, High: 2 * gib}, 5 * gib / 2},
-		{"measured before, not now", step{Began: settled, Known: true, Need: gib}, 5 * gib / 4},
+		{"waiting and new: what is usual", step{Need: usual}, usual},
+		{"just started: the same, so nobody else counts on it", step{Began: young, Need: usual}, usual},
+		{"young and already larger", step{Began: young, Need: usual, High: 3 * gib}, 6 * gib},
+		{"a settled file scan", step{Began: settled, Need: usual, High: 5 * mb}, usual},
+		{"it grew by 1 GB in the last minute", step{Began: settled, Need: usual, High: 3 * gib, Rise: gib}, 4 * gib},
+		{"it grew long ago", step{Began: settled, Need: usual, High: 3 * gib}, 3 * gib},
+		{"shrunk or swapped out: the most counts", step{Began: settled, Need: usual, High: 3 * gib, Memory: gib}, 3 * gib},
+		{"known to grow late: its place from start to end", step{Began: settled, Known: true, Need: 4 * gib, High: gib, Memory: gib}, 4 * gib},
+		{"measured before, small", step{Began: settled, Known: true, Need: 5 * mb, High: 5 * mb}, 5 * mb},
+		{"larger than it ever was", step{Began: settled, Known: true, Need: gib, High: 2 * gib, Rise: gib / 2}, 5 * gib / 2},
 	} {
 		if got := c.s.plan(now); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, gb(got), gb(c.want))
+		}
+	}
+}
+
+func TestWhatIsUsualHere(t *testing.T) {
+	const mb = uint64(1) << 20
+	// n commands that took 1, 2, 3 ... MB, in no order.
+	seen := func(n int) (most []uint64) {
+		for i := range n {
+			most = append(most, uint64(i*7%n+1)*mb)
+		}
+		return
+	}
+	for _, c := range []struct {
+		name         string
+		most         []uint64
+		total        uint64
+		usual, large uint64
+		careful      bool
+	}{
+		{"nothing seen, a large computer", nil, 64 * gib, guess, guess, true},
+		{"nothing seen, 4 GB", nil, 4 * gib, gib, 2 * gib, true},
+		{"four are too few", seen(4), 4 * gib, gib, 2 * gib, true},
+		{"three of four, but one may still be as large as the guess", seen(20), 16 * gib, 15 * mb, guess, true},
+		{"a hundred say it themselves", seen(100), 16 * gib, 75 * mb, 95 * mb, false},
+		{"not on a small computer", seen(100), 6 * gib, 75 * mb, guess, true},
+		{"never more than half", []uint64{5 * gib, 5 * gib, 5 * gib, 5 * gib, 5 * gib}, 8 * gib, 4 * gib, 4 * gib, true},
+	} {
+		if usual, large, careful := sizesHere(c.most, c.total); usual != c.usual || large != c.large || careful != c.careful {
+			t.Errorf("%s: %s, %s, %v, want %s, %s, %v", c.name, gb(usual), gb(large), careful, gb(c.usual), gb(c.large), c.careful)
+		}
+	}
+}
+
+func TestRoomForASurprise(t *testing.T) {
+	now := time.Now().Add(-time.Hour).Unix()
+	all := []step{{Began: now, Need: gib}, {Began: now, Need: gib, High: 2 * gib}, {Began: now, Known: true, Need: gib}, {Need: gib}}
+	// 2 GB, 1 GB, nothing for one that was measured, 2 GB.
+	for careful, want := range map[bool]uint64{false: 2 * gib, true: 2*gib + 3*gib/5} {
+		if got := surprise(all, room{large: 3 * gib, careful: careful}); got != want {
+			t.Errorf("careful %v: %s, want %s", careful, gb(got), gb(want))
 		}
 	}
 }
@@ -196,6 +245,9 @@ func TestWhatAStepCountsForAnAgent(t *testing.T) {
 		want uint64
 	}{
 		{"its first moments: the guess", step{Began: young, Need: guess, High: 5, Memory: 5}, guess},
+		{"never measured, less is usual here: still the guess", step{Began: young, Need: gib / 2, High: 5, Memory: 5}, guess},
+		{"never measured, and large at once: half more", step{Began: young, Need: gib / 2, High: 4 * gib, Memory: 3 * gib}, 6 * gib},
+		{"young, but measured in earlier runs", step{Began: young, Known: true, Need: gib / 2, High: 5, Memory: 5}, gib / 2},
 		{"nobody could measure it: the guess", step{Began: settled, Need: guess}, guess},
 		{"measured: what it uses", step{Began: settled, Need: guess, High: 2 * gib, Memory: gib}, gib},
 		{"known from its last runs: the most it took", step{Began: settled, Known: true, Need: 4 * gib, High: gib, Memory: gib}, 4 * gib},

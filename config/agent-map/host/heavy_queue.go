@@ -26,12 +26,16 @@ type step struct {
 	origin
 	// Unix seconds; 0 while it waits.
 	Began int64 `json:"began"`
-	// What it will take: the largest of its last runs, or a guess while it is not Known.
+	// What it will take: the largest of its last runs, or what is usual here while it is not Known.
 	Need  uint64 `json:"need"`
 	Known bool   `json:"known"`
 	// What it takes now, and the most so far.
 	Memory uint64 `json:"memory"`
 	High   uint64 `json:"high"`
+	// How much the most grew in the last minute. Not in rows of a host before 23 December 2026.
+	Rise uint64 `json:"rise"`
+	// What it takes in the next second beyond its plan (coming). Not in rows of an older host either.
+	Fast uint64 `json:"fast"`
 	// The most it may take, set when it starts.
 	Limit uint64 `json:"limit"`
 }
@@ -41,6 +45,9 @@ type queue struct {
 	file     *os.File
 	me       step
 	waits    watch
+	// What steps never measured count as here, and may turn out to be (sizesHere).
+	usual, large uint64
+	careful      bool
 	// It went over its limit.
 	cut bool
 }
@@ -63,10 +70,12 @@ func join(args []string) (*queue, error) {
 		return nil, err
 	}
 	q := &queue{dir: dir}
-	q.me = step{PID: os.Getpid(), Name: short(args), origin: startedBy(), Need: guess}
+	q.me = step{PID: os.Getpid(), Name: short(args), origin: startedBy()}
 	q.me.Project, q.key = identity(args)
 	if !q.locked(func() {
-		if r, ok := q.sizes()[q.key]; ok {
+		all := q.sizes()
+		q.lookAround(all, readRoom().total)
+		if r, ok := all[q.key]; ok {
 			q.me.Known, q.me.Need = true, r.most()
 		}
 		q.me.Place = time.Now().UnixNano()
@@ -91,6 +100,19 @@ func join(args []string) (*queue, error) {
 		return nil, errors.New("the list is in use")
 	}
 	return q, err
+}
+
+// lookAround says what the commands of this computer usually take. Those that end while this one waits
+// count too.
+func (q *queue) lookAround(all map[string]size, total uint64) {
+	most := []uint64{}
+	for _, s := range all {
+		most = append(most, s.most())
+	}
+	q.usual, q.large, q.careful = sizesHere(most, total)
+	if !q.me.Known {
+		q.me.Need = q.usual
+	}
 }
 
 func (q *queue) path() string { return filepath.Join(q.dir, fmt.Sprintf("%020d.step", q.me.Place)) }
@@ -154,10 +176,31 @@ func (q *queue) steps(clean bool) []step {
 			// Somebody alive whose row cannot be read counts as running, so nothing starts beside it.
 			s = step{Name: "another step", Began: time.Now().Unix(), Need: guess}
 			fmt.Sscanf(filepath.Base(name), "%d.step", &s.Place)
+		} else if !s.Known && q.usual > 0 {
+			// An older host writes a fixed guess.
+			s.Need = q.usual
 		}
 		list = append(list, s)
 	}
 	return list
+}
+
+// fresh writes my row and gives it with all others: who goes first when memory runs out is decided on
+// numbers of this moment, not of a second ago. left is when the last step that was measured ended: a
+// time that is still to come was written by a clock that was wrong.
+func (q *queue) fresh() (me step, all []step, left time.Time) {
+	if q == nil {
+		return
+	}
+	if !q.locked(func() { q.write(); all = q.steps(false) }) {
+		all = q.steps(false)
+	}
+	for _, s := range q.sizes() {
+		if at := time.Unix(s.At, 0); at.After(left) && !at.After(time.Now()) {
+			left = at
+		}
+	}
+	return q.me, all, left
 }
 
 // inside tells whether mark is a step that runs now: then this one is a part of it.

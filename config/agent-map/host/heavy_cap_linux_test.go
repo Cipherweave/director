@@ -72,7 +72,7 @@ func TestAStepOverItsLimitEndsAlone(t *testing.T) {
 			if got := code2(cmd); got != 137 || out.Len() > 0 {
 				t.Errorf("gave %d, printed %q", got, out)
 			}
-			if want := "Stopped: this step used more than 0.2 GB of memory, the most it could have on this computer now. Everything else is untouched.\n"; !strings.HasSuffix(said.String(), want) || strings.Count(said.String(), "Stopped") != 1 {
+			if want := "Stopped: this step used more than 0.2 GB of memory, the limit it was given. Everything else is untouched.\n"; !strings.HasSuffix(said.String(), want) || strings.Count(said.String(), "Stopped") != 1 {
 				t.Errorf("said %q", said)
 			}
 			if strings.Contains(b.read(), "director-heavy-") != systemd {
@@ -156,5 +156,103 @@ func TestAStoppedStepLeavesNoScope(t *testing.T) {
 	b.until("all of it is gone", func() bool { _, err := os.Stat(scope); return gone(pid) && err != nil })
 	if d := time.Since(killed); d > 3*time.Second {
 		t.Error("only after", d)
+	}
+}
+
+// The rest runs on a computer that exists only in what the steps read, in MB.
+func (b bench) room(free, total int) {
+	name := filepath.Join(b.dir, "room")
+	os.WriteFile(name+".new", []byte(strconv.Itoa(free)+" "+strconv.Itoa(total)), 0o600)
+	os.Rename(name+".new", name)
+}
+
+func (b bench) inRoom(script string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer) {
+	out, said := &bytes.Buffer{}, &bytes.Buffer{}
+	cmd := b.helper("orchestration", "heavy", "--", "bash", "-c", script)
+	cmd.Env = append(cmd.Env, "HOST_TEST_ROOM="+filepath.Join(b.dir, "room"))
+	cmd.Stdout, cmd.Stderr = out, said
+	return cmd, out, said
+}
+
+// A first guess of 256 MB, and a step that grows to 600: more than the 512 MB it was ended at before.
+// While memory is free nobody ends it.
+func TestAStepThatGrowsLateFinishesWhileMemoryIsFree(t *testing.T) {
+	const mb = uint64(1) << 20
+	start := room{free: 1000 * mb, total: 1024 * mb}
+	if before := limitBefore(start.total/4, start, nil, time.Now()); before != 512*mb {
+		t.Fatal("the old limit was", gb(before))
+	}
+	for _, systemd := range []bool{true, false} {
+		t.Run(map[bool]string{true: "systemd", false: "measured"}[systemd], func(t *testing.T) {
+			if systemd {
+				hasScope(t)
+			}
+			b := newBench(t)
+			b.room(1000, 1024)
+			cmd, out, said := b.inRoom(strings.Replace(eat(600), "print(", "time.sleep(1); print(", 1) + "; exit 4")
+			if !systemd {
+				b.withoutSystemd(cmd)
+			}
+			if got := code2(cmd); got != 4 || out.String() != "fits\n" || said.Len() > 0 {
+				t.Errorf("gave %d: %q %q", got, out, said)
+			}
+			// A run with another exit code than 0 does not teach how small it is.
+			if n := len((&queue{dir: b.dir}).sizes()); n > 0 {
+				t.Error("remembered", n)
+			}
+		})
+	}
+}
+
+// Memory runs out while one grows: that one ends, the two that stay inside their plan do not.
+func TestOnlyTheOneThatGrewEndsWhenMemoryRunsOut(t *testing.T) {
+	b := newBench(t)
+	b.room(3000, 3072)
+	holds := func(name string, mb, seconds int) string {
+		return strings.Replace(eat(mb), "print(", "open('"+b.log+"', 'a').write('"+name+" '); time.sleep("+strconv.Itoa(seconds)+"); print(", 1)
+	}
+	scripts := []string{holds("one", 100, 5), holds("grown", 300, 30), holds("two", 100, 5)}
+	steps, outs, saids := []*exec.Cmd{}, []*bytes.Buffer{}, []*bytes.Buffer{}
+	for i, script := range scripts {
+		b.known(script, run1{[]uint64{200, 60, 200}[i] << 20})
+		cmd, out, said := b.inRoom(script)
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		steps, outs, saids = append(steps, cmd), append(outs, out), append(saids, said)
+	}
+	for _, name := range []string{"one", "two", "grown"} {
+		b.until(name, b.logged(name))
+	}
+	b.room(100, 3072)
+	short := time.Now()
+	if got := code(steps[1]); got != 137 || outs[1].Len() > 0 || !strings.Contains(saids[1].String(), "Stopped: this computer ran out of memory, and this step had outgrown its plan the most (it used 0.3 GB)") {
+		t.Errorf("the one that grew gave %d: %q %q", got, outs[1], saids[1])
+	}
+	if d := time.Since(short); d > 3*time.Second {
+		t.Error("only after", d)
+	}
+	for _, i := range []int{0, 2} {
+		if got := code(steps[i]); got != 0 || outs[i].String() != "fits\n" || saids[i].Len() > 0 {
+			t.Errorf("step %d gave %d: %q %q", i, got, outs[i], saids[i])
+		}
+	}
+}
+
+// The limit the caller gave with its own systemd-run is the one that counts, also when it is larger
+// than what this program gave before: 512 MB on this computer.
+func TestTheCallersOwnLimitIsKept(t *testing.T) {
+	hasScope(t)
+	b := newBench(t)
+	b.room(1000, 1024)
+	run := func(limit string) (int, string) {
+		cmd, out, _ := b.inRoom("systemd-run --user --scope -q -p MemoryMax=" + limit + " -p MemorySwapMax=0 " + strings.Replace(eat(560), "print(", "time.sleep(1); print(", 1))
+		return code2(cmd), out.String()
+	}
+	if got, out := run("700M"); got != 0 || out != "fits\n" {
+		t.Errorf("under its own limit it gave %d: %q", got, out)
+	}
+	if got, out := run("300M"); got == 0 || out != "" {
+		t.Errorf("over its own limit it gave %d: %q", got, out)
 	}
 }

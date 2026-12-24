@@ -20,7 +20,7 @@ func tryLock(f *os.File) bool {
 	return w.LockFileEx(w.Handle(f.Fd()), w.LOCKFILE_EXCLUSIVE_LOCK|w.LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &w.Overlapped{OffsetHigh: 1}) == nil
 }
 
-func readRoom() room {
+func measureRoom() room {
 	var m struct {
 		size, load  uint32
 		total, free uint64

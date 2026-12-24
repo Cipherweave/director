@@ -461,7 +461,8 @@ describe('host and guest over TLS', () => {
       rights: 'full',
       code: wire.linkCode(link)
     })
-    expect(denied.info).toMatchObject({ state: 'waiting', code: asking.code })
+    await until(() => denied.info.state === 'waiting')
+    expect(denied.info.code).toBe(asking.code)
     await t.host.act({ action: 'shareAnswer', id: asking.device, text: 'deny' }, 'run-1')
     await until(() => denied.info.state === 'ended')
     expect(denied.info.reason).toBe('Refused on the other computer.')

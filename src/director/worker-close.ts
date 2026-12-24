@@ -1,3 +1,4 @@
+import { posix } from 'node:path'
 import { add, type Chat, type View } from './shared'
 import { releaseChildren, retire } from './native'
 import { keepHandedIn } from './answer'
@@ -22,24 +23,36 @@ async function tellCopy(n: Chat, tell?: (n: Chat, text: string) => void) {
   }
 }
 
+/** The words the app itself has for a reason. Only these are written down, never a path or a name. */
+const KIND =
+  /^\d+ (?:commits? (?:not joined|on no branch)|not in a commit|ignored by git|seen by git only through a filter|stashed|files git was told to overlook)|^another repository inside it$|^it is (?:on another branch|not a copy the app made|mounted at)|^a merge or the like is begun|(?:leads into it|uses it|names it|has it as its folder|is mounted in it|does not show where it works|could not be (?:read|checked|compared)(?: in (?:full|time))?)$/
+const kinds = (why: string[]) => why.map((w) => KIND.exec(w)?.[0] ?? 'another reason').join('; ')
+
+/** Why each copy stayed when it was last asked: written down again only when that changes. */
+const kept = new WeakMap<object, string>()
+
 /** Removes the copy of a closed helper when nothing in it can be lost, and writes that down. */
 export async function dropCopy(n: Chat) {
   const copy = n.task?.copy
   if (!copy || copy.joined) {
     return
   }
+  const name = posix.basename(copy.folder)
   let begun = false
   const begin = () => {
     begun = true
-    audit(`clean-up: removing the finished copy ${copy.folder}`)
+    audit(`clean-up: removing the finished copy ${name}`)
   }
   const tabs = () => [...open].map((view) => ({ ...view.board, folder: view.folder }))
   const { removed, why } = await removeCopy(tabs, n, { begin })
   if (removed) {
     copy.joined = Date.now()
-    audit(`clean-up: removed. Its work is in ${copy.from}, its branch ${copy.branch} stays`)
+    audit(`clean-up: removed ${name}. Its work is in the project, its branch stays`)
   } else if (begun) {
-    audit(`clean-up: NOT removed, look at what is left there: ${why.join('; ')}`)
+    audit(`clean-up: ${name} NOT removed, look at what is left there: ${kinds(why)}`)
+  } else if (kept.get(copy) !== kinds(why)) {
+    kept.set(copy, kinds(why))
+    audit(`clean-up: kept ${name}: ${kinds(why)}`)
   }
 }
 export function closers(

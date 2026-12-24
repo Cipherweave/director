@@ -7,7 +7,6 @@ import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { macMenu } from './mac-menu'
 import { join } from 'node:path'
-import { savedState } from './state-saver'
 import { randomUUID } from 'node:crypto'
 import { signal } from './program-events'
 import { serve } from './commands'
@@ -15,7 +14,7 @@ import { defaults, type View, type Command } from './shared'
 import { root } from './sessions'
 import { firstStart } from './setup'
 import { workspace } from './workspace'
-import { keepCrashes, watchEnd } from './app-end'
+import { keepCrashes, openSaved, watchEnd } from './app-end'
 import { remoteDeck } from './remote-deck'
 
 import { measure } from './usage'
@@ -64,7 +63,7 @@ async function start() {
   watchStarts()
   const stalls = watchStalls(join(root, 'signals.log'))
   const state = join(root, 'director.json')
-  const saved = savedState(state)
+  const saved = openSaved(state)
   const view: View = saved ?? {
     board: { nodes: [], areas: [], run: randomUUID() },
     folder: '',
@@ -94,7 +93,7 @@ async function start() {
   const deck = remoteDeck(win)
   const desk = workspace(view, state, win, deck)
   deck.bind(desk)
-  life.follow(win, () => desk.list.map((e) => e.view))
+  life.follow(win, () => desk.list.map((e) => e.view), desk.save)
   const releaseSocket = openSocketAddress()
   const execute: Execute = (args, token, delivered) =>
     args[0] === '--director-hook' ? signal(token, args[1], delivered) : desk.execute(args, token)
@@ -134,10 +133,14 @@ async function start() {
   })
   let lastCrash = 0
   win.webContents.on('render-process-gone', () => {
-    if (!win.isDestroyed() && Date.now() - lastCrash > 10000) {
-      lastCrash = Date.now()
-      void win.loadFile(join(__dirname, 'ui/index.html'))
-    }
+    // At once; one that ends again right away gets ten seconds in between, but never stays empty.
+    const rest = Math.min(10000, Math.max(0, lastCrash + 10000 - Date.now()))
+    lastCrash = Date.now() + rest
+    setTimeout(() => {
+      if (!win.isDestroyed()) {
+        void win.loadFile(join(__dirname, 'ui/index.html'))
+      }
+    }, rest)
   })
   void win.loadFile(join(__dirname, 'ui/index.html'))
 }

@@ -62,7 +62,11 @@ async function drain(path: string) {
   }
   queues.delete(path)
 }
-export async function replaceFile(path: string, text: string, flush = false) {
+export async function replaceFile(
+  path: string,
+  text: string | AsyncIterable<Buffer>,
+  flush = false
+) {
   await mkdir(dirname(path), { recursive: true, mode: 0o700 })
   await writeFile(`${path}.next`, text, { mode: 0o600, flush })
   await rename(`${path}.next`, path)

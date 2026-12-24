@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
-import { stateSaver } from './state-saver'
+import { stateSaver, wholeText } from './state-saver'
 
 let dir = ''
 afterEach(() => {
@@ -18,7 +18,10 @@ it('writes the state at most once a second however many events come in', async (
   const path = join(dir, 'director.json')
   let state = 0,
     written = 0
-  const saver = stateSaver(path, () => (written++, JSON.stringify({ state })), { wait: 1000 })
+  const saver = stateSaver(
+    wholeText(path, () => (written++, JSON.stringify({ state }))),
+    { wait: 1000 }
+  )
   // Two hundred events a second (fifteen busy agents and more), for ten seconds.
   for (let ms = 0; ms < 10000; ms += 10) {
     for (let k = 0; k < 2; k++) {

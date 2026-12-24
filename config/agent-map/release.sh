@@ -41,6 +41,8 @@ fi
 
 mv "$out/build/windows/packages/Director-Setup-x64.exe" "$out/build/linux/packages/Director-x64.AppImage" "$out/"
 (cd "$out" && sha256sum Director-Setup-x64.exe Director-x64.AppImage >SHA256SUMS)
+# Only what this run built: the two downloads are out of it, and all checks are done.
+rm -r -- "$out/build"
 commit=$(git rev-parse HEAD)
 cat >"$out/notes.md" <<NOTES
 Work with Claude Code and Codex side by side, with a map of what each agent does and a shared checklist.

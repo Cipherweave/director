@@ -2,6 +2,7 @@
 // Every folder here is made up; no real build, install or Temp folder is read or changed.
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { once } from 'node:events'
 import {
   cpSync,
@@ -22,6 +23,7 @@ import { checkInstall, finish, newBuild, noRoom } from './build-room.mjs'
 import { inUse, mentions } from './in-use.mjs'
 import { finished, keepTwo } from './keep-two.mjs'
 import { testFolder } from './test-folder.mjs'
+import { self } from './who-runs.mjs'
 
 const base = testFolder('director-room-')
 const put = (file, text) => {
@@ -62,55 +64,55 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
 {
   const { build } = computer([], 'c2')
   const made = ['c1', 'c2', 'c3', 'c4'].map((c) => build(`pkg ${c}`, c))
-  // c1 is the one before the installed c2, and goes when that rule no longer needs it.
-  assert.deepEqual(names(made[3].removed), [])
-  assert.equal(why(made[3], made[0].path), 'the one before the installed one')
+  // c2 is installed: the way back from the newest. c1 was the way back until c3 came.
+  assert.equal(why(made[1], made[0].path), 'the one before the installed one')
+  assert.equal(why(made[1], made[1].path), 'installed, and the newest')
+  assert.deepEqual(names(made[2].removed), ['pkg c1'])
+  assert.deepEqual(names(made[3].removed), ['pkg c3'])
   assert.equal(why(made[3], made[1].path), 'installed')
-  assert.equal(why(made[3], made[2].path), 'one of the last two')
+  assert.equal(why(made[3], made[3].path), 'the newest')
   const other = computer([], 'c4')
   put(join(other.cache, 'mine/work.txt'), 'x')
   const all = ['c1', 'c2', 'c3', 'c4', 'c5'].map((c) => other.build(`pkg-${c}`, c))
   assert.deepEqual(
     all.map((b) => names(b.removed)),
-    [[], [], ['pkg-c1'], ['pkg-c2'], []]
+    [[], [], ['pkg-c1'], [], ['pkg-c3']]
   )
   assert.deepEqual(readdirSync(other.cache).sort(), [
     'director-clean-up.log',
     'mine',
-    'pkg-c3',
     'pkg-c4',
     'pkg-c5'
   ])
   assert.match(log(other.cache), /removing pkg-c1 .*\n.* removed pkg-c1\n/)
-  console.log('The last two, the installed one and the one before it stay; each removal is logged.')
+  console.log('The newest and the way back from it stay; each removal is logged.')
 }
 {
   const { build, more, cache } = computer([], 'cf')
   const first = build('p1', 'c1')
+  // No package of the installed one is here: the last two stay.
   build('p2', 'c2')
-  // The same commit built twice more is no second one, and a build of one system no whole one.
-  for (const name of ['p3', 'p4']) {
-    assert.deepEqual(build(name, 'c2').removed, [])
-  }
+  assert.ok(existsSync(first.path))
+  // Of the same commit only the newest stays, and a build of one system pushes out no whole one.
+  assert.deepEqual(names(build('p3', 'c2').removed), ['p2'])
+  assert.deepEqual(names(build('p4', 'c2').removed), ['p3'])
   const small = build('p5', 'c5', { parts: ['linux'] })
   assert.deepEqual(small.removed, [])
-  assert.ok(existsSync(first.path) && existsSync(join(cache, 'p2')))
+  assert.ok(existsSync(join(cache, 'p4')))
   // One that was cut short while it was made never counts, never pushes out, and stays.
   const half = join(cache, 'half')
   newBuild(half)
   put(join(half, 'windows/x'), 'x')
   assert.equal(why(build('p6', 'c6'), half), 'not finished')
-  // Of the same commit only the newest stays.
   assert.deepEqual(readdirSync(cache).sort(), ['director-clean-up.log', 'half', 'p4', 'p5', 'p6'])
   // A clock that is wrong changes nothing: a number tells which is newer.
   const old = new Date(0)
-  utimesSync(join(cache, 'p4/.director-files'), new Date(4e12), new Date(4e12))
   utimesSync(join(cache, 'p6/.director-files'), old, old)
   assert.deepEqual(names(build('p7', 'c7').removed), ['p4', 'p5'])
-  assert.ok(existsSync(join(cache, 'p6')))
+  assert.deepEqual(names(build('p8', 'c8').removed), ['p6'])
   assert.throws(() => finish(half, 'no commit', ['windows'], more), /not a list/)
   assert.throws(() => finish(half, id('c7'), ['../p6'], more), /Give the names/)
-  assert.throws(() => finish(join(cache, 'p6'), id('c7'), ['linux'], more), /belongs to/)
+  assert.throws(() => finish(join(cache, 'p7'), id('c8'), ['linux'], more), /belongs to/)
   console.log('Only whole, finished builds of other commits push an old one out.')
 }
 {
@@ -154,10 +156,11 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
   const open = (path) => path === at.p8
   const seen = (() => {
     build('q1', 'b1', { open })
-    return build('q2', 'b2', { open })
+    build('q2', 'b2', { open })
+    return build('q3', 'b3', { open })
   })()
   process.env.HOME = saved
-  assert.deepEqual(seen.removed, [])
+  assert.deepEqual(names(seen.removed), ['q1'])
   const added = 'something in it was added or changed'
   assert.deepEqual(
     Object.values(at).map((path) => why(seen, path)),
@@ -193,8 +196,9 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
     /uses \(run-00000003-1111-2222-3333-444444444444\.json could not be read\), so nothing/
   assert.throws(() => build('p6', 'c6'), third)
   rmSync(run(3))
-  const { removed, kept } = build('p7', 'c7', { parts: ['windows'] })
-  assert.deepEqual(names(removed), [])
+  build('p7', 'c7', { parts: ['windows'] })
+  const { removed, kept } = build('p8', 'c8', { parts: ['windows'] })
+  assert.deepEqual(names(removed), ['p6'])
   const pointed = kept.filter((old) => old.why === 'an agent points to it')
   assert.deepEqual(names(pointed.map((old) => old.path)), ['p1', 'p2', 'p3'])
   // A chat without a folder of its own stands in that of its tab.
@@ -207,9 +211,42 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
   for (const n of [1, 2, 3, 4, 5]) {
     plain.build(`p${n}`, `c${n}`)
   }
-  assert.deepEqual(names(plain.build('p6', 'c6').removed), ['p4'])
+  // Said since the store was last written whole: it counts too, what was only talked about does not.
+  const since = (at, steps, end = '\n') => {
+    const mark = createHash('sha256').update(readFileSync(join(at, 'director.json')))
+    put(join(at, 'director.json.changes'), `${mark.digest('hex')}\n${JSON.stringify(steps)}${end}`)
+  }
+  since(at, [[['board', 'nodes', 0, 'folder'], join(plain.cache, 'p4')]])
+  assert.deepEqual(names(plain.build('p6', 'c6').removed), [])
+  since(at, [[['board', 'nodes', 0, 'line'], join(plain.cache, 'p4')]])
+  plain.build('p7', 'c7')
   const left = readdirSync(plain.cache).filter((name) => !name.endsWith('.log'))
-  assert.deepEqual(left.sort(), ['p1', 'p2', 'p3', 'p5', 'p6'])
+  assert.deepEqual(left.sort(), ['p1', 'p2', 'p3', 'p6', 'p7'])
+  // Put away in the store and opened again since: what its task names counts again.
+  const again = computer([], 'cf')
+  const there = join(again.local, 'Director/data')
+  const text = `Look at ${join(again.cache, 'p1')}.`
+  const away = [{ state: 'Done', archived: true, task: { text }, messages: [] }]
+  put(join(there, 'director.json'), JSON.stringify({ board: { nodes: away } }))
+  since(there, [[['board', 'nodes', 0, 'archived']]])
+  for (const n of [1, 2, 3, 4]) {
+    again.build(`p${n}`, `c${n}`)
+  }
+  assert.ok(existsSync(join(again.cache, 'p1')) && !existsSync(join(again.cache, 'p2')))
+  // Cut off, or steps that do not fit: nothing goes.
+  const stays = () => {
+    const before = readdirSync(again.cache).length
+    const unread = /director\.json could not be read\), so nothing/
+    assert.throws(() => again.build(`q${before}`, `d${before}`, { parts: ['linux'] }), unread)
+    assert.equal(readdirSync(again.cache).length, before + 1)
+  }
+  since(there, [[['board', 'nodes', 0, 'archived']]], '\n[[["cut o')
+  stays()
+  since(there, [[['board', 'gone', 0, 'archived']]])
+  stays()
+  rmSync(join(there, 'director.json.changes'))
+  mkdirSync(join(there, 'director.json.changes'))
+  stays()
   console.log('What any tab points to stays, open or closed; an unreadable one stops all.')
 }
 {
@@ -223,13 +260,56 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
     build('p1', 'c1')
     const before = build('p2', 'c2').path
     change(build('p3', 'c3', { parts }).path)
+    keepTwo(cache, { commits: [id('c3')], busy: () => undefined })
+    assert.ok(existsSync(join(before, 'windows/packages/file one.exe')))
+    // With newer ones there, the installed one is itself the way back.
     build('p4', 'c4')
-    const last = build('p5', 'c5')
-    assert.equal(why(last, before), 'the one before the installed one')
+    build('p5', 'c5')
     const left = readdirSync(cache).filter((n) => !n.endsWith('.log'))
-    assert.deepEqual(left.sort(), ['p2', 'p3', 'p4', 'p5'])
+    assert.deepEqual(left.sort(), ['p3', 'p5'])
   }
   console.log('The one before the installed one stays, also when that one was changed.')
+}
+{
+  // Of the way back only the installers stay; the newest is whole. Nothing else in it is touched.
+  const { build, cache } = computer([], 'c1')
+  const spare = ['windows/runtime/a', 'windows/packages/win-unpacked/b/c', 'linux/runtime/d']
+  const make = (name, commit, open) => {
+    const path = join(cache, name)
+    newBuild(path)
+    spare.forEach((file) => put(join(path, file), 'x'))
+    put(join(path, 'windows/packages/Setup.exe'), 'x')
+    put(join(path, 'linux/packages/App.AppImage'), 'x')
+    finished(path, id(commit), ['windows', 'linux'])
+    keepTwo(cache, { commits: [id('c1')], busy: open })
+    return (file) => existsSync(join(path, file))
+  }
+  const free = () => undefined
+  const one = make('p1', 'c1', free)
+  assert.ok(spare.every(one))
+  make('p2', 'c2', (path) => (path.endsWith('p1') ? 'open now' : undefined))
+  assert.ok(spare.every(one))
+  const three = make('p3', 'c3', free)
+  assert.deepEqual([...spare, 'windows/runtime', 'linux/runtime'].filter(one), [])
+  assert.ok(one('windows/packages/Setup.exe') && one('linux/packages/App.AppImage'))
+  assert.ok(spare.every(three))
+  // It is still a whole build: it stays as the way back, and goes when another one is installed.
+  build('p4', 'c4')
+  assert.ok(one('windows/packages/Setup.exe'))
+  const { removed } = keepTwo(cache, { commits: [id('c4')], busy: free })
+  assert.deepEqual(names(removed), [])
+  build('p5', 'c5')
+  const last = keepTwo(cache, { commits: [id('c5')], busy: free })
+  assert.deepEqual(readdirSync(cache).sort(), ['director-clean-up.log', 'p1', 'p5'])
+  assert.equal(why(last, join(cache, 'p1')), 'the one before the installed one')
+  // Written without a clean-up, which would take the installed p5 for one nobody has.
+  const six = join(cache, 'p6')
+  newBuild(six)
+  put(join(six, 'windows/x'), 'x')
+  put(join(six, 'linux/x'), 'x')
+  finished(six, id('c6'), ['windows', 'linux'])
+  assert.deepEqual(names(keepTwo(cache, { commits: [id('c5')], busy: free }).removed), ['p1'])
+  console.log('Of the way back only the installers stay, and it can still go in full.')
 }
 {
   // Something comes while others are being removed, or a person's folder has the name of a note.
@@ -303,7 +383,7 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
   assert.deepEqual(build('p3', 'c3').removed, [path])
   assert.ok(!existsSync(path) && existsSync(join(away, 'work.txt')))
   // A folder put in as a link after the look, and a file that comes during the removal.
-  const four = build('p4', 'c4').path
+  build('p4', 'c4', { open: () => true })
   const two = join(cache, 'p3')
   renameSync(join(two, 'linux/packages'), join(base, 'outside'))
   symlinkSync(join(base, 'outside'), join(two, 'linux/packages'))
@@ -312,7 +392,7 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
   renameSync(two, `${two}.going`)
   const result = build('p5', 'c5')
   assert.match(why(result, `${two}.going`), /put in it while/)
-  assert.ok(existsSync(join(base, 'outside/file one.exe')) && existsSync(four))
+  assert.ok(existsSync(join(base, 'outside/file one.exe')))
   assert.equal(readFileSync(join(`${two}.going`, 'windows/late.txt'), 'utf8'), 'mine')
   console.log('Links are never followed, also one that comes in the middle of a removal.')
 }
@@ -346,7 +426,7 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
     assert.equal(run(-1).status, 0)
     const left = `${one}.going`
     assert.ok(!existsSync(one) && (!existsSync(left) || !readdirSync(left).length), `step ${step}`)
-    assert.ok(existsSync(join(cache, 'p2/windows/packages/file one.exe')) && existsSync(last))
+    assert.ok(existsSync(join(last, 'windows/x')) && existsSync(join(last, 'linux/x')))
     if (killed.signal !== 'SIGKILL') {
       assert.equal(killed.status, 0, killed.stderr.toString())
       break
@@ -359,7 +439,6 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
   // Nothing goes when what Director uses is not known; a full disk leaves no half list.
   const { build, cache, local, more } = computer()
   build('p1', 'c1')
-  build('p2', 'c2')
   const last = join(cache, 'p3')
   newBuild(last)
   put(join(last, 'windows/x'), 'x')
@@ -382,7 +461,7 @@ const log = (cache) => readFileSync(join(cache, 'director-clean-up.log'), 'utf8'
   rmSync(join(last, '.director-files'))
   put(join(last, '.director-files.new'), '{"number":3')
   assert.equal(why(build('p4', 'c4'), last), 'not finished')
-  assert.deepEqual(end().removed, [join(cache, 'p2')])
+  assert.deepEqual(end().removed, [join(cache, 'p1')])
   if (process.platform === 'linux') {
     // The real thing: no byte more may be written.
     const full = spawnSync(
@@ -548,7 +627,48 @@ if (process.platform !== 'darwin') {
   renameSync(join(at, left), join(at, `${left}.old`))
   run('')
   assert.equal(readdirSync(at).length, 5)
+  // The number of a killed run was given out again: only its start tells. A run still going, and one
+  // of a sandbox with numbers of its own, are never touched.
+  const put1 = (name, more) => {
+    mkdirSync(join(at, name))
+    markAs(join(at, name), 'test-folder', more)
+    return name
+  }
+  const live = `director-w-load-p${process.pid}`
+  const [reused, going, sandbox] = [
+    put1(`${live}-reused`, { ...self(), start: '1' }),
+    put1(`${live}-going1`, self()),
+    put1(`director-w-load-p${gone}-other1`, { start: '1', space: 'pid:[1]' })
+  ]
+  run('')
+  const known = process.platform !== 'win32'
+  assert.deepEqual(
+    [reused, going, sandbox].map((name) => existsSync(join(at, name))),
+    [!known, true, true]
+  )
   console.log(
     'A test folder goes after success, failure and a stop; a killed run is tidied next time.'
   )
+}
+if (process.platform !== 'win32') {
+  // Where ps is asked, its text is in the caller's time zone: two runs may have two.
+  const asMac = `
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
+    const who = await import(${JSON.stringify(new URL('./who-runs.mjs', import.meta.url).href)})`
+  const node = (code) => ['--input-type=module', '-e', `${asMac}\n${code}`]
+  const zone = (TZ) => ({ env: { ...process.env, TZ } })
+  const tokyo = spawn(
+    process.execPath,
+    node('console.log(JSON.stringify(who.self())); setInterval(() => {}, 999)'),
+    zone('Asia/Tokyo')
+  )
+  const [line] = await once(tokyo.stdout, 'data')
+  const asked = spawnSync(process.execPath, node(`console.log(who.gone(${line}))`), {
+    ...zone('America/New_York'),
+    encoding: 'utf8'
+  })
+  tokyo.kill()
+  assert.ok(JSON.parse(line).start)
+  assert.equal(asked.stdout, 'false\n', asked.stderr)
+  console.log('A run is known as going also from another time zone.')
 }
