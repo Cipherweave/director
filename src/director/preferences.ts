@@ -33,6 +33,8 @@ export type Preferences = {
   realTerminal?: boolean
   /** Read the answers of the agents and keep the checklist current; costs a small call each. */
   codexAutoReview?: boolean
+  /** The relay a Director may be shared through (relayName); empty: that way is not offered. */
+  relay?: string
   force: boolean
   size: string
   motion: string
@@ -70,6 +72,25 @@ export const initial: Preferences = {
   team: 'automatic',
   keep: KEEP_DEFAULT
 }
+/** A relay as a link names it: host, with a port if it is not 443. undefined: not an address of one. */
+export function relayName(text: unknown): string | undefined {
+  const said = typeof text === 'string' ? text.trim().toLowerCase() : undefined
+  if (!said) {
+    return said
+  }
+  const [, host, port] =
+    /^(?:(?:https|wss):\/\/)?([a-z0-9.-]{1,253})(?::(\d{1,5}))?\/?$/.exec(said) ?? []
+  // A name in the internet, never this computer or a bare number: the way there is always TLS.
+  if (!host || !/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z][a-z0-9-]*[a-z0-9]$/.test(host)) {
+    return
+  }
+  const n = Number(port ?? 443)
+  return n < 1 || n > 65535 || host.endsWith('.localhost')
+    ? undefined
+    : n === 443
+      ? host
+      : `${host}:${n}`
+}
 export function validSettings(p: Preferences) {
   return (
     ['Small', 'Normal', 'Large'].includes(p.size) &&
@@ -81,6 +102,7 @@ export function validSettings(p: Preferences) {
     (p.claudeContext === undefined || typeof p.claudeContext === 'boolean') &&
     (p.realTerminal === undefined || typeof p.realTerminal === 'boolean') &&
     (p.codexAutoReview === undefined || typeof p.codexAutoReview === 'boolean') &&
+    (p.relay === undefined || relayName(p.relay) === p.relay) &&
     [p.force, p.waiting, p.done].every((v) => typeof v === 'boolean') &&
     [p.director, p.manager, p.helper].every(
       (d) =>

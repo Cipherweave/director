@@ -5,10 +5,13 @@ import { transcriptPath, type Hook } from './program-events'
 import { programText, rowText, writer } from './writer'
 import type { Event } from './provider'
 import type { Chat } from './shared'
+import { squeeze } from './readback'
+import { isTyped, lengthOf } from './unread'
 
 const BEFORE = 64 * 1024
 const MOST = 32 * 1024 * 1024
-const squeeze = (text: string) => text.normalize('NFC').replace(/\s+/g, '')
+/** A hook leaves out the words of a very long prompt, never of a shorter one (hook_text.go). */
+const LONG = 8000
 
 /** The newest user row with these words in this end of a transcript, as who wrote it. */
 export function writerOf(tail: string, prompt: string, since: number) {
@@ -35,10 +38,12 @@ export function writerOf(tail: string, prompt: string, since: number) {
   }
 }
 
-/** What the app typed for this agent is in the box: the text as sent, or with what belongs to it. */
-export function ours(n: Chat, prompt: string) {
-  const sent = n.outgoing && !n.outgoing.failed ? squeeze(n.outgoing.text) : ''
-  return !!sent && squeeze(prompt.replace(/^(?:\s*\[Image #\d+\])+/, '')).startsWith(sent)
+/** What the app typed for this agent, and nothing else. */
+function ours({ outgoing: o }: Chat, { prompt, prompt_omitted: long }: Hook) {
+  if (o && prompt === undefined) {
+    return !long || (o.words ?? o.text).length > LONG
+  }
+  return !!o && isTyped(prompt!, o)
 }
 
 export function promptOrigin(
@@ -57,7 +62,7 @@ export function promptOrigin(
     ask = undefined
     clearTimeout(timer)
     if (!closed()) {
-      receive(who === 'person' ? { user: found.prompt } : { woken: true })
+      receive(who === 'person' ? { user: found.prompt, own: true } : { woken: true })
     }
   }
   async function look(a: Ask) {
@@ -77,12 +82,7 @@ export function promptOrigin(
   }
   const size = async (f: Hook) => {
     const path = await transcriptPath(node, folder, f).catch(() => undefined)
-    const handle = path && (await open(path, 'r').catch(() => undefined))
-    try {
-      return handle ? (await handle.stat()).size : 0
-    } finally {
-      await (handle || undefined)?.close()
-    }
+    return path ? await lengthOf(path).catch(() => 0) : 0
   }
   /** Decides now, with what the transcript says so far; without a word from it, by the words. */
   async function settle() {
@@ -104,22 +104,27 @@ export function promptOrigin(
     )
   }
   return {
-    async heard(f: Hook) {
+    /** `entered`: ours may stand in the box. `another`: the prompt is another agent's message. */
+    async heard(f: Hook, entered = () => true, another = false) {
       await settle()
-      const prompt = f.prompt
-      if (node.agent !== 'claude' || !prompt?.trim() || ours(node, prompt)) {
-        const submitted =
-          prompt ??
-          node.outgoing?.text ??
-          (f.prompt_omitted ? 'Prompt text omitted because it was too long.' : undefined)
-        if (submitted || node.outgoing?.files?.length) {
-          receive({ user: submitted ?? '' })
+      const { prompt } = f
+      const mine = node.agent !== 'claude' || (entered() && ours(node, f))
+      const o = mine ? node.outgoing : undefined
+      // Claude's own queue showed them before this hook came: they stand in Chat already.
+      const late = node.unread?.find((u) => u.early && isTyped(prompt ?? '', u))
+      if (another || (late && !mine)) {
+        Object.assign(late ?? {}, { early: undefined })
+        receive({ woken: true })
+      } else if (!mine && prompt?.trim()) {
+        ask = { f, prompt, from: await size(f), since: Date.now() - 5000, tries: 0 }
+        again(ask)
+      } else {
+        const omitted = f.prompt_omitted && 'Prompt text omitted because it was too long.'
+        const user = prompt ?? o?.words ?? o?.text ?? (omitted || '')
+        if (user || o?.files?.length) {
+          receive({ user, own: !mine || undefined })
         }
-        return
       }
-      const since = Date.now() - 5000
-      ask = { f, prompt, from: await size(f), since, tries: 0 }
-      again(ask)
     },
     settle,
     /** What it does or says next comes after the words that began it: they are decided first. */

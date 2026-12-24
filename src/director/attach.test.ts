@@ -82,6 +82,7 @@ describe('an existing chat as a manager', () => {
       'original folder'
     )
     expect(() => attachable(view, [], '', SESSION)).toThrow('Enter a name')
+    expect(() => attachable(view, [], ' you ', SESSION)).toThrow('Enter a name')
     expect(() => attachable(view, [], 'director', SESSION)).toThrow('Choose another name')
     const other = tab([{ id: 'x', name: 'X', conversation: SESSION } as Chat])
     expect(() => attachable(view, [other], 'Research', SESSION)).toThrow('already open')

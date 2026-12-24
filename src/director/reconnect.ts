@@ -41,13 +41,6 @@ export function reconnector(view: View, act: Act, ubuntu = windows, shared = lin
       if (!inside || !n.interactive || !e.gone || !e.failure) {
         return false
       }
-      if (n.outgoing && !n.deferred) {
-        // It never went in: it waits again, before every later message.
-        n.queued = [{ ...n.outgoing, at: Date.now() }, ...(n.queued ?? [])].map(
-          ({ text, from, at, files }) => ({ text, from, at, files })
-        )
-        n.outgoing = undefined
-      }
       n.cut ||= busy
       Object.assign(n, { state: 'Paused', line: e.failure })
       shared.lost(tab, n, e.gone, e.failure)

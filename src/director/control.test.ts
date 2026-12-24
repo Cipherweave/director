@@ -5,7 +5,7 @@ import { flags, help } from './commands'
 import { initial } from './preferences'
 import type { Chat, View } from './shared'
 
-function setup(extra: Partial<Chat> = {}, stops = true) {
+function setup(extra: Partial<Chat> = {}, stops = true, saved = () => Promise.resolve()) {
   const node = (id: string, parent: string | null, depth: number, more: Partial<Chat> = {}) =>
     ({
       id,
@@ -74,7 +74,8 @@ function setup(extra: Partial<Chat> = {}, stops = true) {
       ask: (n, text) => did.push(`ask ${n.name} ${text}`),
       tell: (n, text) => did.push(`tell ${n.name} ${text}`),
       tick: () => {}
-    }
+    },
+    saved
   )
   const run = async (n: Chat, op: string, line: string) =>
     team.route(n, op, flags((line.match(/"[^"]*"|\S+/g) ?? []).map((x) => x.replaceAll('"', ''))))
@@ -227,6 +228,24 @@ describe('the Director controls every agent, in every state', () => {
       /Leave --under out/
     )
   })
+  it('says that a message is sent once it is on the disk, or that it is not there yet', async () => {
+    vi.useFakeTimers()
+    let done = () => {}
+    const { d, run } = setup({}, true, () => new Promise((r) => (done = r)))
+    const answers: unknown[] = []
+    const send = () =>
+      void run(d, 'manager-message', '--name Prices --spec Go').then((a) => answers.push(a))
+    send()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(answers).toEqual([])
+    done()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answers).toEqual([{ agent: 'Prices', sent: true }])
+    send()
+    await vi.advanceTimersByTimeAsync(5100)
+    expect(answers[1]).toMatchObject({ sent: true, note: expect.stringContaining('not save') })
+    vi.useRealTimers()
+  })
   it('answers a start with the model it runs', async () => {
     const { d, run } = setup()
     expect(
@@ -250,4 +269,12 @@ describe('the Director controls every agent, in every state', () => {
     }
     expect(text).toContain('--area "Review" --manager')
   })
+})
+
+it('stop drops everything that waits, also what Claude took and has not read', async () => {
+  const { d, m, run } = setup({ state: 'Working' })
+  const q = { text: 'Paint it', from: 'You', at: 1 }
+  Object.assign(m, { queued: [q], unread: [{ ...q, prompt: q.text }] })
+  await run(d, 'manager-stop', '--name Prices --force yes')
+  expect([m.queued, m.unread, m.sent]).toEqual(Array(3).fill(undefined))
 })

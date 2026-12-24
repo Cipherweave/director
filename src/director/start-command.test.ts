@@ -208,6 +208,9 @@ describe('environment names', () => {
       // Mac: Director's own queue marker, only cleared.
       'heavy_darwin.go Unsetenv ownerMark',
       'host_windows.go Unsetenv "DIRECTOR_NATIVE_CHECK"',
+      // The inbox of a Claude the app itself runs in is not this chat's.
+      'inbox.go Unsetenv inboxSocket',
+      'inbox.go Unsetenv inboxToken',
       'relay_linux.go Setenv "DIRECTOR_RELAY"',
       'relay_linux.go Unsetenv "DIRECTOR_HOOK_RELAY"',
       'relay_linux.go Unsetenv "DIRECTOR_RELAY"'

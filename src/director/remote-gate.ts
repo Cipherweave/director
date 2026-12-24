@@ -1,5 +1,6 @@
 import type { Command } from './shared'
 import { product } from './channel'
+import { RELAY } from './remote-state'
 import { askWindows, firewallApplies, judge, readFirewall } from './remote-firewall'
 
 export type FirewallNote = {
@@ -13,7 +14,7 @@ export type FirewallNote = {
 /**
  * Before a link is handed out on Windows: if the firewall keeps other computers from this
  * program at the chosen address, the share waits and the panel says so. "This computer only"
- * needs no rule and is never checked. A firewall that cannot be read does not hold a share back.
+ * and the way through a relay need no rule and are never checked. A firewall that cannot be read does not hold a share back.
  */
 export function firewallGate(audit: (line: string) => void, exe = process.execPath) {
   let held: { run: string; command: Command; note: FirewallNote } | undefined
@@ -35,7 +36,7 @@ export function firewallGate(audit: (line: string) => void, exe = process.execPa
     async holds(run: string, c: Command) {
       const address = c.text ?? ''
       held = undefined
-      if (!firewallApplies() || c.anyway || address.startsWith('127.')) {
+      if (!firewallApplies() || c.anyway || address.startsWith('127.') || address === RELAY) {
         return false
       }
       const verdict = await look(address)

@@ -3,6 +3,8 @@ import { watchStarts } from './slow-start'
 import { watchStalls } from './stall-watch'
 import { audit, configureSignals, failure } from './signals'
 import { watchWindow } from './window-watch'
+import { watchMemory } from './window-memory'
+import { leaveTerminal } from './terminal-feed'
 import { product, slug } from './channel'
 import { app, nativeTheme, ipcMain, Menu } from 'electron'
 import { macMenu } from './mac-menu'
@@ -77,6 +79,7 @@ async function start() {
   view.unknownTheme = nativeTheme.themeSource === 'dark'
   const win = desktop(view)
   watchWindow(win.webContents, audit)
+  watchMemory(win.webContents, audit)
   let exiting = false
   app.on('window-all-closed', () => {})
   app.on('before-quit', (event) => {
@@ -133,6 +136,7 @@ async function start() {
   })
   let lastCrash = 0
   win.webContents.on('render-process-gone', () => {
+    leaveTerminal()
     // At once; one that ends again right away gets ten seconds in between, but never stays empty.
     const rest = Math.min(10000, Math.max(0, lastCrash + 10000 - Date.now()))
     lastCrash = Date.now() + rest

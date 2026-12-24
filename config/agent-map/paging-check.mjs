@@ -13,6 +13,7 @@ const {app,BrowserWindow,ipcMain}=require('electron')
 const {writeFileSync}=require('node:fs')
 const {largeBoard}=require(${modulePath('fixtures/board-speed.ts')})
 const {windowBoard}=require(${modulePath('window-view.ts')})
+const {windowFeed}=require(${modulePath('window-changes.ts')})
 const {phoneView}=require(${modulePath('phone-view.ts')})
 const {cleanView}=require(${modulePath('remote-rules.ts')})
 const {renderView}=require(${modulePath('tab-state.ts')})
@@ -25,6 +26,9 @@ for(const n of board.nodes) n.messages.forEach((m,i)=>m.text='Generated message 
 board.nodes[0].messages[0].text='EARLIEST_GENERATED_SEARCH_MARKER'
 const view={board,folder:'/tmp/generated-paging-folder',available:['claude'],roles:{director:'',manager:''},theme:'dark',tabs:[],screens:[]}
 const selected=board.nodes[0]
+let win
+const feed=windowFeed(u=>win.webContents.send('view',u))
+const tell=()=>{const now={...view,board:windowBoard(view)};feed.tell(now);return now}
 const remote=cleanView(renderView({view,host:{active:()=>false,changing:()=>false}},[],board.run,[],undefined))
 const phone=phoneView(view,selected.id)
 const result={
@@ -36,12 +40,12 @@ const result={
  scrollAnchor:{test:'same visible message stays at the same viewport coordinate after prepend',passed:false}
 }
 ipcMain.handle('director',(_,c)=>{
- if(c.action==='view')return {...view,board:windowBoard(view)}
+ if(c.action==='view'){feed.again();return tell()}
  if(c.action==='models')return []
  if(c.action==='sample')return {at:Date.now(),cpu:0,memory:{free:12e9,total:16e9},disk:{free:100e9,total:200e9},agents:[],limits:[],room:4,reason:'',summary:'',miss:{}}
 })
 app.whenReady().then(async()=>{
- const win=new BrowserWindow({width:1440,height:900,useContentSize:true,show:false,webPreferences:{preload:${JSON.stringify(join(built, 'preload.cjs'))},contextIsolation:true,sandbox:true,backgroundThrottling:false}})
+ win=new BrowserWindow({width:1440,height:900,useContentSize:true,show:false,webPreferences:{preload:${JSON.stringify(join(built, 'preload.cjs'))},contextIsolation:true,sandbox:true,backgroundThrottling:false}})
  await win.loadFile(${JSON.stringify(join(built, 'ui/index.html'))})
  win.webContents.debugger.attach('1.3')
  const cdp=(m,p)=>win.webContents.debugger.sendCommand(m,p)
@@ -62,7 +66,7 @@ app.whenReady().then(async()=>{
  await wait(200)
  const beforeTop=await evaluate("document.querySelector('.scroll.messages').scrollTop")
  selected.line='Generated unchanged-chat update'
- win.webContents.send('view',{...view,board:windowBoard(view)})
+ tell()
  await wait(1500)
  const afterTop=await evaluate("document.querySelector('.scroll.messages').scrollTop")
  result.scrollAnchor.test='scroll position stays fixed when a new board update keeps the same chat'

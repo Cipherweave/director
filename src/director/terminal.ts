@@ -1,4 +1,5 @@
 import { screenTail } from './screen-tail'
+import { closeTerminal, openTerminal, toTerminal } from './terminal-feed'
 import { shell, type BrowserWindow } from 'electron'
 import {
   shellEnvironment,
@@ -59,7 +60,7 @@ export function terminal(
     }
     tail.feed(text)
     if (attached) {
-      win.webContents.send('terminal', id, text)
+      toTerminal(id, text)
     }
   }
   child.stdout.setEncoding('utf8').on('data', write)
@@ -73,6 +74,7 @@ export function terminal(
       return
     }
     closed = true
+    closeTerminal(id)
     child.stdin.end()
     const timer = setTimeout(() => {
       if (child.exitCode === null) {
@@ -96,8 +98,9 @@ export function terminal(
     send(c: Command) {
       if (c.action === 'attach') {
         attached = true
+        openTerminal(win, id, { text: tail.text })
         if (tail.text()) {
-          win.webContents.send('terminal', id, tail.text())
+          toTerminal(id, tail.text())
         }
       } else if (c.action === 'input' && c.text) {
         child.stdin.write(`${JSON.stringify({ data: c.text })}\n`)

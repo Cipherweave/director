@@ -45,6 +45,7 @@ export function replacement(n: Chat, next: string, options?: View['preference'])
     connectors: undefined,
     reported: undefined,
     queued: undefined,
+    sent: undefined,
     messages: [],
     ready: false,
     tasks: 0

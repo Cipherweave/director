@@ -17,11 +17,14 @@ export const queueMessage: Queue = (folder, thread, text) =>
       'list'
     )
     child.stdout.resume()
-    child.stderr.resume()
+    // The terminal owner itself ends with 1 after every command; it says how the command ended.
+    let said = ''
+    child.stderr.on('data', (d) => (said = (said + d).slice(-4000)))
+    const done = (code: number | null) => code === 0 || /^helper: program exit \(0\)$/m.test(said)
     child.stdin.on('error', () => undefined)
     child.on('error', reject)
     child.on('close', (code) =>
-      code === 0 ? resolve() : reject(new Error(`codex queue ended with ${code ?? 'a signal'}`))
+      done(code) ? resolve() : reject(new Error(`codex queue ended with ${code ?? 'a signal'}`))
     )
   })
 

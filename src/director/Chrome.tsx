@@ -53,7 +53,7 @@ export function Menu({
         {!view.board.nodes.length && !view.remote && (
           <>
             <button onClick={() => send('folder')}>Choose folder</button>
-            <button onClick={() => send('connect')}>Connect</button>
+            <button onClick={() => send('connect')}>Check for programs again</button>
           </>
         )}
         {view.share && !view.remote && !view.terminal && (

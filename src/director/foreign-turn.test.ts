@@ -31,14 +31,19 @@ describe('another turn begins while a message is being typed', () => {
     await show()
     guard.event('SessionStart')
     await vi.advanceTimersByTimeAsync(2500)
-    const enters = () => keys.filter((k) => k === '{"data":"\\r"}').length
+    const enters = () => keys.filter((k) => k.endsWith('\\r"}')).length
     const typings = () => keys.filter((k) => k.includes('Check the footer')).length
-    const noteTurn = async (box: string, ms: number) => {
-      await show(box, busy, ms)
+    const noteTurn = async (box: string, ms: number, stays = false) => {
+      await show(box, busy, Math.min(ms, 1200))
+      if (enters() && !stays) {
+        // Claude takes it in while it works, and says so.
+        box = ''
+        guard.event('UserPromptSubmit', 'Check the footer')
+      }
+      await show(box, busy, ms - 1000)
       guard.event('Stop')
       await show(box, '● Noted.')
-      // Long enough to send it, short of the wait for its own receipt.
-      await vi.advanceTimersByTimeAsync(8000)
+      await vi.advanceTimersByTimeAsync(15000)
     }
     return { guard, show, enters, typings, noteTurn }
   }
@@ -66,7 +71,7 @@ describe('another turn begins while a message is being typed', () => {
     await show('Check the footer', undefined, 1000)
     expect(enters()).toBe(1)
     guard.event('UserPromptSubmit', note)
-    await noteTurn('', 1200)
+    await noteTurn('', 1200, true)
     expect(enters()).toBe(1)
     expect(() => guard.ask('And the next one')).not.toThrow()
     guard.close()
@@ -78,20 +83,20 @@ describe('another turn begins while a message is being typed', () => {
     await show('Check the footer', undefined, 1000)
     expect(enters()).toBe(1)
     guard.event('UserPromptSubmit', note)
-    await noteTurn('Check the footer', 1200)
+    await noteTurn('Check the footer', 1200, true)
     expect(enters()).toBe(2)
     expect(typings()).toBe(1)
     guard.close()
   })
 
-  it('never presses Enter once the person typed into the terminal', async () => {
+  it('never presses Enter again once the person typed into the terminal', async () => {
     const { guard, show, enters, noteTurn } = await open()
     guard.ask('Check the footer')
     await show('Check the footer')
     guard.send({ action: 'input', id: 'x', text: '!' })
     guard.event('UserPromptSubmit', note)
     await noteTurn('Check the footer!', 1200)
-    expect(enters()).toBe(0)
+    expect(enters()).toBe(1)
     guard.close()
   })
 })

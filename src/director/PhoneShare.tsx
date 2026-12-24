@@ -54,7 +54,7 @@ function Squares({ text }: { text: string }) {
 /** In the share panel: a phone is let in only after this button, with its own small page. */
 export function PhoneShare({ state }: { state: ShareState }) {
   const turn = (text: string) => void command({ action: 'sharePhone', text }).catch(report)
-  if (state.address.startsWith('127.')) {
+  if (state.address === 'relay' || state.address.startsWith('127.')) {
     return <small>To use a phone, share with an address of your network instead.</small>
   }
   if (!state.phone) {

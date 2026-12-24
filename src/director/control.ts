@@ -6,6 +6,7 @@ import { under } from './item-state'
 import { retire } from './native'
 import { resume } from './resume'
 import { schedule, type flags } from './commands'
+import { headOf, type By } from './inbox'
 import type { closers } from './worker-close'
 import type { provider } from './provider'
 import type { Chat, View } from './shared'
@@ -40,6 +41,9 @@ export function managerNamed(view: View, name: string) {
   return found
 }
 
+/** So long the answer to a message waits for the disk. */
+const SAVE = 5000
+
 export function controls(
   view: View,
   {
@@ -51,23 +55,25 @@ export function controls(
     changing,
     remove,
     finish,
-    reload
+    reload,
+    saved
   }: {
     clients: Map<string, ReturnType<typeof provider>>
     update: () => void
     launch: (n: Chat, text: string, returning?: boolean) => void
-    say: (n: Chat, text: string, from?: string) => { queued: boolean }
+    say: (n: Chat, text: string, from?: string, files?: [], by?: By) => { queued: boolean }
     close: (n: Chat) => void
     changing: (id: string) => boolean
     remove: (n: Chat, force: boolean) => Promise<unknown>
     finish: ReturnType<typeof closers>['finish']
     reload: (n: Chat) => unknown
+    saved: () => Promise<void>
   }
 ) {
   const here = (n: Chat) => !n.archived && !n.retired
   function rename(n: Chat, name = '') {
     const next = name.trim()
-    if (!next || next.length > 80 || /[\p{Cc}\u2028\u2029]/u.test(next)) {
+    if (!next || next.length > 80 || /[\p{Cc}\u2028\u2029]|^you$/iu.test(next)) {
       throw new Error('Enter a name.')
     }
     if (view.board.nodes.some((x) => x !== n && here(x) && sameName(x.name, next))) {
@@ -134,7 +140,13 @@ export function controls(
     update()
     return { moved: n.name, under: to.name }
   }
-  function act(verb: Verb, n: Chat, force: boolean, arg: ReturnType<typeof flags>): unknown {
+  function act(
+    verb: Verb,
+    n: Chat,
+    force: boolean,
+    arg: ReturnType<typeof flags>,
+    actor = view.board.nodes[0]
+  ): unknown {
     const busy = rowMark(n) === 'working'
     if (['remove', 'stop'].includes(verb) && busy && !force) {
       throw new Error(FORCE)
@@ -155,9 +167,10 @@ export function controls(
       case 'pause':
         return pause(n, n.state === 'Working')
       case 'stop':
-        n.wake = undefined
-        n.queued = undefined
-        return { ...pause(n, false), stopped: n.name }
+        pause(n, false)
+        n.wake = n.queued = n.sent = n.unread = undefined
+        update()
+        return { paused: n.name, stopped: n.name }
       case 'resume':
       case 'continue':
         return { agent: n.name, resumed: resume(n, { launch, say }) }
@@ -175,13 +188,14 @@ export function controls(
           update()
           return { agent: n.name, timer: true }
         }
-        // A working agent takes it in after its current step, an idle one at once.
-        const from = view.board.nodes[0]
-        const { queued } = say(n, text, n.parent === from.id ? 'Director' : from.name)
-        return {
-          agent: n.name,
-          ...(queued ? { queued: true } : { sent: true })
-        }
+        const from = actor.parent ? actor.name : 'Director'
+        const { queued } = say(n, text, from, [], { head: headOf(actor, n), sender: actor.id })
+        const done = { agent: n.name, ...(queued ? { queued: true } : { sent: true }) }
+        // Only said once an app that is killed would know of it.
+        const late = new Promise<boolean>((end) => setTimeout(() => end(false), SAVE))
+        return Promise.race([saved().then(() => true), late]).then((ok) =>
+          ok ? done : { ...done, note: 'It is on its way. The app could not save it yet.' }
+        )
       }
     }
   }
@@ -224,7 +238,7 @@ export function controls(
     if (changing(n.id) && !force && verb !== 'rename' && verb !== 'message') {
       throw new Error('Wait for Reload to finish, or add --force yes.')
     }
-    return act(verb, n, force, arg)
+    return act(verb, n, force, arg, actor)
   }
   /** The person's own window: the same pause, resume and stop the Director has by command. */
   function person(n: Chat, verb: 'pause' | 'resume' | 'stop') {

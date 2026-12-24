@@ -64,7 +64,7 @@ export const MEMORY_WARN = 1536 * mib
 export const START_COST = 500 * mib
 
 /** What always stays free of one memory: a tenth of it, 1 GB at the most. */
-const share = (u: Usage) => Math.min(u.total / 10, gib)
+export const share = (u: Usage) => Math.min(u.total / 10, gib)
 /**
  * What stays free of one memory: that, or more if the rest of this computer was seen to take more at
  * once (that and a fifth, a quarter of it at the most), or the share the person set in Settings if that is more. With

@@ -163,17 +163,16 @@ describe('one tab', () => {
       ...extra
     }) as unknown as View
 
-  it('takes only an end that can be the connection, and keeps a message that never went in', () => {
+  it('takes only an end that can be the connection', () => {
     const s = shared()
     const v = view()
     const r = reconnector(v, act(), true, s)
     const n = v.board.nodes[0]
     n.state = 'Working'
     expect(r.took(n, { failure: 'The program exited with code 0.' }, true)).toBe(false)
-    n.outgoing = { text: 'Plant the roses', from: 'You', failed: true }
+    Object.assign(n, { interactive: true, agent: 'claude' })
     expect(r.took(n, { failure: 'gone', gone: 'silent' }, true)).toBe(true)
-    expect([n.state, n.cut, n.outgoing]).toEqual(['Paused', true, undefined])
-    expect(n.queued?.map((q) => [q.text, q.from])).toEqual([['Plant the roses', 'You']])
+    expect([n.state, n.cut]).toEqual(['Paused', true])
     expect(s.lost).toHaveBeenCalledTimes(1)
     // A project on the Windows side has nothing to do with Ubuntu.
     const w = view({ folder: 'C:\\garden' })

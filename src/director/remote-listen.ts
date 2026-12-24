@@ -1,18 +1,37 @@
 import { createServer } from 'node:https'
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import type { Duplex } from 'node:stream'
+import type { TLSSocket } from 'node:tls'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { pem } from './remote-cert'
-import { FRAME } from './remote-wire'
+import { relayHost, relayUrl, type RelayState } from './relay-line'
+import { FRAME, lineKey } from './remote-wire'
+
+/** Somebody who came through the relay. */
+export type Caller = {
+  ip: string
+  /** Shown to be wanted here: let in, or waiting for the person at this computer. Never pushed out. */
+  known?: boolean
+}
+type Accept = (
+  share: string,
+  ip: string,
+  upgrade: (then: (ws: WebSocket) => void) => void,
+  /** What the check code of this very connection is made with. */
+  key: Uint8Array,
+  caller?: Caller
+) => boolean
+type Store = { key: string; certificate: string; roomKey?: string }
 
 /**
- * The one door of the host: TLS 1.3 only, on the chosen address and a port the system picks.
- * It answers a WebSocket for a share that is on, and a phone where the person let phones in. A slow or silent caller is cut.
+ * What stands behind the door: TLS 1.3 only. It answers a WebSocket for a share that is on, and
+ * a phone where the person let phones in. A slow or silent caller is cut.
  */
-export async function openListener(
-  store: { key: string; certificate: string },
-  to: string,
-  phones: (req: IncomingMessage, res: ServerResponse) => boolean,
-  accept: (share: string, ip: string, upgrade: (then: (ws: WebSocket) => void) => void) => boolean
+function answering(
+  store: Store,
+  accept: Accept,
+  phones?: (req: IncomingMessage, res: ServerResponse) => boolean,
+  caller?: Caller
 ) {
   const server = createServer({
     key: store.key,
@@ -27,7 +46,7 @@ export async function openListener(
   server.timeout = 5000
   server.maxConnections = 24
   server.on('request', (req, res) => {
-    if (!phones(req, res)) {
+    if (!phones?.(req, res)) {
       res.writeHead(404).end()
     }
   })
@@ -35,13 +54,23 @@ export async function openListener(
   const sockets = new WebSocketServer({ noServer: true, maxPayload: FRAME })
   server.on('upgrade', (req, socket, head) => {
     const share = /^\/([\w-]{12})$/.exec(req.url ?? '')?.[1] ?? ''
-    const taken = accept(share, req.socket.remoteAddress ?? '', (then) =>
+    const ip = caller?.ip ?? req.socket.remoteAddress ?? ''
+    const upgrade = (then: (ws: WebSocket) => void) =>
       sockets.handleUpgrade(req, socket, head, then)
-    )
-    if (!taken) {
+    if (!accept(share, ip, upgrade, lineKey(req.socket as TLSSocket), caller)) {
       socket.destroy()
     }
   })
+  return { server, sockets }
+}
+/** The door on this computer's own network: the chosen address and a port the system picks. */
+export async function openListener(
+  store: Store,
+  to: string,
+  phones: (req: IncomingMessage, res: ServerResponse) => boolean,
+  accept: Accept
+) {
+  const { server, sockets } = answering(store, accept, phones)
   await new Promise<void>((done, fail) => {
     server.once('error', fail)
     server.listen(0, to, done)
@@ -55,6 +84,85 @@ export async function openListener(
       server.closeAllConnections()
     }
   }
+}
+/** So many callers from the relay may be here without having shown what they are, and so many in all. */
+const STRANGERS = 16
+const CALLERS = 32
+/** Within this a caller has made its TLS connection and asked for a share, or it is cut. */
+const HURRY = 10000
+
+/**
+ * The door at the relay: no port of this computer is opened. Each caller gets a server of its own
+ * that listens nowhere: it is handed the caller's bytes, and TLS runs as on the network. Callers are
+ * counted here, before TLS; a stranger only ever pushes out another stranger. No phones: a browser
+ * cannot come this way. `patient`: it goes on trying when the relay cannot be reached at first.
+ */
+export async function openRelay(
+  store: Store,
+  relay: string,
+  accept: Accept,
+  onState: (state: RelayState) => void,
+  patient = false
+) {
+  const here = new Map<Duplex, Caller>()
+  function room() {
+    const strangers = [...here].filter(([, c]) => !c.known)
+    if (strangers.length >= STRANGERS || here.size >= CALLERS) {
+      const count = (ip: string) => strangers.filter(([, c]) => c.ip === ip).length
+      // The oldest one of the address with the most: a map keeps the order they came in.
+      const [out] = strangers.sort(([, a], [, b]) => count(b.ip) - count(a.ip))
+      out?.[0].destroy()
+      here.delete(out?.[0])
+    }
+    return here.size < CALLERS
+  }
+  function onGuest(pipe: Duplex, ip: string) {
+    pipe.on('error', () => undefined)
+    if (!room()) {
+      return void pipe.destroy()
+    }
+    const caller: Caller = { ip }
+    here.set(pipe, caller)
+    const timer = setTimeout(() => pipe.destroy(), HURRY)
+    pipe.on('close', () => {
+      clearTimeout(timer)
+      here.delete(pipe)
+    })
+    const asked: Accept = (...call) => {
+      const taken = accept(...call)
+      if (taken) {
+        clearTimeout(timer)
+      }
+      return taken
+    }
+    answering(store, asked, undefined, caller).server.emit('connection', pipe)
+  }
+  let host: ReturnType<typeof relayHost> | undefined
+  const close = () => {
+    host?.close()
+    here.forEach((_caller, pipe) => pipe.destroy())
+  }
+  try {
+    await new Promise<void>((done, fail) => {
+      host = relayHost({
+        url: relayUrl(relay),
+        roomKey: store.roomKey!,
+        onGuest,
+        onState(state) {
+          if (state === 'open' || patient) {
+            done()
+          } else if (state !== 'connecting') {
+            fail(new Error(`relay ${state}`))
+          }
+          onState(state)
+        }
+      })
+    })
+  } catch (error) {
+    close()
+    throw error
+  }
+  return { port: 0, close }
 }
 /** Runs one step of starting to share: the real error goes into the log, a plain sentence to the person. */
 export async function plainly<T>(

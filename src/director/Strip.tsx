@@ -27,6 +27,8 @@ export function Strip({
   const [checking, check] = useState(false)
 
   const [offline, fail] = useState(false)
+  // A tab for another computer that is not connected has no readings to lose.
+  const away = !!view.remote && view.remote.state !== 'live'
   useEffect(() => {
     let alive = true,
       busy = false
@@ -109,9 +111,15 @@ export function Strip({
         {!fold && (
           <div className="sys-b">
             <div className="sys-note">
-              <b>{offline ? 'Connection lost' : (sample?.summary.split(' · ')[0] ?? 'Reading…')}</b>
+              <b>
+                {away
+                  ? 'Not connected'
+                  : offline
+                    ? 'Connection lost'
+                    : (sample?.summary.split(' · ')[0] ?? 'Reading…')}
+              </b>
               <small>{sample ? capacityNote(sample) || sample.reason : undefined}</small>
-              {offline && <Button onClick={retry}>Retry</Button>}
+              {offline && !away && <Button onClick={retry}>Retry</Button>}
             </div>
             {sample?.diskChange && <div role="status">{sample.diskChange}</div>}
             {plan && <div role="status">{plan.result ?? plan.step}</div>}

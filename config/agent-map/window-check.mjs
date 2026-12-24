@@ -1,6 +1,7 @@
 // What the open window costs while a large made-up team works: memory taken, bytes sent, processor.
-// node window-check.mjs <source checkout> <built app> <new evidence folder> [seconds] [slow]
+// node window-check.mjs <source checkout> <built app> <new evidence folder> [seconds] [slow|lost|terminal]
 // slow: the window gets a tenth of the time it needs, as on a busy computer.
+// lost: one view, then one answer, never arrives, and nothing changes after it.
 import { build } from 'esbuild'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -54,10 +55,15 @@ app.whenReady().then(async () => {
     const walk = (f) => f && (f.type?.name && f.memoizedState?.memoizedState?.board ? f.memoizedState.memoizedState : walk(f.child) ?? walk(f.sibling))
     return JSON.stringify(walk(box[Object.keys(box).find((k) => k.startsWith('__reactContainer'))]))
   })()\`)
+  // First without asking for the view, which alone would set a window right that had stopped.
+  const words = ({ board, selected }) => JSON.stringify([selected, board.areas, board.nodes.map((n) => [n.id, n.name, n.line, n.state])])
   async function same() {
-    await wait(400)
-    const page = JSON.parse(await shownInPage())
-    return isDeepStrictEqual(page, plain(await deck.act({ action: 'view' })))
+    const began = Date.now()
+    while (words(JSON.parse(await shownInPage())) !== words(live)) {
+      if (Date.now() - began > 15000) return false
+      await wait(50)
+    }
+    return isDeepStrictEqual(JSON.parse(await shownInPage()), plain(await deck.act({ action: 'view' })))
   }
   const send = win.webContents.send.bind(win.webContents)
   let updates = 0, bytes = 0, weigh = false
@@ -66,6 +72,10 @@ app.whenReady().then(async () => {
     if (channel === 'view') { updates++; went.push(Date.now()); if (weigh) bytes += serialize(args).length }
     return send(channel, ...args)
   }
+  await win.webContents.executeJavaScript(\`window.read = {}; new MutationObserver(() => {
+    const name = /Marker [0-9]+-[0-9]+/.exec(document.querySelector('aside').textContent)?.[0]
+    if (name) read[name] ??= Date.now()
+  }).observe(document.querySelector('aside'), { subtree: true, childList: true, characterData: true }); 0\`)
   let step = 0
   const go = (every) => setInterval(() => { work(live.board, step++); desk.show() }, every)
   async function run(name, every) {
@@ -81,7 +91,15 @@ app.whenReady().then(async () => {
     const low = {}, high = {}
     const look = setInterval(() => { for (const k in pids) { const r = stat(pids[k]).rss; low[k] = Math.min(low[k] ?? r, r); high[k] = Math.max(high[k] ?? 0, r) } }, 250)
     const began = Date.now()
-    await wait(${seconds} * 1000)
+    // How long a change takes until it can be read in the window: a name on the map.
+    const named = []
+    while (Date.now() - began < ${seconds} * 1000) {
+      const name = 'Marker ' + step + '-' + named.length
+      live.board.nodes[1].name = name
+      named.push([name, Date.now()])
+      desk.show()
+      await wait(1200)
+    }
     const took = (Date.now() - began) / 1000
     clearInterval(look); clearInterval(timer)
     console.log('MARK end ' + name)
@@ -90,6 +108,8 @@ app.whenReady().then(async () => {
       const now = stat(pids[k])
       row[k] = { newPagesMBPerSecond: (now.faults - before[k].faults) * 4096 / 1048576 / took, corePercent: 100 * (now.cpu - before[k].cpu) / took, lowMB: low[k], highMB: high[k], seconds: took }
     }
+    const read = await win.webContents.executeJavaScript('window.read')
+    row.visibleAfterMs = named.map(([name, at]) => (read[name] ?? Infinity) - at).sort((a, b) => a - b)
     row.same = await same()
     return row
   }
@@ -116,7 +136,82 @@ app.whenReady().then(async () => {
     const mostWaiting = Math.max(...went.map((t, i) => i + 1 - came.filter((c) => c <= t).length))
     await win.webContents.executeJavaScript('clearInterval(window.busy)')
     await wait(3000)
-    writeFileSync(out + '/result.json', JSON.stringify({ rows: [], slow: { worked, changes: steps, sent, mostWaiting, memoryMB: memory.join(' '), newestAfterMs, same: await same() } }, null, 2))
+    const equal = await same()
+    // Loaded again in the middle of the work, with a view on its way that nobody will answer.
+    const again = go(40)
+    await wait(1000)
+    win.webContents.reload()
+    await wait(4000)
+    updates = 0
+    await wait(4000)
+    const updatesPerSecondAfterReload = updates / 4
+    clearInterval(again)
+    await wait(1500)
+    const result = { worked, changes: steps, sent, mostWaiting, memoryMB: memory.join(' '), newestAfterMs, same: equal, updatesPerSecondAfterReload, sameAfterReload: await same() }
+    writeFileSync(out + '/result.json', JSON.stringify({ rows: [], slow: result }, null, 2))
+    app.exit(0)
+    return
+  }
+  if (${process.argv[6] === 'terminal'}) {
+    // A program that prints 5 MB a second into a terminal the slowed window has open.
+    const { programPort, terminalCommand } = require(${from('program-io.ts')})
+    const { screenTail } = require(${from('screen-tail.ts')})
+    const node = live.board.nodes[0]
+    node.screen = 'printing'
+    const port = programPort('printing', { send() {}, redraw() {} }, screenTail(), node)
+    desk.show()
+    await wait(500)
+    const opened = await win.webContents.executeJavaScript("(() => { const b = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Terminal'); b?.click(); return !!b })()")
+    await wait(2500)
+    await win.webContents.executeJavaScript('window.got = 0; window.last = ""; window.director.output((id, text) => { got += text.length; last = (last + text).slice(-200) }); window.busy = setInterval(() => { const end = performance.now() + 900; while (performance.now() < end); }, 1000); 0')
+    if (!opened) await terminalCommand({ action: 'attach', id: 'printing' }, win, node)
+    let sent = 0, line = 0, printed = 0
+    const pass = win.webContents.send
+    win.webContents.send = (channel, ...args) => { if (channel === 'terminal') sent += args[1].length; return pass(channel, ...args) }
+    const began = Date.now(), memory = [], main = [], waiting = []
+    const timer = setInterval(() => {
+      while (printed < (Date.now() - began) * 5000) {
+        const text = ('line ' + line++ + ' ').padEnd(118, 'x') + '\\r\\n'
+        printed += text.length
+        port.write(text)
+      }
+    }, 20)
+    while (Date.now() - began < ${seconds} * 1000 && (memory.at(-1) ?? 0) < 2000) {
+      await wait(1000)
+      memory.push(Math.round(stat(page).rss)); main.push(Math.round(stat(process.pid).rss))
+    }
+    clearInterval(timer)
+    const stopped = Date.now(), end = 'line ' + (line - 1) + ' '
+    waiting.push(sent - (await win.webContents.executeJavaScript('got')))
+    while (!(await win.webContents.executeJavaScript('last')).includes(end) && Date.now() - stopped < 20000) await wait(100)
+    const newestAfterMs = Date.now() - stopped
+    await win.webContents.executeJavaScript('clearInterval(window.busy)')
+    writeFileSync(out + '/result.json', JSON.stringify({ rows: [], terminal: { opened, printedMB: printed / 1e6, sentMB: sent / 1e6, waitingWhenStoppedMB: waiting[0] / 1e6, newestAfterMs, windowMB: memory.join(' '), mainMB: main.join(' ') } }, null, 2))
+    app.exit(0)
+    return
+  }
+  if (${process.argv[6] === 'lost'}) {
+    const lost = {}
+    for (const what of ['view', 'drawn']) {
+      let drop = 1
+      const pass = win.webContents.send
+      win.webContents.send = (channel, ...args) => channel === 'view' && what === 'view' && drop-- > 0 ? undefined : pass(channel, ...args)
+      ipcMain.removeHandler('director')
+      ipcMain.handle('director', (_, c) => c.action === 'drawn' && what === 'drawn' && drop-- > 0 ? undefined : deck.act(c))
+      const began = Date.now()
+      const name = 'Lost ' + what
+      live.board.nodes[1].name = name
+      desk.show()
+      await wait(300)
+      // The second change waits behind what was lost.
+      live.board.nodes[2].name = name + ' behind'
+      desk.show()
+      const right = async () => { const n = JSON.parse(await shownInPage()).board.nodes; return n[1].name === name && n[2].name === name + ' behind' }
+      while (!(await right()) && Date.now() - began < 40000) await wait(50)
+      lost[what] = { dropped: drop < 1, rightAfterMs: (await right()) ? Date.now() - began : null, same: await same() }
+      win.webContents.send = pass
+    }
+    writeFileSync(out + '/result.json', JSON.stringify({ rows: [], lost }, null, 2))
     app.exit(0)
     return
   }

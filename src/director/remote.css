@@ -43,6 +43,12 @@
   display: flex;
   gap: 8px;
 }
+.share-panel form.share-link {
+  margin-top: 14px;
+}
+.share-panel form:is(.share-link, .trust-password) > input {
+  margin-top: 0;
+}
 .share-link input {
   font-family: var(--font-mono);
   font-size: var(--text-xs);
@@ -103,10 +109,62 @@
   color: var(--muted-foreground);
   font-size: var(--text-sm);
 }
+.remote-state .remote-code {
+  font-size: 34px;
+  letter-spacing: 0.12em;
+}
+.remote-password {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 8px;
+}
+.remote-password label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+}
+.remote-password input {
+  width: 240px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-sm);
+}
+.remote-password small {
+  flex-basis: 100%;
+}
+.remote-password small[role='alert'] {
+  color: var(--destructive);
+}
+.remote-banner .remote-code {
+  font-size: var(--text-sm);
+}
+.remote-banner .remote-password label {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+.remote-banner .remote-password small {
+  flex-basis: auto;
+  align-self: center;
+}
+.share-device > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .remote-state:not(.remote-banner) {
   flex: 1;
   align-items: center;
   justify-content: center;
+  padding: 0 24px;
   text-align: center;
 }
 .remote-state b {
@@ -164,4 +222,106 @@
   width: 180px;
   height: 180px;
   border-radius: var(--radius-md);
+}
+.trust-password {
+  display: grid;
+  gap: 8px;
+  max-width: 340px;
+}
+.share-panel .trust-password {
+  margin-top: 14px;
+}
+.trust-password button {
+  justify-self: start;
+}
+.settings-body .line > span > small,
+.trust-undo {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+.settings-body .line > span:has(small) {
+  flex: 1;
+  min-width: 200px;
+}
+.trust-undo {
+  flex-basis: 100%;
+}
+.relay-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.trust-write {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted-foreground);
+}
+.settings-body p[role='alert'],
+.trust-password small[role='alert'] {
+  color: var(--destructive);
+}
+.remote-mark .guest-mark {
+  overflow: hidden;
+  max-width: 220px;
+  color: var(--foreground);
+  text-overflow: ellipsis;
+}
+.visitors {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 44;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100vw - 32px);
+  padding: 10px 10px 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--popover);
+  box-shadow: var(--shadow-floating);
+  font-size: var(--text-sm);
+}
+.visitors small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--text-xs);
+}
+
+/* A connection mark gives way before the tabs do: at 1280 wide their names vanished. */
+.chat > header .workspace-tabs {
+  min-width: 150px;
+}
+.remote-mark:has(.guest-mark) {
+  flex: 0 1 auto;
+  min-width: 56px;
+}
+.remote-mark .guest-mark {
+  flex: 0 1 auto;
+  min-width: 0;
+}
+.settings-body .line > strong {
+  color: var(--foreground);
+}
+/* The head of a narrow panel, only while another computer is in it: the open tab keeps its name. */
+@container chat-pane (max-width: 600px) {
+  .chat > header:has(.remote-mark) .reload:not([data-busy], [aria-pressed]) {
+    width: 28px;
+    padding: 0;
+    gap: 0;
+    font-size: 0;
+  }
+  .chat > header:has(.remote-mark) time {
+    display: none;
+  }
+  .chat > header:has(.remote-mark) .tab-track:has(.work-tab:nth-child(2)) .work-tab {
+    min-width: 28px;
+  }
+  .chat > header:has(.remote-mark) .tab-track:has(.work-tab) .work-tab[data-active='true'] {
+    flex: 1 0 auto;
+    min-width: 0;
+    max-width: 116px;
+  }
 }

@@ -2,8 +2,12 @@ package main
 
 import (
 	"encoding/json"
+	"regexp"
 	"unicode/utf8"
 )
+
+// ours finds the id that the app gave to a message of another agent (inbox.ts).
+var ours = regexp.MustCompile(`^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message [^\n]*>\n[^\n]*\(message ([0-9a-f]{8})\):\n`)
 
 func hookData(event map[string]any, raw any) ([]byte, error) {
 	if prompt, ok := raw.(string); ok {
@@ -19,6 +23,9 @@ func hookData(event map[string]any, raw any) ([]byte, error) {
 		}
 		delete(event, "prompt")
 		event["prompt_omitted"] = true
+		if id := ours.FindStringSubmatch(prompt); id != nil {
+			event["prompt_message"] = id[1]
+		}
 	}
 	return json.Marshal(event)
 }

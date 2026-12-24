@@ -38,6 +38,7 @@ func main() {
 		return
 	}
 	if len(args) >= 3 && args[0] == "--host" {
+		forgetInbox()
 		if run(args[1], args[2:]) {
 			return
 		}
@@ -72,7 +73,9 @@ func main() {
 		if json.NewDecoder(io.TeeReader(io.LimitReader(os.Stdin, 8<<20), &taken)).Decode(&raw) != nil {
 			return
 		}
-		data, err := hookData(hookFields(raw), raw["prompt"])
+		event := hookFields(raw)
+		addInbox(raw, event)
+		data, err := hookData(event, raw["prompt"])
 		if err != nil || len(data) > 48000 {
 			return
 		}

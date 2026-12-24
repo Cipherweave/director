@@ -9,10 +9,13 @@ import { renderView } from './tab-state'
 import { openLink } from './terminal'
 import { remoteTerminal, unwatchTerminals } from './program-io'
 import { audit, failure } from './signals'
+import { openTerminal, toTerminal } from './terminal-feed'
+import { network } from './relay-line'
 import { remoteHost } from './remote-host'
 import { firewallGate } from './remote-gate'
 import { remoteGuest } from './remote-guest'
 import { guestStore } from './remote-store'
+import * as safeKey from './safe-key'
 import { deviceName } from './remote-state'
 import { cleanView, READS, SCREEN } from './remote-rules'
 import { parseLink, type Peer } from './remote-wire'
@@ -24,12 +27,16 @@ export type Desk = {
   find: (run: string) => Entry | undefined
   current: () => string
   quotas: () => View['quotas']
+  /** The relay of the settings; empty: none. */
+  relay: () => string
 }
 /** Commands that stay on this computer while a remote tab is open. */
 const HERE =
   'view drawn lastScreen keepScreen runs settings accounts roles theme openFolder openData chooseDefault web copy menu about account new newTerminal openRun closeTab shell retryShell'.split(
     ' '
   )
+/** About this computer as a whole: no Director tab has to be open. */
+const WHOLE = 'sharePassword shareStay shareSeen shareWrite shareRemove shareNewAddress'.split(' ')
 const THERE_ONLY = 'folder connect mode install detach resumeClaude'.split(' ')
 type Remote = {
   id: string
@@ -38,6 +45,10 @@ type Remote = {
   view?: View
   selected?: string
   screens: Set<string>
+  /** It was let in there once with the password: only then the tab is there again after a restart. */
+  met?: boolean
+  /** That computer had never let this one in when the tab was opened. */
+  first?: boolean
   link: ReturnType<typeof remoteGuest>
 }
 /**
@@ -46,74 +57,133 @@ type Remote = {
  * commands pass through here: for a remote tab they go to the other computer, the rest stay.
  */
 export function remoteDeck(win: BrowserWindow) {
+  // A company's network often lets nothing out but through its proxy: the system knows it.
+  network.ways = (url) => win.webContents.session.resolveProxy(url)
   let desk: Desk
   let fit = 0
   let active: string | undefined
-  const store = guestStore()
+  const store = guestStore(safeKey)
   const tabs = new Map<string, Remote>()
-  const toWindow = (id: string, text: string) => {
-    if (!win.isDestroyed()) {
-      win.webContents.send('terminal', id, text)
-    }
-  }
-  const host = remoteHost({
-    changed: () => desk.show(),
-    audit,
-    left(who, sized) {
-      unwatchTerminals(who)
-      // The terminal follows whoever sized it last: when a guest leaves, this window sizes it again.
-      fit += sized ? 1 : 0
-      desk.show()
+  const host = remoteHost(
+    {
+      changed: () => desk.show(),
+      audit,
+      left(who, sized) {
+        unwatchTerminals(who)
+        // The terminal follows whoever sized it last: when a guest leaves, this window sizes it again.
+        fit += sized ? 1 : 0
+        desk.show()
+      },
+      async run(run, c, who, out) {
+        const e = desk.find(run)
+        if (!e) {
+          throw new Error('That Director was closed on the other computer.')
+        }
+        if (SCREEN.includes(c.action)) {
+          return remoteTerminal(c, e, who, out)
+        }
+        return READS.includes(c.action) ? e.act(c) : desk.act({ ...c, run })
+      }
     },
-    async run(run, c, who, out) {
-      const e = desk.find(run)
-      if (!e) {
-        throw new Error('That Director was closed on the other computer.')
-      }
-      if (SCREEN.includes(c.action)) {
-        return remoteTerminal(c, e, who, out)
-      }
-      return READS.includes(c.action) ? e.act(c) : desk.act({ ...c, run })
-    }
-  })
+    safeKey,
+    () => desk?.relay() ?? ''
+  )
   const gate = firewallGate(audit)
   const keep = () =>
     void store
-      .keep([...tabs.values()].map((t) => ({ id: t.id, peer: t.peer, name: t.name })))
+      .keep(
+        [...tabs.values()]
+          .filter((t) => t.met)
+          .map((t) => ({ id: t.id, peer: t.peer, name: t.name }))
+      )
       .catch((error: unknown) => failure('save remote tabs', error))
-  function open(id: string, peer: Peer, name: string, secret?: string) {
+  const known = (peer: Peer) => store.computers().find((c) => c.id === peer.fingerprint)
+  /** Kept under the home computer's certificate: the newest link says where it is found. */
+  function remember(t: Remote) {
+    void store
+      .remember({
+        id: t.peer.fingerprint,
+        name: t.name,
+        peer: t.peer,
+        met: t.link.info.admitted || known(t.peer)?.met
+      })
+      .catch((error: unknown) => failure('save computers', error))
+  }
+  function open(id: string, at: Peer, name: string, secret?: string) {
+    const peer = secret ? at : (known(at)?.peer ?? at)
+    const key = store.key()
     const tab: Remote = {
       id,
       peer,
       name,
+      first: !known(at)?.met,
       screens: new Set(),
-      link: remoteGuest(peer, secret, store.key(), deviceName(), {
-        view(view) {
-          tab.view = view
-          desk.show()
-        },
-        term: toWindow,
-        changed(live) {
-          if (live) {
-            if (tab.name !== tab.link.info.name) {
-              tab.name = tab.link.info.name
-              keep()
+      link: remoteGuest(
+        peer,
+        secret,
+        key,
+        deviceName(),
+        {
+          trusted: () => remember(tab),
+          view(view) {
+            tab.view = view
+            desk.show()
+          },
+          // Two tabs may show one Director: a terminal's text comes from the tab that opened it last.
+          term: (screen, text) => tab.screens.has(screen) && toTerminal(screen, text),
+          changed(live) {
+            if (live) {
+              // Its word alone does not keep the tab: only a password that was typed here and taken.
+              const { admitted } = tab.link.info
+              const news = !!admitted && !(tab.met && known(peer)?.met)
+              if (news || tab.name !== tab.link.info.name) {
+                tab.met ||= !!admitted
+                tab.name = tab.link.info.name
+                keep()
+                if (known(peer)) {
+                  remember(tab)
+                }
+              }
+              // After a break the screens are drawn again from the start, not on top of the old text.
+              tab.screens.forEach((screen) => again(tab, screen))
             }
-            // After a break the screens are drawn again from the start, not on top of the old text.
-            for (const screen of tab.screens) {
-              toWindow(screen, '\u001bc')
-              void tab.link.send({ action: 'attach', id: screen }).catch(() => undefined)
-            }
+            desk.show()
           }
-          desk.show()
-        }
-      })
+        },
+        !store.gap()
+      )
     }
     tabs.set(id, tab)
+  }
+  /** A new tab on another computer, in front. */
+  function connect(peer: Peer, name: string, secret?: string) {
+    const id = `remote-${randomUUID()}`
+    open(id, peer, name, secret)
+    active = id
+    keep()
+  }
+  function shut(picked: Remote) {
+    picked.link.close()
+    tabs.delete(picked.id)
+    // The terminal stays open in the window when another tab shows the same Director.
+    for (const screen of picked.screens) {
+      const other = [...tabs.values()].find((t) => t.view?.screens?.includes(screen))
+      if (other) {
+        other.screens.add(screen)
+        again(other, screen)
+      }
+    }
+    active = active === picked.id ? undefined : active
+    keep()
+  }
+  function again(tab: Remote, screen: string) {
+    toTerminal(screen, '\u001bc')
+    void tab.link.send({ action: 'attach', id: screen }).catch(() => undefined)
   }
   for (const saved of store.tabs()) {
     if (saved?.id && saved.peer?.fingerprint) {
       open(saved.id, saved.peer, String(saved.name ?? ''))
+      tabs.get(saved.id)!.met = true
     }
   }
   function describe(t: Remote): Tab & { remote: boolean } {
@@ -139,14 +209,19 @@ export function remoteDeck(win: BrowserWindow) {
     const list = [...(view.tabs ?? []), ...[...tabs.values()].map(describe)]
     const share = { ...host.state(view.board.run), firewall: gate.note(view.board.run) }
     const tab = active ? tabs.get(active) : undefined
+    const mine = {
+      computers: store.computers().map((c) => ({ id: c.id, name: c.name, address: c.peer.host })),
+      keyGap: tab && store.gap()
+    }
     if (!tab) {
-      return { ...view, tabs: list, share, fit }
+      return { ...view, ...mine, tabs: list, share, fit }
     }
     const theirs = tab.view
     const board = theirs?.board ?? { nodes: [], areas: [], run: tab.id }
     const picked = board.nodes.some((n) => n.id === tab.selected) ? tab.selected : theirs?.selected
     return {
       ...theirs,
+      ...mine,
       board: { ...board, run: tab.id },
       selected: picked,
       folder: theirs?.folder ?? '',
@@ -154,13 +229,14 @@ export function remoteDeck(win: BrowserWindow) {
       tabs: list,
       active: tab.id,
       settings: view.settings,
+      version: view.version,
       theme: view.theme,
       unknownTheme: view.unknownTheme,
       roles: view.roles,
       dataPath: view.dataPath,
       recent: [],
       share,
-      remote: { ...tab.link.info, name: tab.name || tab.link.info.name }
+      remote: { ...tab.link.info, name: tab.name || tab.link.info.name, first: tab.first }
     }
   }
   /** Each shared Director goes to its guests as its own window would show it, without what stays here. */
@@ -184,6 +260,9 @@ export function remoteDeck(win: BrowserWindow) {
     return { ...c, text: '', bytes: await readFile(c.text), name: c.name || basename(c.text) }
   }
   async function act(c: Command): Promise<unknown> {
+    if (WHOLE.includes(c.action)) {
+      return host.act(c, '')
+    }
     if (c.action.startsWith('share')) {
       const run = c.run ?? desk.current()
       const e = desk.find(run)
@@ -198,10 +277,38 @@ export function remoteDeck(win: BrowserWindow) {
     }
     if (c.action === 'remoteOpen') {
       const { secret, ...peer } = parseLink(c.text ?? '')
-      const id = `remote-${randomUUID()}`
-      open(id, peer, '', secret)
-      active = id
-      keep()
+      connect(peer, '', secret)
+      return desk.show()
+    }
+    if (c.action === 'remoteComputer') {
+      const computer = store.computers().find((x) => x.id === c.id)
+      if (!computer) {
+        return
+      }
+      const open = [...tabs.values()].find((t) => t.peer.fingerprint === computer.id)
+      if (open && open.link.info.state !== 'ended') {
+        active = open.id
+      } else {
+        if (open) {
+          shut(open)
+        }
+        connect(computer.peer, computer.name)
+      }
+      return desk.show()
+    }
+    if (c.action === 'remoteForget') {
+      tabs.forEach((t) => t.peer.fingerprint === c.id && shut(t))
+      await store.forget(c.id ?? '')
+      return desk.show()
+    }
+    // The password goes to the other computer and nowhere else on this one.
+    if (c.action === 'remotePassword') {
+      const tab = tabs.get(c.id ?? '')
+      if (!tab || !c.bytes) {
+        c.bytes?.fill(0)
+        throw new Error('No password is asked for right now.')
+      }
+      tab.link.password(c.bytes)
       return desk.show()
     }
     const picked = tabs.get(c.id ?? '')
@@ -210,10 +317,7 @@ export function remoteDeck(win: BrowserWindow) {
       return picked ? desk.show() : desk.act(c)
     }
     if (c.action === 'closeTab' && picked) {
-      picked.link.close()
-      tabs.delete(picked.id)
-      active = active === picked.id ? undefined : active
-      keep()
+      shut(picked)
       return desk.show()
     }
     if (c.action === 'move' && (picked || tabs.has(c.text ?? ''))) {
@@ -240,7 +344,10 @@ export function remoteDeck(win: BrowserWindow) {
       return win.webContents.paste()
     }
     if (c.action === 'attach' && c.id) {
-      tab.screens.add(c.id)
+      const { id } = c
+      tabs.forEach((t) => t.screens.delete(id))
+      tab.screens.add(id)
+      openTerminal(win, id)
     }
     if (c.action === 'size' && tab.link.info.rights !== 'full') {
       // A viewer's window does not size the other computer's terminal, and is not told off for trying.
@@ -253,7 +360,10 @@ export function remoteDeck(win: BrowserWindow) {
     act,
     decorate,
     publish,
-    bind: (to: Desk) => (desk = to),
+    bind(to: Desk) {
+      desk = to
+      void host.start()
+    },
     stop() {
       host.stop()
       tabs.forEach((t) => t.link.close())

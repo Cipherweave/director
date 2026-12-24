@@ -11,6 +11,8 @@ import { toolStart } from './activity'
 
 export type Hook = {
   delivered?: OnDelivery
+  /** Where Claude's own inbox is. Only passed on to the program's owner, never kept (inbox.ts). */
+  inbox?: { socket: string; token: string }
   hook_event_name: string
   /** A waiter's calls only: when it began, and the signal that began it. */
   born?: number
@@ -28,6 +30,8 @@ export type Hook = {
   >
   prompt?: string
   prompt_omitted?: boolean
+  /** The message of another agent that such a prompt is, by its id. */
+  prompt_message?: string
   agent_id?: string
   agent_type?: string
   source?: string
@@ -108,6 +112,15 @@ export async function restoreHistory(node: Chat, folder: string, f: Hook) {
   }
 }
 
+/** A message of another agent: Claude puts words of its own around it (inbox.ts). */
+const fromPeer = (row: { origin?: { kind?: string } }) => row.origin?.kind === 'peer'
+/** This user row is one of these messages. */
+export const ofTurn = (row: { origin?: { kind?: string } }, said: string, submitted: string[]) =>
+  submitted.includes(said) || (fromPeer(row) && submitted.some((s) => said.includes(s)))
+/** Claude's own side note, not a message for it. */
+export const sideNote = (row: { isMeta?: boolean; origin?: { kind?: string } }) =>
+  !!row.isMeta && !fromPeer(row)
+
 /** The model of the newest reply in this end of a transcript, if that reply is from this run. */
 export function replyModel(tail: string, since: number) {
   const rows = tail.split('\n')
@@ -151,8 +164,8 @@ export async function lastModel(node: Chat, folder: string, f: Hook, since: numb
   }
 }
 
-export async function transcript(node: Chat, folder: string, f: Hook, submitted?: string) {
-  if (!submitted) {
+export async function transcript(node: Chat, folder: string, f: Hook, submitted: string[] = []) {
+  if (!submitted.length) {
     return
   }
   const claude = node.agent === 'claude'
@@ -206,7 +219,7 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
             .join('\n')
         : content
       if (claude && row.type === 'user' && typeof userText === 'string' && userText) {
-        matched = userText === submitted
+        matched = ofTurn(row, userText, submitted)
         reply.length = 0
       }
       if (claude && row.type === 'assistant' && Array.isArray(row.message?.content)) {
@@ -222,7 +235,7 @@ export async function transcript(node: Chat, folder: string, f: Hook, submitted?
       if (!claude && row.type === 'event_msg') {
         const p = row.payload
         if (p?.type === 'user_message') {
-          matched = p.message === submitted
+          matched = submitted.includes(p.message)
           reply.length = 0
         }
         if (p?.type === 'agent_message') {

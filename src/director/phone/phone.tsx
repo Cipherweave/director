@@ -260,7 +260,7 @@ function App() {
         {state.code && (
           <p>
             Code <b>{state.code}</b>
-            <small>The computer shows the same code.</small>
+            <small>Type this code at the computer.</small>
           </p>
         )}
       </main>

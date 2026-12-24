@@ -25,7 +25,7 @@ class PhoneLine extends EventEmitter implements Line {
   get bufferedAmount() {
     return this.res.writableLength
   }
-  send(text: string) {
+  send(text: string | Uint8Array) {
     if (this.readyState === 1) {
       this.res.write(`${text}\n`)
     }
@@ -35,6 +35,7 @@ class PhoneLine extends EventEmitter implements Line {
     this.res.end()
   }
   terminate() {
+    this.readyState = 3
     this.res.destroy()
   }
 }

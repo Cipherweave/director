@@ -15,6 +15,7 @@ import { command, send, report } from './client'
 import { PanelText } from './PanelText'
 import { AccountSettings } from './AccountSettings'
 import { TeamSize } from './TeamSize'
+import { TrustSettings } from './Trust'
 import { PresetModel } from './TeamModels'
 import license from '../../LICENSE?raw'
 
@@ -24,6 +25,7 @@ const sections = [
   'Agents',
   'Roles',
   'Connectors',
+  'Sharing',
   'Appearance',
   'Terminal',
   'Notifications',
@@ -131,6 +133,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
               {toggle('force', 'Start anyway when the computer is full')}
             </>
           )}
+          {page === 'Sharing' && <TrustSettings view={view} relay={s.relay ?? ''} save={save} />}
           {page === 'Roles' && <RoleSettings view={view} />}
           {page === 'Appearance' && (
             <>

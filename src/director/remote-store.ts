@@ -6,69 +6,182 @@ import { writeLatest } from './file-writer'
 import { selfSigned, usableKey } from './remote-cert'
 import type { Peer } from './remote-wire'
 
-/** The two small files of remote control. Both stay on this computer and are never sent. */
-function read<T>(name: string): Partial<T> {
+/** The small files of remote control. They stay on this computer and are never sent. */
+export function read<T>(name: string): Partial<T> {
   try {
-    return JSON.parse(readFileSync(join(root, name), 'utf8'))
+    const saved = JSON.parse(readFileSync(join(root, name), 'utf8'))
+    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
   } catch {
     return {}
   }
 }
+const newKey = () =>
+  generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
+    .privateKey.export({ format: 'pem', type: 'pkcs8' })
+    .toString()
 function write(name: string, value: unknown) {
   const path = join(root, name)
   writeFileSync(`${path}.next`, JSON.stringify(value), { mode: 0o600 })
   renameSync(`${path}.next`, path)
 }
-/** A device that was always allowed: for one Director, with the rights it was given then. */
-export type Device = {
-  name: string
+/** `key` and `roomKey` are readable only where the system has no safe storage. */
+type HostFile = {
+  certificate: string
   key: string
-  added: number
-  run: string
-  rights: 'view' | 'full'
+  roomKey: string
+  sealed: string
+  /** "Always allow" of older versions: it lets nobody in any more. */
+  devices: object
 }
-type HostFile = { certificate: string; key: string; devices: Record<string, Device> }
-/** The host's key pair and certificate, made at the first share, and the devices always allowed. */
-export function hostStore() {
-  const saved = read<HostFile>('remote-host.json')
-  const made = usableKey(saved.key) && saved.certificate ? undefined : selfSigned()
-  const file: HostFile = {
-    certificate: made?.certificate ?? saved.certificate!,
-    key: made?.key ?? saved.key!,
-    devices: saved.devices && typeof saved.devices === 'object' ? saved.devices : {}
+/** The key of this computer lies in its file as it is: the system had no safe place for it. */
+export const openKey = () => !!read<HostFile>('remote-host.json').key
+/**
+ * The certificate of this computer with its key, and the key of its room at a relay, which is used
+ * for nothing else. Made at the first share. `renew`: devices were always allowed before, and must
+ * be trusted anew.
+ */
+export function hostStore(safe?: Safe) {
+  const name = 'remote-host.json'
+  const saved = read<HostFile>(name)
+  const usable = !!safe && !safe.gap()
+  let own: Partial<Pick<HostFile, 'key' | 'roomKey'>> = saved
+  if (saved.sealed) {
+    if (!usable) {
+      throw new Error(LOCKED)
+    }
+    // It stays where it is when it cannot be opened: other computers know this one by it.
+    own = JSON.parse(safe.open(saved.sealed))
   }
-  const save = () => writeLatest(join(root, 'remote-host.json'), JSON.stringify(file))
-  if (made) {
-    write('remote-host.json', file)
+  const made = usableKey(own.key) && saved.certificate ? undefined : selfSigned()
+  const certificate = made?.certificate ?? saved.certificate!
+  const keys = {
+    key: made?.key ?? own.key!,
+    roomKey: usableKey(own.roomKey) ? own.roomKey! : newKey()
   }
-  return { ...file, devices: file.devices, save }
+  const renew = Object.keys(saved.devices ?? {}).length > 0
+  const save = (keys: { key: string; roomKey: string }) =>
+    write(name, { certificate, ...(usable ? { sealed: safe.seal(JSON.stringify(keys)) } : keys) })
+  if (made || keys.roomKey !== own.roomKey || saved.devices || (usable && !saved.sealed)) {
+    save(keys)
+  }
+  return {
+    certificate,
+    ...keys,
+    renew,
+    /** Another room at the relay: whoever knew the old one finds nobody there. */
+    newRoom() {
+      const roomKey = newKey()
+      save({ key: keys.key, roomKey })
+      this.roomKey = roomKey
+    }
+  }
 }
 export type RemoteTab = { id: string; peer: Peer; name: string }
-type GuestFile = { key: string; tabs: RemoteTab[] }
-/** This device's own key, made the first time it connects somewhere, and its open remote tabs. */
-export function guestStore() {
+/** A computer that trusts this one: opened again with its password, without a new link. */
+/** met: it let this one in at least once. */
+export type Computer = { id: string; name: string; peer: Peer; met?: boolean }
+/** The system's safe storage (safe-key.ts). `gap` says why there is none here. */
+export type Safe = {
+  gap: () => string | undefined
+  seal: (text: string) => string
+  open: (sealed: string) => string
+}
+/** `key` is the readable form of older versions. */
+type GuestFile = { key: string; sealed: string; tabs: RemoteTab[]; computers: Computer[] }
+const LOCKED =
+  'The saved key of this computer cannot be opened. Unlock the system keyring and start Director again.'
+/**
+ * This device's own key, made the first time it connects somewhere, its open remote tabs and the
+ * computers that trust it. On disk the key is only ever sealed by the system's safe storage; where
+ * there is none it lives as long as the program.
+ */
+export function guestStore(safe: Safe) {
   const saved = read<GuestFile>('remote-guest.json')
-  let text = usableKey(saved.key) ? saved.key! : ''
   let tabs = Array.isArray(saved.tabs) ? saved.tabs : []
-  const save = () =>
-    writeLatest(join(root, 'remote-guest.json'), JSON.stringify({ key: text, tabs }))
+  let computers = Array.isArray(saved.computers) ? saved.computers : []
+  let sealed = typeof saved.sealed === 'string' ? saved.sealed : undefined
+  let why: string | undefined
+  let text = ''
+  let asked = false
+  const seal = (pem: string) => {
+    try {
+      sealed = safe.seal(pem)
+    } catch {
+      why = 'The system did not let Director keep its key.'
+    }
+  }
+  /**
+   * The system is asked about its safe storage only when a key is needed: somebody who never
+   * connects anywhere is never shown a keyring's question.
+   */
+  function ask() {
+    if (asked) {
+      return
+    }
+    asked = true
+    why = safe.gap()
+    if (why || !sealed) {
+      return
+    }
+    try {
+      text = safe.open(sealed)
+    } catch {
+      // The sealed key is left where it is.
+    }
+    if (!usableKey(text)) {
+      text = ''
+      why = LOCKED
+    }
+  }
+  const file = () => ({ sealed, tabs, computers })
+  const save = () => writeLatest(join(root, 'remote-guest.json'), JSON.stringify(file()))
+  if (saved.key !== undefined) {
+    // A readable key of an older version is moved over once, and then it is gone.
+    ask()
+    if (!why && !sealed && usableKey(saved.key)) {
+      text = saved.key!
+      seal(text)
+    }
+    write('remote-guest.json', file())
+  }
   return {
     tabs: () => tabs,
+    computers: () => computers,
+    /** Why this computer cannot keep its key, and so cannot be trusted. */
+    gap: () => (ask(), why),
     keep(list: RemoteTab[]) {
       tabs = list
       if (tabs.length && !text) {
         this.key()
       }
-      if (text || tabs.length) {
-        return save()
+      return text || tabs.length ? save() : Promise.resolve()
+    },
+    remember(computer: Computer) {
+      ask()
+      if (why) {
+        return Promise.resolve()
       }
-      return Promise.resolve()
+      computers = [...computers.filter((c) => c.id !== computer.id), computer]
+      return save()
+    },
+    forget(id: string) {
+      computers = computers.filter((c) => c.id !== id)
+      // Nobody is left who knows a key that cannot be opened: the next one is new.
+      ask()
+      if (!computers.length && why === LOCKED) {
+        sealed = why = undefined
+        text = ''
+      }
+      return save()
     },
     key() {
+      ask()
       if (!text) {
-        const pair = generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
-        text = pair.privateKey.export({ format: 'pem', type: 'pkcs8' }).toString()
-        write('remote-guest.json', { key: text, tabs })
+        text = newKey()
+        if (!why) {
+          seal(text)
+          write('remote-guest.json', file())
+        }
       }
       return createPrivateKey(text)
     }

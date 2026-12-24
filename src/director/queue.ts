@@ -1,29 +1,76 @@
-// A message sent to a session that is mid turn waits here and goes in, oldest first, at the
-// session's next idle prompt, or sooner after a step of its work (hand-in.ts). It waits for a
-// question on the screen too: nothing is refused and nothing is lost.
+// What cannot go in now waits here, oldest first. Claude in a terminal takes everything at once, also
+// while it works, and decides itself when it reads it: only a question or a closed chat makes it
+// wait. In Codex a message waits for the idle prompt, or goes in after a step (hand-in.ts).
+import { quoted } from './quoted'
+import { typable } from './terminal-dialog'
+import type { By } from './inbox'
 import type { Chat, Stored } from './shared'
 
-/** True while a message cannot be typed in now, though nothing on screen asks the person. */
+type Waiting = NonNullable<Chat['queued']>[number]
+/** What is typed goes in at once, as in a plain terminal. */
+export const typedNow = (n: Chat) => !!n.interactive && n.agent === 'claude'
+
+/**
+ * A command that is refused. Claude takes one typed at any time, Codex not at its prompt. A phone
+ * never sends one, nor a line with "!", which both programs run in a shell without asking. Looked
+ * at as they are typed: a key taken out bares the sign.
+ */
+export const menuOnly = (text: string, n?: Chat, phone?: boolean) =>
+  phone
+    ? /^\s*[/!]/.test(typable(text))
+    : typable(text).startsWith('/') && (!n?.interactive || (!!n.ready && n.agent !== 'claude'))
+
+/** Why a line is not sent, for the one who wrote it: a phone has no command menu to be sent to. */
+export const notSent = (text: string, n?: Chat, phone?: boolean) =>
+  menuOnly(text, n, phone)
+    ? phone
+      ? 'A message that starts with / or ! can only be sent at the computer.'
+      : 'Use the command menu in Chat.'
+    : undefined
+
+/**
+ * What stands at a prompt when the words are not the person's own: they never begin with the sign
+ * of a command or of a shell line. Looked at as they are typed: a key taken out bares the sign.
+ */
+export function plainWords(text: string, from: string) {
+  const words = typable(text)
+  return /^\s*[!/#]/.test(words) ? `From ${quoted(from)}:\n${words}` : words
+}
+
+/** True while nothing can be typed in. */
 export function mustWait(n: Chat, reloading: boolean) {
-  return (
+  if (
     reloading ||
     !!n.pending ||
     !!n.question ||
     n.state === 'Waiting for you' ||
+    // One is being typed, or something stands over the input box.
     !!n.outgoing ||
-    n.state === 'Working' ||
-    n.state === 'Waiting' ||
-    (!!n.interactive && !n.ready)
-  )
+    !!n.covered
+  ) {
+    return true
+  }
+  if (typedNow(n)) {
+    return !!n.coming || n.state === 'Starting' || n.state === 'Connection lost'
+  }
+  return n.state === 'Working' || n.state === 'Waiting' || (!!n.interactive && !n.ready)
 }
 
-export function enqueue(n: Chat, text: string, from: string, files: Stored[] = []) {
-  if ((n.queued?.length ?? 0) >= 50) {
+/** `by`: another agent sends it. It goes into the inbox once there is one, else it is typed. */
+export function enqueue(
+  n: Chat,
+  text: string,
+  from: string,
+  files: Stored[] = [],
+  by?: By,
+  most = 50
+) {
+  if ((n.queued?.length ?? 0) >= most) {
     throw new Error('Fifty messages are waiting already.')
   }
   // Each has its own moment: it is what one is edited and taken back by.
   const at = Math.max(Date.now(), (n.queued?.at(-1)?.at ?? 0) + 1)
-  const entry = { text, from, at, ...(files.length ? { files } : {}) }
+  const entry = { text, from, at, ...(files.length ? { files } : {}), ...(by ? { by } : {}) }
   n.queued = [...(n.queued ?? []), entry]
   return entry
 }
@@ -52,24 +99,22 @@ export function rewrite(n: Chat, at: number, text: string) {
     return false
   }
   q.text = text
-  q.held = undefined
+  q.held = q.tried = q.words = undefined
   return true
 }
 
-/** The oldest waiting message goes in as soon as the session can take it. */
-export function nextQueued(
-  n: Chat,
-  wait: boolean,
-  say: (q: NonNullable<Chat['queued']>[number]) => void
-) {
-  if (!n.queued?.length || n.queued[0].held || wait) {
+/** The oldest message that can go in does. Nothing overtakes one the person is editing. */
+export function nextQueued(n: Chat, wait: (q: Waiting) => boolean, say: (q: Waiting) => void) {
+  // One that may have gone in before is looked up first (typed-before.ts).
+  const at = n.queued?.findIndex((q) => q.held || (!q.tried && !wait(q))) ?? -1
+  if (at === -1 || n.queued![at].held) {
     return
   }
-  const next = n.queued.shift()!
+  const [next] = n.queued!.splice(at, 1)
   try {
     say(next)
   } catch {
-    n.queued.unshift(next)
+    n.queued!.splice(at, 0, next)
   }
 }
 

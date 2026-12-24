@@ -65,7 +65,7 @@ The limits show how much of your Claude and OpenAI plan is used and when it rese
 
 ### From another computer or a phone
 
-You can open a Director from a second computer, or read and write its chats from a phone. This is off until you choose **Share this Director** in the menu. It works when both can reach each other: on the same network, or over a VPN. Nothing passes through a server.
+You can work in your Director from a laptop on any Wi-Fi, or read and write its chats from a phone on the same network or over a VPN. This is off until you turn it on: [how to share](#use-this-computer-from-another-one).
 
 ## Install on Windows
 
@@ -120,6 +120,21 @@ The Mac files have no Apple developer signature and have not been checked by App
 
 Use **+** above the chat to open a new Director, a plain terminal, or a Director on another computer. Each opens in its own tab. Under **Settings → Defaults** you choose the folder, model and effort for new Directors, managers and helpers.
 
+### Use this computer from another one
+
+Both computers need Director. The one you share must stay on, awake and online, with Director open.
+
+1. On the computer you share, open **Settings → Sharing** and choose **Set password**.
+2. Open the **…** menu of a Director, choose **Share this Director**, pick **Full control** or **View only**, press **Share** and copy the link.
+3. On the other computer, choose **+**, then **Connect to another computer**, paste the link and press **Connect**. It shows a code.
+4. Type that code on the computer you share and press **Check**. If the other one may also write, tick **Can write**. Choose **Trust this device**, then type the password on the other computer. A Linux computer without a keyring cannot be trusted; choose **Allow once** for it.
+
+Next time, choose **+** and **Connect to another computer** again: it is listed there under **Your computers** and asks only for the password. Trust ends after three months, or when you remove the device under **Settings → Sharing**. A computer with **Full control** can run commands on yours, so share only with your own devices or people you trust.
+
+**After Director was closed on the computer you share.** To have it shared again by itself for trusted devices, turn on **Stay reachable for trusted devices** there under **Settings → Sharing**. Through a relay the other computer then finds it under **Your computers** as before. On your own network it needs a new link once: open **Share this Director**, press **New link** and paste it on the other computer. The password is enough then, no code.
+
+**From any network.** On the same network, or over a VPN, the steps above are enough. For any other network, set up your own small relay first; it takes a few minutes and runs on a free Cloudflare account: [short guide](cloud/apps/director-relay/README.md#your-own-free-relay). The relay passes on only encrypted data that it cannot read. Director brings no relay with it, so the field stays empty until you fill it in.
+
 ## Updates and removal
 
 In **Settings → About**, choose **Check for a new version** to check GitHub. To update, close Director and run the new Windows installer, replace the Linux AppImage, or drag the new Mac app to Applications. Director does not update itself.
@@ -130,11 +145,11 @@ To uninstall, remove Director from **Installed apps** on Windows, delete the App
 
 Director stores conversations and settings on your computer. **Settings → About → Open folder** takes you to your data. If you want to erase it, close Director and delete that data folder.
 
-| System | Data folder |
-| --- | --- |
-| Windows | `%LOCALAPPDATA%\Director\data` |
-| Linux | `~/.local/share/director-appimage/data` |
-| Mac | `~/Library/Application Support/Director/data` |
+| System  | Data folder                                   |
+| ------- | --------------------------------------------- |
+| Windows | `%LOCALAPPDATA%\Director\data`                |
+| Linux   | `~/.local/share/director-appimage/data`       |
+| Mac     | `~/Library/Application Support/Director/data` |
 
 Director sends no telemetry. Claude Code and Codex use your own accounts and can send prompts and project content to their services. Their permissions, charges and plan limits apply.
 

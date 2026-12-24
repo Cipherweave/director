@@ -31,7 +31,9 @@ import { setupTabs } from './setup-tab'
 import { automaticLimits } from './quota'
 import { type TabShell, openLink, openTabShell } from './terminal'
 import type { Command, View } from './shared'
+import { leaveTerminal, terminalDrawn } from './terminal-feed'
 import { oneAtATime } from './one-at-a-time'
+import { windowFeed } from './window-changes'
 export type Entry = ReturnType<typeof controller> & TabShell
 export function workspace(
   saved: View & { others?: View[]; order?: string[] },
@@ -66,11 +68,8 @@ export function workspace(
   const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
   const snapshot = () =>
     remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
-  const picture = oneAtATime(() => {
-    if (!closed && !win.isDestroyed()) {
-      win.webContents.send('view', snapshot())
-    }
-  })
+  const feed = windowFeed((update) => win.webContents.send('view', update))
+  const picture = oneAtATime(() => !closed && !win.isDestroyed() && feed.tell(snapshot()))
   function publish() {
     if (!closed && !win.isDestroyed()) {
       refreshNodes(list)
@@ -267,20 +266,41 @@ export function workspace(
   }
   const turn = turns(audit)
   const setup = setupTabs({ list, win, preview, pick, act, next, add, update, current })
+  /**
+   * For a window that begins anew: it goes the same way as every other update. So the window itself,
+   * which says what it has, gets only the error of it in the answer.
+   */
+  function whole(c: Command) {
+    picture.request()
+    const now = snapshot()
+    return c.after === undefined ? now : { folder: now.folder, error: now.error }
+  }
   async function act(c: Command) {
-    // The window has drawn the last view, or begins anew and asks for its first.
-    if (c.action === 'drawn' || c.action === 'view') {
-      picture.taken()
+    if (c.action === 'drawn' && c.id) {
+      return c.force ? leaveTerminal(c.id) : terminalDrawn(c.id)
     }
     if (c.action === 'drawn') {
+      if (feed.has(c.after)) {
+        picture.taken()
+      } else if (c.force) {
+        // Nothing came to it for a while, and it does not have the last one: that was lost.
+        feed.again()
+        picture.taken()
+        picture.request()
+      }
       return
     }
+    // A window that begins anew: nothing that went before counts.
+    if (c.action === 'view') {
+      feed.again()
+      picture.taken()
+    }
     if (opening.handles(c)) {
-      return c.action === 'view' ? snapshot() : opening.picture(c)
+      return c.action === 'view' ? whole(c) : opening.picture(c)
     }
     await ready
     if (c.action === 'view' || c.action === 'web') {
-      return c.action === 'view' ? snapshot() : openLink(c.text ?? '')
+      return c.action === 'view' ? whole(c) : openLink(c.text ?? '')
     }
     if (c.action === 'runs') {
       return (await runs(current().view)).filter((row) => !find(row.id))
@@ -308,5 +328,6 @@ export function workspace(
   }
   const execute = executeForTab.bind(null, list)
   const [quotas, here] = [() => limits.status(), () => id(current())]
-  return { stop, save, act, execute, find, show: preview, quotas, current: here, list }
+  const relay = () => settings.relay ?? ''
+  return { stop, save, act, execute, find, show: preview, quotas, relay, current: here, list }
 }

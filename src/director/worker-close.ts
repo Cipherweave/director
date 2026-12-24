@@ -25,7 +25,7 @@ async function tellCopy(n: Chat, tell?: (n: Chat, text: string) => void) {
 
 /** The words the app itself has for a reason. Only these are written down, never a path or a name. */
 const KIND =
-  /^\d+ (?:commits? (?:not joined|on no branch)|not in a commit|ignored by git|seen by git only through a filter|stashed|files git was told to overlook)|^another repository inside it$|^it is (?:on another branch|not a copy the app made|mounted at)|^a merge or the like is begun|(?:leads into it|uses it|names it|has it as its folder|is mounted in it|does not show where it works|could not be (?:read|checked|compared)(?: in (?:full|time))?)$/
+  /^\d+ (?:commits? (?:not joined|on no branch)|not in a commit|ignored by git|seen by git only through a filter|stashed|files git was told to overlook)|^another repository inside it$|^git does not list it as a copy$|^it is (?:on another branch|not a copy the app made|mounted at)|^a merge or the like is begun|(?:leads into it|uses it|names it|has it as its folder|is mounted in it|does not show where it works|could not be (?:read|checked|compared)(?: in (?:full|time))?)$/
 const kinds = (why: string[]) => why.map((w) => KIND.exec(w)?.[0] ?? 'another reason').join('; ')
 
 /** Why each copy stayed when it was last asked: written down again only when that changes. */

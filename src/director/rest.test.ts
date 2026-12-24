@@ -5,6 +5,7 @@ import { handIn } from './hand-in'
 import { enqueue, holdQueued, rewrite } from './queue'
 import type { Event } from './provider'
 import type { Chat } from './shared'
+import type { CommandRow } from './unread'
 
 const rule = '─'.repeat(40)
 const page = (above: string, box = '') =>
@@ -28,19 +29,23 @@ describe('a program at its idle prompt is idle, whatever was or was not reported
   afterEach(() => vi.useRealTimers())
   function open() {
     const events: Event[] = []
+    const chat: { row: CommandRow } = { row: undefined }
     const guard = programScreen(
       '',
       (e) => events.push(e),
       () => {},
       () => false,
-      () => {}
+      () => {},
+      'claude',
+      false,
+      { command: async () => chat.row }
     )
     const feed = async (text: string) => {
       guard.feed(Buffer.from(clear + text))
       await vi.advanceTimersByTimeAsync(50)
     }
     const state = () => events.findLast((e) => e.screenState)?.screenState
-    return { guard, events, feed, state }
+    return { guard, events, feed, state, chat }
   }
   const settle = () => vi.advanceTimersByTimeAsync(REST + 2200)
   it('attached session whose background command was cut off: a turn with no hook ends', async () => {
@@ -58,7 +63,7 @@ describe('a program at its idle prompt is idle, whatever was or was not reported
     guard.close()
   })
   it('a local command typed for the agent is done when the prompt is back', async () => {
-    const { guard, events, feed, state } = open()
+    const { guard, events, feed, state, chat } = open()
     await feed(page(''))
     guard.event('SessionStart')
     await settle()
@@ -66,6 +71,7 @@ describe('a program at its idle prompt is idle, whatever was or was not reported
     await feed(page('', '/rename Prices'))
     await vi.advanceTimersByTimeAsync(800)
     await feed(page('⎿ Session renamed'))
+    chat.row = 'ran'
     await settle()
     expect(events.some((e) => e.local)).toBe(true)
     expect(state()).toBe('ready')
@@ -237,17 +243,16 @@ describe('a message typed on a busy computer', () => {
     await vi.advanceTimersByTimeAsync(2500)
     guard.ask('Go on with it')
     await vi.advanceTimersByTimeAsync(echo)
-    expect(keys.join()).not.toContain('\\r')
     show('Go on with it')
     await vi.advanceTimersByTimeAsync(1000)
     guard.close()
     return { keys, reasons }
   }
   afterEach(() => vi.useRealTimers())
-  it('goes in as soon as the late text shows, and is never sent unseen', async () => {
+  it('goes in once, however late the screen shows it', async () => {
     for (const echo of [100, 1500, 4000]) {
       const { keys, reasons } = await typed(echo)
-      expect([echo, keys.at(-1)]).toEqual([echo, '{"data":"\\r"}'])
+      expect(keys.filter((k) => k.includes('\\r'))).toHaveLength(1)
       expect(reasons).not.toContain('quiet prompt not verified')
     }
   })

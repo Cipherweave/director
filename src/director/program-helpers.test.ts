@@ -188,3 +188,22 @@ it('shows work when the chat was woken while the question was open', async () =>
   }
   chat.stop()
 })
+
+it('takes several messages at work, one after the other, and its state never changes', async () => {
+  const { chat, hook, show, states, written } = await open()
+  const from = states.length
+  const typed = () => written.filter((w) => w.includes('200~')).length
+  chat.ask('Paint the door')
+  // The next one has to wait only until Claude says it took this one.
+  expect(() => chat.ask('And the wall')).toThrow()
+  await hook('UserPromptSubmit', { prompt: 'Paint the door' })
+  chat.ask('And the wall')
+  await hook('UserPromptSubmit', { prompt: 'And the wall' })
+  expect(typed()).toBe(2)
+  await show((t) => `✻ Thinking… (${t}s · esc to interrupt)\r\n${box}`, 5)
+  expect(states.slice(from).filter((s) => s !== 'busy')).toEqual([])
+  await hook('Stop')
+  await show(waiting, 3)
+  expect(states.at(-1)).toBe('ready')
+  chat.stop()
+})

@@ -64,7 +64,7 @@ describe('a prompt that just went in', () => {
     await hear(CROSS)
     appendFileSync(file, typed(CROSS))
     await decided()
-    expect(seen).toEqual([{ user: CROSS }])
+    expect(seen).toEqual([{ user: CROSS, own: true }])
   })
   it('does not take the one he is sending for it', async () => {
     node.outgoing = { text: 'Fix the menu', from: 'You' }
@@ -82,7 +82,7 @@ describe('a prompt that just went in', () => {
     expect(seen).toEqual([{ woken: true }])
     await hear('Fix the menu')
     await asked.settle()
-    expect(seen[1]).toEqual({ user: 'Fix the menu' })
+    expect(seen[1]).toEqual({ user: 'Fix the menu', own: true })
   })
   it('matches canonically equivalent prompts without dropping combining marks', async () => {
     node.outgoing = { text: 'Cafe\u0301', from: 'You' }

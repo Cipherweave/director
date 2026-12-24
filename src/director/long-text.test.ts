@@ -83,7 +83,7 @@ describe('a text of any length', () => {
     await vi.advanceTimersByTimeAsync(5300)
     return { guard, keys, events, show }
   }
-  const enters = (keys: string[]) => keys.filter((k) => k === '\r').length
+  const enters = (keys: string[]) => keys.filter((k) => k.endsWith('\r')).length
   const pastes = (keys: string[], text: string) => keys.filter((k) => k.includes(text)).length
 
   it.each(texts)('is sent with one Enter: %s', async (_, text) => {
@@ -110,13 +110,61 @@ describe('a text of any length', () => {
     expect(enters(keys)).toBe(1)
     guard.close()
   })
-  it('is not sent together with words that stood there before', async () => {
+  it('goes in with its Enter as one single write, the words that stood there put aside', async () => {
     const { guard, keys, show } = await open()
     await show([rule, '❯ half a thought', rule])
     guard.ask('Check the footer')
-    await show([rule, '❯ half a thoughtCheck the footer', rule])
-    await vi.advanceTimersByTimeAsync(6000)
-    expect(enters(keys)).toBe(0)
+    // One write: a letter the person types meanwhile can never be sent along.
+    expect(keys).toEqual(['\x13\x1b[200~Check the footer\x1b[201~\r'])
+    guard.event('UserPromptSubmit', 'Check the footer')
+    await show([rule, '❯ half a thought', rule])
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(keys).toHaveLength(1)
+    guard.close()
+  })
+  it('never puts words aside while others are: that would destroy those', async () => {
+    const { guard, keys, events, show } = await open()
+    const above = '                              ◐ medium · /effort · draft stashed'
+    await show([rule, '❯ half a thought', rule], above)
+    guard.ask('Check the footer')
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(keys).toEqual([])
+    expect(events.filter((e) => e.lost)).toEqual([{ lost: 'once', covered: true }])
+    await show(empty, above)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(events.some((e) => e.covered === false)).toBe(true)
+    guard.close()
+  })
+  it('does not press Ctrl+S on an empty box: that would bring old words back', async () => {
+    const { guard, keys } = await open()
+    guard.ask('Check the footer')
+    expect(keys).toEqual(['\x1b[200~Check the footer\x1b[201~\r'])
+    guard.close()
+  })
+  it.each([
+    [
+      'the list of sessions',
+      '❯ describe a task for a new session',
+      'enter to return · space to reply · ? for shortcuts'
+    ],
+    ['an opened helper', '❯ Message @general-purpose…', '  ◯ main\r\n❯ ● general-purpose  helper 1']
+  ])('is not typed into another box: %s', async (_, box, below) => {
+    const { guard, keys, events, show } = await open()
+    await show([rule, box, rule, below])
+    guard.ask('Check the footer')
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(keys).toEqual([])
+    expect(events.filter((e) => e.lost)).toEqual([{ lost: 'once', covered: true }])
+    await show(empty)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(events.some((e) => e.covered === false)).toBe(true)
+    guard.close()
+  })
+  it('is typed into the box of a chat with a name', async () => {
+    const { guard, keys, show } = await open()
+    await show([`${'─'.repeat(COLS - 9)} Prices ─`, '❯ half', rule])
+    guard.ask('Check the footer')
+    expect(keys).toEqual(['\x13\x1b[200~Check the footer\x1b[201~\r'])
     guard.close()
   })
   it('is never typed twice once Enter was pressed', async () => {
