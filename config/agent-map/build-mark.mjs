@@ -4,9 +4,9 @@ import { basename, dirname, join } from 'node:path'
 
 export const MARK = '.director-made'
 
-/** Call it only for a folder this tool has just made. */
-export function mark(folder, tool) {
-  const made = { tool, folder: realpathSync(folder), id: lstatSync(folder).ino }
+/** Call it only for a folder this tool has just made. `more` is noted beside it. */
+export function mark(folder, tool, more) {
+  const made = { ...more, tool, folder: realpathSync(folder), id: lstatSync(folder).ino }
   writeFileSync(join(folder, MARK), `${JSON.stringify(made)}\n`, { flag: 'wx' })
 }
 

@@ -43,21 +43,31 @@ export const ubuntuGitCommand = (folder: string, args: string[]) =>
 const isUbuntu = (folder: string) =>
   process.platform === 'win32' && folder.startsWith('/') && !folder.startsWith('//')
 
+/** Runs a command of the shell in a folder inside Ubuntu or on Linux. null: it could not be asked. */
+async function there(folder: string, command: string) {
+  if (!isUbuntu(folder) && process.platform !== 'linux') {
+    return null
+  }
+  const whole = `cd ${quotePosixShell(hostPath(folder, false))} && ${command}`
+  return (
+    isUbuntu(folder)
+      ? guestRunner('Ubuntu').run(whole, { timeoutMs: 60_000 })
+      : runProcess({ program: '/bin/sh', args: ['-c', whole], timeoutMs: 60_000 })
+  ).catch(() => null)
+}
+/** What such a command says, or undefined when it failed or was cut short. */
+export async function askThere(folder: string, command: string): Promise<string | undefined> {
+  const r = await there(folder, command)
+  return r && r.code === 0 && !r.timedOut && !r.outputTruncated ? r.stdout : undefined
+}
+
 /**
  * Is there a `.git` in a folder below, for a folder inside Ubuntu or on Linux: one search there, not
  * a read from here for each of thousands of folders. undefined: not known. null: not asked, it is
  * a folder of Windows or a Mac, or the shell of Ubuntu does not run.
  */
 export async function innerGitSearch(folder: string): Promise<boolean | undefined | null> {
-  if (!isUbuntu(folder) && process.platform !== 'linux') {
-    return null
-  }
-  const look = `cd ${quotePosixShell(hostPath(folder, false))} && exec find . -path ./.git -prune -o -name .git -print -quit`
-  const r = await (
-    isUbuntu(folder)
-      ? guestRunner('Ubuntu').run(look, { timeoutMs: 60_000 })
-      : runProcess({ program: '/bin/sh', args: ['-c', look], timeoutMs: 60_000 })
-  ).catch(() => null)
+  const r = await there(folder, 'exec find . -path ./.git -prune -o -name .git -print -quit')
   if (!r) {
     return null
   }

@@ -1,7 +1,7 @@
 // How the app starts Claude and Codex, spelled out. A change here is a change of how the AI runs:
 // no flag, setting, signal or environment name changes without the person's own yes.
 import { readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { Chat } from './shared'
 
@@ -49,17 +49,19 @@ const settings = (names: string[], extra: object = {}) =>
   })
 const codexHooks = (names: string[]) =>
   names.flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${RUN}"}]}]`])
+// Beside the data folder, which is the one of this test run.
+const HOST = resolve(process.env.ORCA_MAP_ROOT!, '../bin/shell-host')
 const TOOL = [
   '--mcp-config',
   JSON.stringify({
-    mcpServers: { director_session: { command: '/bin/shell-host', args: ['--director-mcp'] } }
+    mcpServers: { director_session: { command: HOST, args: ['--director-mcp'] } }
   }),
   '--allowedTools',
   'mcp__director_session__orchestration'
 ]
 const CODEX_TOOL = [
   '-c',
-  'mcp_servers.director_session={command="/bin/shell-host",args=["--director-mcp"],env_vars=["DIRECTOR_CALLER","DIRECTOR_SOCKET","DIRECTOR_WINDOWS","DIRECTOR_RELAY","WSLENV"],enabled_tools=["orchestration"],tools={orchestration={approval_mode="approve"}}}'
+  `mcp_servers.director_session={command="${HOST}",args=["--director-mcp"],env_vars=["DIRECTOR_CALLER","DIRECTOR_SOCKET","DIRECTOR_WINDOWS","DIRECTOR_RELAY","WSLENV"],enabled_tools=["orchestration"],tools={orchestration={approval_mode="approve"}}}`
 ]
 
 // Director, manager, helper.

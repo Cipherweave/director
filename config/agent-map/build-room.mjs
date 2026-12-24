@@ -21,11 +21,42 @@ import { pathToFileURL } from 'node:url'
 import { mark, marked } from './build-mark.mjs'
 import { inUse, mentions } from './in-use.mjs'
 import { finished, keepTwo, TOOL } from './keep-two.mjs'
+import { apply } from '../../src/director/state-changes.ts'
 
 const GB = 1024 ** 3
 const wsl = process.platform === 'linux' && /microsoft/i.test(readFileSync('/proc/version', 'utf8'))
 const DRIVE = process.platform === 'win32' ? `${process.env.SystemDrive ?? 'C:'}\\` : '/mnt/c'
 const SETUP = 'windows/packages/Director-Setup-x64.exe'
+
+/** The store with what changed since on top, as the app opens it (state-journal.ts). */
+export function store(file) {
+  const since = () => {
+    try {
+      return readFileSync(`${file}.changes`, 'utf8')
+    } catch (e) {
+      if (e.code === 'ENOENT') {
+        return ''
+      }
+      throw e
+    }
+  }
+  // Written whole or added to while it is read here: once more.
+  for (let tries = 0; tries < 20; tries++) {
+    const small = since()
+    const bytes = readFileSync(file)
+    const [mark, ...lines] = small.split('\n')
+    const fits = mark === createHash('sha256').update(bytes).digest('hex')
+    if (since() === small) {
+      const state = JSON.parse(bytes.toString('utf8'))
+      if (fits) {
+        // A last line that is cut off cannot be read either: then nothing goes.
+        lines.filter(Boolean).forEach((line) => apply(state, JSON.parse(line)))
+      }
+      return state
+    }
+  }
+  throw new Error('it changes all the time')
+}
 
 /** Why a build may not start now, or undefined. */
 export function noRoom(drive = DRIVE, needed = Number(process.env.DIRECTOR_BUILD_FREE_GB || 60)) {
@@ -74,9 +105,9 @@ function installed(home, drive) {
     const at = join(home, '.local/share', name)
     places.push([join(at, 'runtime/resources/app/build.json'), join(at, 'data/director.json')])
   }
-  const read = (file, take) => {
+  const read = (file, take, parsed = (path) => JSON.parse(readFileSync(path, 'utf8'))) => {
     try {
-      return existsSync(file) ? take(JSON.parse(readFileSync(file, 'utf8'))) : []
+      return existsSync(file) ? take(parsed(file)) : []
     } catch {
       throw new Error(`${basename(file)} could not be read`)
     }
@@ -91,7 +122,7 @@ function installed(home, drive) {
   return {
     commits: places.flatMap(([file]) => read(file, (made) => [made.commit])),
     open: places.flatMap(([, file]) =>
-      read(file, (data) => [data, ...(data.others ?? [])].map((one) => tab(one)))
+      read(file, (data) => [data, ...(data.others ?? [])].map((one) => tab(one)), store)
     ),
     // One that is closed can be opened again.
     closed: places.flatMap(([, file]) =>

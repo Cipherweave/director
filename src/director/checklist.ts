@@ -91,7 +91,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     if (tie === 'link') {
       link(item, helper)
     } else {
-      unlink(item, helper)
+      unlink(board, item, helper)
     }
     return item
   }

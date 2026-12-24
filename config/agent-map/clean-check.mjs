@@ -10,6 +10,7 @@ import {
   openSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   writeFileSync
 } from 'node:fs'
@@ -18,6 +19,7 @@ import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { evidence, install, run } from './clean-package.mjs'
 import { upgrade } from './clean-upgrade.mjs'
+import { goEnv } from './go.mjs'
 import { removeAtExit } from './test-folder.mjs'
 
 const real = process.argv.includes('--real')
@@ -72,14 +74,18 @@ const suffix = windows ? '.exe' : ''
 // The real team check gives helpers to a scripted Codex stand-in, so only the manager is real.
 const team = real && process.platform === 'linux'
 if (!real || team) {
-  run('go', [
-    'build',
-    '-trimpath',
-    '-o',
-    join(tools, `claude${suffix}`),
-    'config/agent-map/clean-demo.go',
-    `config/agent-map/clean-console-${windows ? 'windows' : 'posix'}.go`
-  ])
+  run(
+    'go',
+    [
+      'build',
+      '-trimpath',
+      '-o',
+      join(tools, `claude${suffix}`),
+      'config/agent-map/clean-demo.go',
+      `config/agent-map/clean-console-${windows ? 'windows' : 'posix'}.go`
+    ],
+    { env: { ...process.env, ...goEnv() } }
+  )
   copyFileSync(join(tools, `claude${suffix}`), join(tools, `codex${suffix}`))
   if (real) {
     // The real Claude stays the one found on PATH; only the stand-in Codex is kept.
@@ -135,6 +141,9 @@ async function open() {
     { env, windowsHide: true, stdio: ['ignore', output, output] }
   )
   closeSync(output)
+  await attach()
+}
+async function attach() {
   const portFile = join(data, 'director/DevToolsActivePort')
   const address = await until(async () => {
     if (child.exitCode !== null) {
@@ -340,6 +349,58 @@ async function session() {
   note(`PASS ready terminal, active session and saved ${real ? 'real Claude' : 'demo'} reply`)
   return { id: node.id, conversation: (await root()).conversation, prompt }
 }
+// The window's own process ends, as it does when it runs out of memory. The agents are programs of
+// their own and go on; the window comes back by itself, with the words that were not sent yet.
+async function collapse(saved) {
+  const chat = () => page.getByRole('button', { name: 'Chat', exact: true }).click()
+  const words = 'Half a sentence that nobody sent'
+  await chat()
+  const box = () => page.getByRole('textbox', { name: /^Message / })
+  await box().fill(words)
+  const programs = () =>
+    windows
+      ? []
+      : readdirSync('/proc').filter((pid) => {
+          try {
+            return /^\d+$/.test(pid) && realpathSync(`/proc/${pid}/exe`).startsWith(tools)
+          } catch {
+            return false
+          }
+        })
+  const before = programs()
+  assert(windows || before.length, 'The agent runs')
+  // Once right after the other: the second one must not leave the window empty.
+  for (let time = 1; time <= 2; time++) {
+    const gone = new Promise((done) => page.once('crash', done))
+    void cdp.send('Page.crash').catch(() => {})
+    await gone
+    await browser.close().catch(() => {})
+    await until(async () => {
+      try {
+        await attach()
+        return (await root())?.id === saved.id
+      } catch {
+        await browser?.close().catch(() => {})
+        return false
+      }
+    }, `the window comes back after collapse ${time}`)
+  }
+  assert.deepEqual(programs(), before)
+  assert.equal(child.exitCode, null)
+  assert.equal((await root()).conversation, saved.conversation)
+  if (!(await box().count())) {
+    await chat()
+  }
+  assert.equal(await box().inputValue(), words)
+  await picture('after-collapse')
+  await box().fill('')
+  const answers = async () =>
+    (await root()).messages.filter((m) => m.from !== 'You' && m.text.includes('DEMO_OK')).length
+  const had = await answers()
+  await cmd('send', { id: saved.id, text: 'Are you still there?' })
+  await until(async () => (await answers()) > had, 'the same agent answers after the collapse')
+  note('PASS the window collapsed twice: the same agent went on, unsent words were still there')
+}
 try {
   await open()
   await (real ? heading('Choose a folder') : onboarding())
@@ -349,6 +410,9 @@ try {
     })
   }
   const saved = await session()
+  if (!real) {
+    await collapse(saved)
+  }
   if (team) {
     await teamCheck()
   }

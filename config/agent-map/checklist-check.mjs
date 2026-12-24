@@ -7,6 +7,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
+import { store } from './build-room.mjs'
 import { evidence, install } from './clean-package.mjs'
 import { removeAtExit } from './test-folder.mjs'
 
@@ -221,15 +222,20 @@ async function mark(row, expected, point) {
   expectThat(seen === expected, `${point}: "${row}" reads ${seen}, expected ${expected}`)
 }
 const found = (value) => (Array.isArray(value?.areas) && value.areas.some((a) => a.checks?.length) ? value : Object.values(value && typeof value === 'object' ? value : {}).map(found).find(Boolean))
-// The app writes director.json at most once in 8 s (tab-files.ts stateFile, gap 8000), so a change
-// can be that old before it is on disk; 2 s more for the write under way and the next one.
-const SAVE_LIMIT = 8000 + 2000
+// The app saves what changed at most every 4 s (tab-files.ts stateFile), into director.json.changes; the
+// limit leaves room for a slow computer and a write under way.
+const SAVE_LIMIT = 10000
 async function saved(when) {
   const began = Date.now()
   let shown, differ, took
   for (;;) {
     shown = await rows()
-    const disk = found(JSON.parse(readFileSync(join(data, 'director.json'), 'utf8')))?.areas.flatMap((a) => a.checks) ?? []
+    let disk = []
+    try {
+      disk = found(store(join(data, 'director.json')))?.areas.flatMap((a) => a.checks) ?? []
+    } catch {
+      // Read in the middle of a write: the next round reads it again.
+    }
     differ = shown.filter((c) => {
       const kept = disk.find((d) => d.text === c.text)
       return !kept || kept.state !== c.state || Boolean(kept.ready) !== Boolean(c.ready) || kept.failed !== c.failed

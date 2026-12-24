@@ -31,6 +31,7 @@ import { setupTabs } from './setup-tab'
 import { automaticLimits } from './quota'
 import { type TabShell, openLink, openTabShell } from './terminal'
 import type { Command, View } from './shared'
+import { oneAtATime } from './one-at-a-time'
 export type Entry = ReturnType<typeof controller> & TabShell
 export function workspace(
   saved: View & { others?: View[]; order?: string[] },
@@ -65,10 +66,15 @@ export function workspace(
   const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
   const snapshot = () =>
     remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
+  const picture = oneAtATime(() => {
+    if (!closed && !win.isDestroyed()) {
+      win.webContents.send('view', snapshot())
+    }
+  })
   function publish() {
     if (!closed && !win.isDestroyed()) {
       refreshNodes(list)
-      win.webContents.send('view', snapshot())
+      picture.request()
       remote.publish()
     }
   }
@@ -262,6 +268,13 @@ export function workspace(
   const turn = turns(audit)
   const setup = setupTabs({ list, win, preview, pick, act, next, add, update, current })
   async function act(c: Command) {
+    // The window has drawn the last view, or begins anew and asks for its first.
+    if (c.action === 'drawn' || c.action === 'view') {
+      picture.taken()
+    }
+    if (c.action === 'drawn') {
+      return
+    }
     if (opening.handles(c)) {
       return c.action === 'view' ? snapshot() : opening.picture(c)
     }
@@ -281,6 +294,7 @@ export function workspace(
     const scoped = { ...c, run: c.run ?? id(current()) }
     return turn(c.action, () => change(scoped), c.action !== 'resumeClaude')
   }
+  const save = { soon: saver.saved, last: () => saveBeforeClose(saver.flush) }
   async function stop() {
     if (!closed) {
       closed = true
@@ -294,5 +308,5 @@ export function workspace(
   }
   const execute = executeForTab.bind(null, list)
   const [quotas, here] = [() => limits.status(), () => id(current())]
-  return { stop, act, execute, find, show: preview, quotas, current: here, list }
+  return { stop, save, act, execute, find, show: preview, quotas, current: here, list }
 }

@@ -147,7 +147,8 @@ it('gives the processor time of the main thread as a number, and no word for it'
   const line = await ended(
     'function freeze() { const end = Date.now() + 1800; while (Date.now() < end) {} }'
   )
-  expect(line).toMatch(/\| waited for: not known \|.*\| main thread processor \d{4} ms \|/)
+  // A busy computer gives it less than the 1.8 s: 0.7 s was seen.
+  expect(line).toMatch(/\| waited for: not known \|.*\| main thread processor \d{3,} ms \|/)
 }, 20000)
 
 it('does not name a call whose note failed, nor an earlier one in its place', async () => {

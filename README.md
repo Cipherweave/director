@@ -59,7 +59,7 @@ Each manager has its own section. The agents mark their items themselves: not st
 
 Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. An agent that does not fit waits in a queue and starts by itself when there is room.
 
-Agents can also run long tests and builds through Director. Those run beside each other as long as the memory allows, and the others wait their turn. When a test takes far more memory than it should, Director stops that test, not your agents. An agent whose test goes on without it shows **Test running** on the map, and gets a message when the test ends.
+Agents can also run long tests and builds through Director. Those run beside each other as long as the memory allows, and the others wait their turn. When the computer runs out of memory, Director stops the test that outgrew its plan the most, not your agents. An agent whose test goes on without it shows **Test running** on the map, and gets a message when the test ends.
 
 The limits show how much of your Claude and OpenAI plan is used and when it resets, when the programs report it. You can set the largest number of agents, and how much of your limits to keep for yourself, under **Settings → Limits and computer**.
 

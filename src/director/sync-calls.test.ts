@@ -63,8 +63,12 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
     'access appendFile appendFile appendFile close copyFile cp exec exec execFile exists fsync lstat mkdir open read readFile readdir realpath rename rm spawn stat unlink write writeFile',
     'The names it notes, none called here. The appends run in the watching thread, made to write while the main one stands still.'
   ],
+  'src/director/state-journal.ts': [
+    'Atomics.wait readFile',
+    'Start: the saved board and what changed since, two seconds at most for a held file. Saving them does not wait.'
+  ],
   'src/director/state-saver.ts': [
-    'exists exists readFile readFile stat stat',
+    'exists exists readFile stat stat',
     'Start: the saved board. Saving it does not wait.'
   ],
   'src/director/terminal.ts': ['realpath', "The person opens a terminal: the shell's own file."],

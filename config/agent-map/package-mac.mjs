@@ -5,6 +5,8 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { build, Platform, Arch } from 'electron-builder'
+import { goEnv } from './go.mjs'
+import { runFolder } from './test-folder.mjs'
 
 if (process.platform !== 'darwin') {
   throw new Error('Build the Mac download on a Mac.')
@@ -17,6 +19,7 @@ if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
 if (existsSync(dest)) {
   throw new Error('Choose a new output folder')
 }
+runFolder()
 const projectDir = join(dest, 'runtime/resources/app')
 const output = join(dest, 'packages')
 const run = (file, args, options) => execFileSync(file, args, { stdio: 'inherit', ...options })
@@ -37,7 +40,7 @@ run(
   ],
   {
     cwd: resolve('config/agent-map/host'),
-    env: { ...process.env, CGO_ENABLED: '1', MACOSX_DEPLOYMENT_TARGET: '12.0' }
+    env: { ...process.env, ...goEnv(), CGO_ENABLED: '1', MACOSX_DEPLOYMENT_TARGET: '12.0' }
   }
 )
 const opening = join(projectDir, 'Open Director.txt')

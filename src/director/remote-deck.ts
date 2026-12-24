@@ -27,7 +27,7 @@ export type Desk = {
 }
 /** Commands that stay on this computer while a remote tab is open. */
 const HERE =
-  'view lastScreen keepScreen runs settings accounts roles theme openFolder openData chooseDefault web copy menu about account new newTerminal openRun closeTab shell retryShell'.split(
+  'view drawn lastScreen keepScreen runs settings accounts roles theme openFolder openData chooseDefault web copy menu about account new newTerminal openRun closeTab shell retryShell'.split(
     ' '
   )
 const THERE_ONLY = 'folder connect mode install detach resumeClaude'.split(' ')

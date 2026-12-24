@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module'
 import { execFileSync } from 'node:child_process'
 import {
+  rmSync,
   writeFileSync,
   copyFileSync,
   existsSync,
@@ -12,6 +13,8 @@ import {
 import { join, resolve, relative } from 'node:path'
 import { build, Platform, Arch } from 'electron-builder'
 import { buildAround, finishPart, requireRoom } from './build-room.mjs'
+import { goEnv } from './go.mjs'
+import { runFolder } from './test-folder.mjs'
 
 requireRoom()
 
@@ -34,6 +37,15 @@ if (existsSync(dest)) {
   throw new Error('Choose a new output folder')
 }
 buildAround(dest)
+runFolder()
+// A build that failed or was stopped is of no use, and nobody else has written to it.
+let made = false
+process.once('exit', () => {
+  if (!made) {
+    rmSync(dest, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
+    console.error(`This build was not finished, so ${dest} was removed.`)
+  }
+})
 const projectDir = join(dest, 'runtime/resources/app')
 const output = join(dest, 'packages')
 const run = (file, args, options) =>
@@ -63,7 +75,7 @@ for (const os of windows ? ['windows', 'linux'] : ['linux']) {
     ],
     {
       cwd: resolve('config/agent-map/host'),
-      env: { ...process.env, GOOS: os, GOARCH: 'amd64', CGO_ENABLED: '0' }
+      env: { ...process.env, ...goEnv(), GOOS: os, GOARCH: 'amd64', CGO_ENABLED: '0' }
     }
   )
 }
@@ -173,6 +185,7 @@ const file = unpacked
 if (!existsSync(join(output, file))) {
   throw new Error(`Missing ${file}`)
 }
+made = true
 // The clean-up runs here, where the space is used, and never in the app. CI computers are thrown away.
 if (!process.env.CI && !unpacked) {
   finishPart(dest, JSON.parse(readFileSync(join(projectDir, 'build.json'), 'utf8')).commit)

@@ -6,6 +6,7 @@ import { git, innerGitSearch, type Git, type Result } from './git-run'
 import { hostPath, inside, normal } from './claims'
 import { locateAsync } from './claims-async'
 import { canLook, inTheWay } from './copy-look'
+import { notRebuildable } from './copy-rebuild'
 import { openUse, savedUse, type OpenTab } from './copy-use'
 import type { Chat } from './shared'
 
@@ -18,7 +19,7 @@ const items = (r: Result) => r.out.split('\0').filter(Boolean)
 /** What is in the folder and not in its last commit: changed, new, ignored, projects inside. */
 async function outside(top: string, run: Git) {
   const ask = ['status', '--porcelain=v1', '-z', '--ignore-submodules=none', '--no-renames']
-  const status = await run(top, ...ask, '--untracked-files=normal', '--ignored=traditional')
+  const status = await run(top, ...ask, '--untracked-files=normal', '--ignored=matching')
   const staged = await run(top, 'ls-files', '-s', '-z')
   // Git compares such a file only after a filter: what the filter leaves out would be lost unseen.
   const any = [':(exclude,attr:!filter)', ':(exclude,attr:-filter)']
@@ -42,28 +43,22 @@ const few = (list: string[], most = 8) =>
   list.slice(0, most).join(', ') + (list.length > most ? ` and ${list.length - most} more` : '')
 
 export type Joined = { joined: boolean; commits: number; why?: string }
-/** Is every commit of the copy in the branch its project folder is on, also one by one? */
+/**
+ * Is its last commit in any other branch git knows here, also one of a remote as last fetched? The
+ * same branch on a remote is no other one. HEAD of a remote is only a second name, so it is left out.
+ */
 export async function joined(copy: Copy, run = git): Promise<Joined> {
-  const no = (why: string, commits = 0) => ({ joined: false, commits, why })
-  const tip = `refs/heads/${copy.branch}`
-  const own = await run(copy.from, 'rev-list', '--count', `HEAD..${tip}`)
-  const on = await run(copy.from, 'symbolic-ref', '-q', 'HEAD')
-  if (own.code !== 0) {
-    return no('its commits could not be compared')
+  const { from, branch } = copy
+  const others = [`--exclude=${branch}`, '--branches', `--exclude=*/${branch}`, '--exclude=*/HEAD']
+  const own = ['rev-list', '--count', `refs/heads/${branch}`]
+  const left = await run(from, ...own, '--not', ...others, '--remotes')
+  if (left.code !== 0) {
+    return { joined: false, commits: 0, why: 'its commits could not be compared' }
   }
-  if (on.code !== 0 || line(on) === tip) {
-    return no('its project folder is on no branch of its own', Number(line(own)))
-  }
-  const commits = Number(line(own))
-  if (!commits) {
-    return { joined: true, commits }
-  }
-  const more = no(`${commits} commit${commits === 1 ? '' : 's'} not joined`, commits)
-  // Taken over one by one they have other numbers. A merge made in the copy is not listed: doubt.
-  const each = await run(copy.from, 'cherry', 'HEAD', tip)
-  const rows = line(each).split('\n')
-  const all = each.code === 0 && rows.length === commits
-  return all && rows.every((r) => r.startsWith('- ')) ? { joined: true, commits } : more
+  const commits = Number(line(left))
+  return commits
+    ? { joined: false, commits, why: `${commits} commit${commits === 1 ? '' : 's'} not joined` }
+    : { joined: true, commits }
 }
 
 /** A `.git` in a folder below: another repository, which the one around it may not even show. */
@@ -158,6 +153,7 @@ export async function unsaved(copy: Copy, run = git): Promise<string[]> {
   ) {
     return doubt('its files')
   }
+  const ignored = await notRebuildable(copy.folder, now.ignored)
   const asked = await innerGitSearch(copy.folder)
   const inner = asked === null ? await innerRepository(copy.folder).catch(() => undefined) : asked
   // Stashes are shared by all copies: its own name the branch, or none since it was made.
@@ -174,9 +170,10 @@ export async function unsaved(copy: Copy, run = git): Promise<string[]> {
     }).length
   const hidden = items(flags).filter((f) => !f.startsWith('H ')).length
   return [
-    now.unsaved.length && `not in a commit: ${few(now.unsaved)}`,
-    now.ignored.length && `ignored by git: ${few(now.ignored)}`,
-    now.filtered.length && `git sees these only through a filter: ${few(now.filtered)}`,
+    now.unsaved.length && `${now.unsaved.length} not in a commit: ${few(now.unsaved)}`,
+    ignored.length && `${ignored.length} ignored by git: ${few(ignored)}`,
+    now.filtered.length &&
+      `${now.filtered.length} seen by git only through a filter: ${few(now.filtered)}`,
     stashed && `${stashed} stashed`,
     behind && `${behind} commit${behind === 1 ? '' : 's'} on no branch`,
     line(on) !== `refs/heads/${copy.branch}` && 'it is on another branch',

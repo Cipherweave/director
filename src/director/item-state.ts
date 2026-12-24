@@ -88,9 +88,10 @@ export function itemOwner(board: Board, area: MapArea, item: MapCheck) {
       return owners.get(item)
     }
     const manager = alive(board, area.manager)
+    // A program's own helper works on the row (workersOf); it never holds it.
     const given = [item.assignee, ...(item.given ?? [])]
       .map((id) => alive(board, id))
-      .find((n) => n && (!manager || under(board, n, manager.id)))
+      .find((n) => n && !n.observed && (!manager || under(board, n, manager.id)))
     const owner = given ?? manager
     owners.set(item, owner)
     return owner

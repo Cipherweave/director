@@ -1,3 +1,4 @@
+import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { programScreen } from './program-screen'
 import { terminalDialog } from './terminal-dialog'
@@ -12,7 +13,12 @@ it('permits only the Director tool for Claude team commands', () => {
   expect(args.slice(start, start + 4)).toEqual(claudeMcpConfig('/demo'))
   expect(args[start + 3]).toBe('mcp__director_session__orchestration')
   expect(JSON.parse(args[start + 1])).toEqual({
-    mcpServers: { director_session: { command: '/bin/shell-host', args: ['--director-mcp'] } }
+    mcpServers: {
+      director_session: {
+        command: resolve(process.env.ORCA_MAP_ROOT!, '../bin/shell-host'),
+        args: ['--director-mcp']
+      }
+    }
   })
   expect(args).not.toContain('--dangerously-skip-permissions')
 })

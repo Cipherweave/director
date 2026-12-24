@@ -9,7 +9,8 @@ import { discover, internalFolder } from './runtime'
 import type { Entry } from './workspace'
 import { folderFits, presetFolder, type Preferences } from './preferences'
 import type { View, Command } from './shared'
-import { stateText, read } from './runs'
+import { stateData, read } from './runs'
+import { journal } from './state-journal'
 import { stateSaver } from './state-saver'
 import { restore } from './setup'
 import { failure } from './signals'
@@ -131,10 +132,13 @@ export function refreshNodes(list: Entry[], now = Date.now()) {
 }
 
 /** The saved state on disk; a write that fails is written down and tried again. */
-export const stateFile = (path: string, text: () => string) =>
-  stateSaver(path, text, { gap: 8000, failed: (error) => failure('save', error) })
+export const stateFile = (path: string, state: () => object) =>
+  stateSaver(journal(path, state, { failed: (error) => failure('whole-store', error) }), {
+    gap: 4000,
+    failed: (error) => failure('save', error)
+  })
 
-/** The whole saved state, as text: what goes to disk. */
+/** The whole saved state: what goes to disk. */
 export function stateOf(
   primary: Entry,
   list: Entry[],
@@ -144,7 +148,7 @@ export function stateOf(
 ) {
   const id = (e: Entry) => e.view.board.run
   countBackground(list)
-  return stateText(
+  return stateData(
     { ...primary.view, recent, preference },
     list.filter((e) => e !== primary).map((e) => e.view),
     active,

@@ -256,7 +256,7 @@ it('no room: it waits in the order it came, and starts by itself', async () => {
   full.why = ''
   await later(s.team)
   expect(s.launched).toHaveLength(1)
-  expect(s.launched[0]).toMatch(/^One: do One\n\nWhen it is finished/)
+  expect(s.launched[0]).toMatch(/^One: do One\n\nYou can take your own git worktree/)
   await later(s.team)
   expect(s.launched).toHaveLength(2)
   expect(waiting(s.view)).toEqual([])
@@ -281,6 +281,13 @@ it('a git project: no copy, the answer is there at once, and two may start at on
   expect([s.of('Ana').folder, s.of('Ben').folder]).toEqual([at, at])
   expect(s.of('Ana').task!.copy).toBeUndefined()
   expect(s.launched[0]).toContain('your own git worktree if you need one')
+  const told = s.launched[0]
+  expect(told).toMatch(
+    /Commit your work there on a branch and remove that worktree, both before you/
+  )
+  expect(told).toMatch(/Leave everything the task names or asks for/)
+  // The clean-up stands before the command that hands in: after it nobody reads on.
+  expect(told).toMatch(/both before you hand in\.[^]*When it is finished/)
   expect(git(at, 'worktree', 'list').trim().split('\n')).toHaveLength(1)
 })
 

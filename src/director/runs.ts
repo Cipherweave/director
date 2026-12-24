@@ -45,11 +45,11 @@ export async function archive(view: View) {
     await save(file(view.board.run), { ...view, closedAt: Date.now() })
   }
 }
-export function stateText(view: View, others?: View[], active?: string, order?: string[]) {
-  return JSON.stringify({ ...packed(view), others: others?.map(packed), active, order })
+export function stateData(view: View, others?: View[], active?: string, order?: string[]) {
+  return { ...packed(view), others: others?.map(packed), active, order }
 }
 export function save(path: string, view: View, others?: View[], active?: string, order?: string[]) {
-  return writeLatest(path, stateText(view, others, active, order), true)
+  return writeLatest(path, JSON.stringify(stateData(view, others, active, order)), true)
 }
 export async function runs(view: View) {
   const rows = []

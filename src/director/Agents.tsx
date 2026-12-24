@@ -16,6 +16,7 @@ import {
 import { command, report, send } from './client'
 import type { Chat, View } from './shared'
 import './agents.css'
+import { useUnsent } from './unsent'
 
 const FILTERS: (RowMark | 'all')[] = ['all', 'working', 'asks', 'idle', 'paused', 'failed', 'done']
 const NAMES: Record<RowMark | 'all', string> = { all: 'All', ...MEANS }
@@ -37,7 +38,8 @@ export function Agents({
 }) {
   const [filter, pick] = useState<RowMark | 'all'>('all')
   const [writing, write] = useState('')
-  const [text, edit] = useState('')
+  const { unsent, keep } = useUnsent()
+  const box = (n: Chat) => `List, ${n.id}`
   const nodes = view.board.nodes
   const rows = nodes.filter(
     (n) =>
@@ -53,10 +55,11 @@ export function Agents({
   const by = (id: string | null) => nodes.find((n) => n.id === id)
   const act = (name: string, n: Chat) => void command({ action: name, id: n.id }).catch(report)
   function post(n: Chat) {
-    if (text.trim()) {
-      send('send', n.id, text.trim())
+    const text = unsent(box(n)).trim()
+    if (text) {
+      send('send', n.id, text)
     }
-    edit('')
+    keep(box(n), '')
     write('')
   }
   return (
@@ -136,13 +139,13 @@ export function Agents({
                   <>
                     <Input
                       autoFocus
-                      value={text}
+                      value={unsent(box(n))}
                       aria-label={`Message to ${n.name}`}
                       placeholder="Message"
-                      onChange={(e) => edit(e.target.value)}
+                      onChange={(e) => keep(box(n), e.target.value)}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter') post(n)
-                        if (e.key === 'Escape') write('')
+                        if (e.key === 'Escape') (keep(box(n), ''), write(''))
                       }}
                     />
                     <Button size="xs" onClick={() => post(n)}>
@@ -151,7 +154,7 @@ export function Agents({
                   </>
                 ) : (
                   <>
-                    <Button variant="ghost" size="xs" onClick={() => (edit(''), write(n.id))}>
+                    <Button variant="ghost" size="xs" onClick={() => write(n.id)}>
                       Message
                     </Button>
                     {held ? (

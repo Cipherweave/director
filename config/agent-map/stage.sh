@@ -12,7 +12,7 @@ done
 mv "$base/runtime/electron" "$base/runtime/director-desktop"
 install -m 700 config/agent-map/start.sh "$base/"
 install -m 700 config/agent-map/{agent,director,supervise.py} "$base/bin/"
-(cd config/agent-map/host && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "$base/bin/shell-host" .)
+CGO_ENABLED=0 node config/agent-map/go.mjs build -trimpath -ldflags="-s -w" -o "$base/bin/shell-host" .
 suffix=''
 args=()
 case ${2:-} in

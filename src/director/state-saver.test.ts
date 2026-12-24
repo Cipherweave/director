@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type * as nodeFs from 'node:fs/promises'
-import { savedState, stateSaver } from './state-saver'
+import { savedState, stateSaver, wholeText } from './state-saver'
 
 // Windows: a scanner or another reader can hold the file for a moment, and a rename then fails.
 const held = vi.hoisted(() => ({ count: 0, code: 'EPERM', renames: 0 }))
@@ -50,7 +50,10 @@ describe('stateSaver', () => {
     fake()
     const path = place()
     let state = 0
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 1000 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 1000 }
+    )
     for (let i = 1; i <= 500; i++) {
       state = i
       saver.request()
@@ -68,7 +71,10 @@ describe('stateSaver', () => {
     fake()
     const path = place()
     let state = 'old'
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 10 }
+    )
     saver.request()
     await vi.advanceTimersByTimeAsync(10)
     // The timed write has begun with "old"; the app closes with a newer state before it lands.
@@ -89,7 +95,10 @@ describe('stateSaver', () => {
     writeFileSync(path, JSON.stringify({ state: 'before' }))
     const failed = vi.fn()
     let state = 'after'
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10, failed })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 10, failed }
+    )
     Object.assign(held, { count: 3, code: 'EPERM' })
     saver.request()
     await vi.waitFor(() => expect(held.renames).toBeGreaterThan(0), { interval: 5, timeout: 5000 })
@@ -104,7 +113,10 @@ describe('stateSaver', () => {
     writeFileSync(path, JSON.stringify({ state: 'before' }))
     const failed = vi.fn()
     let state = 'after'
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10, failed })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 10, failed }
+    )
     Object.assign(held, { count: 14, code: 'EPERM' })
     saver.request()
     await vi.waitFor(() => expect(failed).toHaveBeenCalled(), { timeout: 3000 })
@@ -118,7 +130,10 @@ describe('stateSaver', () => {
 
   it('writes everything at once on closing, also while a file is briefly held', async () => {
     const path = place()
-    const saver = stateSaver(path, () => JSON.stringify({ state: 'closing' }), { wait: 60000 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state: 'closing' })),
+      { wait: 60000 }
+    )
     Object.assign(held, { count: 2, code: 'EBUSY' })
     saver.request()
     await saver.close()
@@ -129,7 +144,10 @@ describe('stateSaver', () => {
   it('writes nothing when the text is the same as the file it saved', async () => {
     fake()
     const path = place()
-    const saver = stateSaver(path, () => JSON.stringify({ same: 1 }), { wait: 100 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ same: 1 })),
+      { wait: 100 }
+    )
     saver.request()
     await settled(saver)
     const first = held.renames
@@ -145,7 +163,10 @@ describe('stateSaver', () => {
     fake()
     const path = place()
     let state = 0
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 100, gap: 10000 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 100, gap: 10000 }
+    )
     for (let t = 1; t <= 60; t++) {
       state = t
       saver.request()
@@ -166,7 +187,10 @@ describe('a board save that fails', () => {
     const path = place()
     let state = 1
     const failed = vi.fn()
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 10, failed })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 10, failed }
+    )
     const seen: unknown[] = []
     Object.assign(held, { count: 1, code: 'ENOSPC' })
     void saver.saved().then(() => seen.push(read(path)))
@@ -180,7 +204,10 @@ describe('a board save that fails', () => {
     const path = place()
     writeFileSync(path, JSON.stringify({ state: 'before' }))
     let state = 'after'
-    const saver = stateSaver(path, () => JSON.stringify({ state }), { wait: 100 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 100 }
+    )
     saver.request()
     Object.assign(held, { count: 1, code: 'ENOSPC' })
     await expect(saver.flush()).rejects.toThrow('ENOSPC')
@@ -190,9 +217,45 @@ describe('a board save that fails', () => {
     expect(read(path)).toEqual({ state: 'newest' })
   })
 
+  it('goes on saving after a whole save in between, and closing writes the newest', async () => {
+    const path = place()
+    let state = 1
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state })),
+      { wait: 20 }
+    )
+    // Windows says it signs out, and then does not; what is asked for meanwhile is saved after it.
+    const whole = saver.flush()
+    state = 2
+    await Promise.all([saver.saved(), whole])
+    expect(read(path)).toEqual({ state: 2 })
+    // It fails for good this time: closing tries again.
+    state = 3
+    Object.assign(held, { count: 1, code: 'ENOSPC' })
+    await expect(saver.flush()).rejects.toThrow('ENOSPC')
+    state = 4
+    await saver.close()
+    expect(read(path)).toEqual({ state: 4 })
+  })
+
+  it('tells whoever waited when a whole save came first', async () => {
+    const path = place()
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state: 1 })),
+      { wait: 60000 }
+    )
+    const waited = saver.saved()
+    await saver.flush()
+    await waited
+    expect(read(path)).toEqual({ state: 1 })
+  })
+
   it('on closing waits for a file that is held for some seconds', { timeout: 30000 }, async () => {
     const path = place()
-    const saver = stateSaver(path, () => JSON.stringify({ state: 'closing' }), { wait: 60000 })
+    const saver = stateSaver(
+      wholeText(path, () => JSON.stringify({ state: 'closing' })),
+      { wait: 60000 }
+    )
     Object.assign(held, { count: 12, code: 'EPERM' })
     saver.request()
     await saver.close()
@@ -202,7 +265,10 @@ describe('a board save that fails', () => {
   it('on closing leaves the newest state where the next start finds it', async () => {
     const path = place()
     writeFileSync(path, board('before'))
-    const saver = stateSaver(path, () => board('newest'), { wait: 60000 })
+    const saver = stateSaver(
+      wholeText(path, () => board('newest')),
+      { wait: 60000 }
+    )
     Object.assign(held, { count: 1, code: 'ENOSPC' })
     saver.request()
     await expect(saver.close()).rejects.toThrow('ENOSPC')

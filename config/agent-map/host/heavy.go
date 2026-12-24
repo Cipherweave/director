@@ -39,7 +39,7 @@ func heavy(args []string) int {
 	q, err := join(args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "This step could not be put in the queue, so it starts now:", err)
-		return runStep(path, args, nil, stepLimit(guess, readRoom(), nil))
+		return runStep(path, args, nil, stepLimit(readRoom()))
 	}
 	if q.inside(os.Getenv(turnMark)) {
 		q.leave()
@@ -61,6 +61,8 @@ func (q *queue) wait() {
 		now := readRoom()
 		var v verdict
 		looked := q.locked(func() {
+			q.lookAround(q.sizes(), now.total)
+			now.large, now.careful = q.large, q.careful
 			all := q.steps(true)
 			if running(all) > 0 {
 				free = time.Time{}
@@ -73,7 +75,7 @@ func (q *queue) wait() {
 			}
 			if v = turn(q.me, all, now, alone); v.start {
 				q.me.Began = time.Now().Unix()
-				q.me.Limit = stepLimit(q.me.Need, now, all)
+				q.me.Limit = stepLimit(now)
 				q.write()
 			}
 		})
@@ -83,8 +85,9 @@ func (q *queue) wait() {
 			}
 			return
 		}
-		// A new line only when something changed: an agent pays for every line it reads.
-		if looked && v.key != told {
+		// A new line only when something changed: an agent pays for every line it reads. And none while the
+		// line to Windows is only being opened.
+		if looked && v.key != told && !(now.silent() && time.Since(queued) < mute) {
 			told = v.key
 			fmt.Fprintln(os.Stderr, v.text)
 		}
@@ -92,11 +95,19 @@ func (q *queue) wait() {
 	}
 }
 
+type sizeAt struct {
+	at   time.Time
+	high uint64
+}
+
 // follow measures the running step until stop is closed. use gives its memory now, what of it was
-// pushed out to swap. over is called once when the memory is more than the limit.
-// Without a queue it only does that.
+// pushed out to swap. over is called once, when that is more than the limit, or when memory runs out
+// at two looks in a row and it is this step's turn to go. Without a queue it only does that.
 func (q *queue) follow(stop <-chan struct{}, limit uint64, use func() (uint64, uint64), over func()) {
 	written, pause := time.Time{}, 50*time.Millisecond
+	var g guard
+	// The most it had taken at each look of the last minute.
+	var last []sizeAt
 	for {
 		select {
 		case <-stop:
@@ -105,21 +116,57 @@ func (q *queue) follow(stop <-chan struct{}, limit uint64, use func() (uint64, u
 		}
 		at := time.Now()
 		memory, swapped := use()
-		if limit > 0 && memory > limit {
-			over()
-			limit = 0
-		}
+		// Looking may take a twentieth of the time at most. The lock of the list can take seconds without any
+		// work here: that is no looking.
+		pause = max(looks, 20*time.Since(at))
 		if q != nil {
 			q.me.Memory = memory
 			// Swapped out memory is part of its size and may come back, but it is not in use now.
 			q.me.High = max(q.me.High, memory+swapped)
+			last = append(last, sizeAt{at, q.me.High})
+			for at.Sub(last[0].at) > time.Minute {
+				last = last[1:]
+			}
+			q.me.Rise = q.me.High - last[0].high
 			if time.Since(written) > time.Second {
 				written = time.Now()
 				q.locked(func() { q.write() })
 			}
 		}
-		// Looking may take a twentieth of the time at most.
-		pause = max(200*time.Millisecond, 20*time.Since(at))
+		if limit > 0 && memory > limit {
+			over()
+			return
+		}
+		r, more := room{}, uint64(0)
+		past := limit > 0 && (q == nil || memory > q.me.Need)
+		if past {
+			r = readRoom()
+			if q != nil && r.windows != nil {
+				r.mine = q.me.High - highBefore(last, r.windows.age())
+				if r.windows.age() > 2*tells {
+					// The number is late: the others grew since then too.
+					for _, o := range q.steps(false) {
+						if o.Began > 0 && o.Place != q.me.Place {
+							r.mine += o.Rise
+						}
+					}
+				}
+			}
+		}
+		if q != nil {
+			if past {
+				more = coming(last, q.me.Need, r.reserve())
+			}
+			q.me.Fast = more
+		}
+		if !past || !r.out(more) {
+			g = guard{}
+		} else if me, all, left := q.fresh(); g.goes(me, all, left, r.tooFast(more), time.Now()) {
+			ranOut = true
+			over()
+			// Its row keeps what it held until it is gone, so that the next one sees it leave.
+			return
+		}
 	}
 }
 

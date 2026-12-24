@@ -5,6 +5,9 @@ package main
 import (
 	"bytes"
 	"crypto/rand"
+	"encoding/json"
+	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,10 +21,61 @@ import (
 // Real processes: this test program is the helper when the variable is set.
 func TestMain(m *testing.M) {
 	if os.Getenv("HOST_TEST") == "1" {
+		if name := os.Getenv("HOST_TEST_ROOM"); name != "" {
+			// Free and total MB, as the test says.
+			readRoom = func() (r room) {
+				b, _ := os.ReadFile(name)
+				fmt.Sscan(string(b), &r.free, &r.total)
+				r.free, r.total = r.free<<20, r.total<<20
+				return r
+			}
+		}
 		main()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	folder := runFolder()
+	code := m.Run()
+	if err := os.RemoveAll(folder); err != nil {
+		fmt.Println("The folder of this run stays:", err)
+		code = max(code, 1)
+	}
+	os.Exit(code)
+}
+
+// runFolder is where all tests of this run write, so that one removal ends it. A run that was killed
+// or ran out of time leaves its folder, and the next one removes it: the name holds the number, the
+// start and, for a sandbox that counts from 1 again, the process space of its run. Started by
+// go.mjs there is one already.
+func runFolder() string {
+	if own := os.Getenv("DIRECTOR_RUN_FOLDER"); own != "" && own == os.TempDir() {
+		dir, err := os.MkdirTemp("", "g")
+		if err != nil {
+			panic(err)
+		}
+		os.Setenv("TMPDIR", dir)
+		return dir
+	}
+	space, _ := os.Readlink("/proc/self/ns/pid")
+	space = strings.Trim(space, "pid:[]")
+	all, _ := filepath.Glob(filepath.Join(os.TempDir(), "dg-*-*-"+space+"-*"))
+	for _, old := range all {
+		var pid int
+		var start uint64
+		if n, _ := fmt.Sscanf(filepath.Base(old), "dg-%d-%d-", &pid, &start); n != 2 || start == 0 {
+			continue
+		}
+		now, _ := born(pid)
+		if now != 0 && now != start || syscall.Kill(pid, 0) == syscall.ESRCH {
+			os.RemoveAll(old)
+		}
+	}
+	start, _ := born(os.Getpid())
+	dir, err := os.MkdirTemp("", fmt.Sprintf("dg-%d-%d-%s-", os.Getpid(), start, space))
+	if err != nil {
+		panic(err)
+	}
+	os.Setenv("TMPDIR", dir)
+	return dir
 }
 
 type bench struct {
@@ -55,11 +109,11 @@ func (b bench) helper(args ...string) *exec.Cmd {
 }
 
 // step starts one and waits until it stands in the queue, so that the order is known.
-func (b bench) step(script string) (*exec.Cmd, *bytes.Buffer) {
+func (b bench) step(script string, also ...io.Writer) (*exec.Cmd, *bytes.Buffer) {
 	b.Helper()
 	said := &bytes.Buffer{}
 	cmd := b.helper("orchestration", "heavy", "--", "bash", "-c", script)
-	cmd.Stderr = said
+	cmd.Stderr = io.MultiWriter(append(also, said)...)
 	if err := cmd.Start(); err != nil {
 		b.Fatal(err)
 	}
@@ -108,7 +162,7 @@ func (b bench) large(script string) string {
 // windows is a Windows with much free memory.
 func (b bench) windows() string {
 	name := filepath.Join(b.dir, "windows")
-	os.WriteFile(name, []byte("#!/bin/sh\necho 99999999999\n"), 0o700)
+	os.WriteFile(name, []byte("#!/bin/bash\necho $$ >> $0.pids\nwhile echo 99999999999; do read -t 0.5; [ $? -gt 128 ] || exit; done\n"), 0o700)
 	return name
 }
 
@@ -151,8 +205,20 @@ func TestThreeInOrderOneAtATime(t *testing.T) {
 	b := newBench(t)
 	var steps []*exec.Cmd
 	var said []*bytes.Buffer
-	for _, n := range []string{"1", "2", "3"} {
-		c, s := b.step(b.large("echo in" + n + " >> $LOG; sleep 0.8; echo out" + n + " >> $LOG"))
+	third, err := os.Create(b.log + ".third")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer third.Close()
+	// Each of the first two goes on until the third has said its place, however busy the computer is.
+	for n, until := range []string{"2 before you", "1 before you", ""} {
+		n := strconv.Itoa(n + 1)
+		wait := "for i in $(seq 200); do grep -q '" + until + "' $LOG.third && break; sleep 0.1; done"
+		also := []io.Writer{}
+		if until == "" {
+			wait, also = "true", append(also, third)
+		}
+		c, s := b.step(b.large("echo in"+n+" >> $LOG; "+wait+"; echo out"+n+" >> $LOG"), also...)
 		steps, said = append(steps, c), append(said, s)
 	}
 	for i, c := range steps {
@@ -281,5 +347,28 @@ func TestTheAppIsToldThePlannedSize(t *testing.T) {
 	rows := heavyRows()
 	if len(rows) != 1 || rows[0]["need"] != uint64(5<<20) {
 		t.Errorf("%v", rows)
+	}
+}
+
+// Hosts from before 23 December 2026 share the list for a while: their rows have no rise and a fixed
+// guess, and they read ours.
+func TestAnOlderHostSharesTheList(t *testing.T) {
+	q := &queue{dir: t.TempDir(), usual: gib / 2}
+	row := fmt.Sprintf(`{"place":7,"pid":1,"name":"a","project":"b","began":%d,"need":%d,"known":false,"memory":5,"high":%d,"limit":9}`,
+		time.Now().Add(-time.Hour).Unix(), guess, 2*gib)
+	name := filepath.Join(q.dir, "00000000000000000007.step")
+	os.WriteFile(name, []byte(row), 0o600)
+	f, _ := os.OpenFile(name, os.O_RDWR, 0)
+	defer f.Close()
+	tryLock(f)
+	all := q.steps(false)
+	if len(all) != 1 || all[0].Need != gib/2 || all[0].plan(time.Now()) != 2*gib {
+		t.Fatalf("%+v", all)
+	}
+	ours, _ := json.Marshal(all[0])
+	for _, field := range []string{"place", "pid", "name", "project", "began", "need", "known", "memory", "high", "limit"} {
+		if !strings.Contains(string(ours), `"`+field+`":`) {
+			t.Error("an older host misses", field)
+		}
 	}
 }

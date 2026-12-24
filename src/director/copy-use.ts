@@ -20,13 +20,17 @@ async function savedElsewhere(boards: Board[]) {
       }
       throw e
     })
-    return names
-      .filter((name) =>
-        /^run-[0-9a-f-]{36}\.json$/i.test(name)
-          ? !open.has(name)
-          : !mine && name === 'director.json'
-      )
-      .map((name) => join(data, name))
+    return (
+      names
+        .filter((name) =>
+          /^run-[0-9a-f-]{36}\.json$/i.test(name)
+            ? !open.has(name)
+            : !mine && /^director\.json(\.changes)?$/.test(name)
+        )
+        // What changed since the store was written is read before it: nothing falls in between.
+        .sort((a, b) => b.length - a.length)
+        .map((name) => join(data, name))
+    )
   }
   // As data-root.ts places them.
   const channels =
@@ -48,7 +52,7 @@ function placesIn(saved: Buffer) {
   const found: string[] = []
   for (let at = saved.indexOf(KEY); at >= 0; at = saved.indexOf(KEY, at + 1)) {
     const value = saved.toString('utf8', at + KEY.length, at + KEY.length + 16_384)
-    const text = /^\s*:\s*("(?:[^"\\]|\\.)*")/.exec(value)?.[1]
+    const text = /^\s*(?::|\],)\s*("(?:[^"\\]|\\.)*")/.exec(value)?.[1]
     if (text) {
       found.push(JSON.parse(text) as string)
     }
@@ -64,7 +68,8 @@ export async function savedUse(boards: Board[], folder: string) {
     for (const file of await savedElsewhere(boards)) {
       const saved = await readFile(file)
       // Cut short: what is missing could name it.
-      if (!/\}\s*$/.test(saved.toString('latin1', Math.max(0, saved.length - 64)))) {
+      const whole = file.endsWith('.changes') ? /\]\n$/ : /\}\s*$/
+      if (!whole.test(saved.toString('latin1', Math.max(0, saved.length - 64)))) {
         return 'a saved board could not be read in full'
       }
       const who = dirname(file) === join(root) ? 'a closed tab' : 'another Director'
