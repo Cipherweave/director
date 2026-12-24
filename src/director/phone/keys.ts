@@ -34,14 +34,14 @@ function whole(part: Uint8Array) {
   return [2, body.length, ...body]
 }
 export async function hello(key: CryptoKeyPair, peer: Peer, nonce: string, name: string) {
-  const said = bytes(`director-remote-1\n${nonce}\n${peer.share}\n${peer.fingerprint}`)
+  const said = bytes(`director-remote-3\n${nonce}\n${peer.share}\n${peer.fingerprint}`)
   const sign = { name: 'ECDSA', hash: 'SHA-384' }
   const raw = new Uint8Array(await crypto.subtle.sign(sign, key.privateKey, said))
   const both = [...whole(raw.subarray(0, 48)), ...whole(raw.subarray(48))]
   const known = new Uint8Array(await crypto.subtle.exportKey('spki', key.publicKey))
   return {
     t: 'hello',
-    v: 1,
+    v: 3,
     device: { name, key: b64(known) },
     proof: b64(new Uint8Array([0x30, both.length, ...both])),
     fingerprint: peer.fingerprint,

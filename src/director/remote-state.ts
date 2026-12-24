@@ -1,15 +1,18 @@
 import { hostname, networkInterfaces } from 'node:os'
-import type { Device } from './remote-store'
-import { sessionDevice, type Share, type Conn, type Hooks } from './remote-admit'
+import type { TrustState } from './remote-trust'
+import { moment, rightsOf, usable, type Share, type Conn, type Hooks } from './remote-admit'
 import type { Rights } from './remote-rules'
 import type { FirewallNote } from './remote-gate'
-import { formatLink, linkCode, phoneLink } from './remote-wire'
+import type { RelayState } from './relay-line'
+import { LINK_LIFE, formatLink, phoneLink } from './remote-wire'
 
 /** The name this computer shows to the other one. */
 export const deviceName = () =>
   (process.env.APP_DEVICE_NAME || hostname() || 'Computer').slice(0, 40)
 /** The addresses of this computer another one could reach: its networks, a VPN, or only itself. */
 type Address = { address: string; label: string }
+/** Stands for an address where a share goes through the relay of the settings. */
+export const RELAY = 'relay'
 /**
  * The IPv4 addresses of a list of network cards, as the system reports it. Windows lists cards
  * with no address, cards that are down, link local addresses and several addresses per card: only
@@ -63,6 +66,8 @@ export type ShareState = {
   addresses: ReturnType<typeof addresses>
   address: string
   port: number
+  /** It goes through the relay, and this is how the way there is. */
+  reach?: RelayState
   /** Another Director of this computer is shared: the address is already chosen. */
   fixed: boolean
   rights: Rights
@@ -70,75 +75,100 @@ export type ShareState = {
   /** Phones are let in; the link their camera reads, while it can be used. */
   phone?: boolean
   phoneLink?: string
-  code?: string
   expires?: number
   used?: boolean
   confirm?: boolean
   notice?: string
+  /** The key of this computer is kept in a file that is not sealed. */
+  openKey: boolean
   /** Windows Firewall keeps other computers out at the chosen address: the share waits. */
   firewall?: FirewallNote
-  /** stays: it may come back by itself while this share is on. */
-  devices: { id: string; name: string; always: boolean; stays: boolean; connected: boolean }[]
-  /** A new device waits for the click: shown whichever tab is open. */
+  /** Who is connected to this Director, and phones that may come back while it is shared. */
+  devices: { id: string; name: string; rights: Rights; connected: boolean }[]
+  /** Everybody connected to any Director of this computer. */
+  guests: { name: string; rights: Rights }[]
+  trust: TrustState
+  /** A new device waits for the person here: shown whichever tab is open. */
   asking?: {
     run: string
     device: string
     name: string
-    code: string
+    /** The most that may be allowed. */
     rights: Rights
     phone?: boolean
+    /** Allowed before, and not used for an hour. */
+    again?: boolean
+    /** Where it comes from. */
+    relay: boolean
+    ip: string
+    keyless?: boolean
+    right?: boolean
+    wrong: number
   }
 }
 /** What the share panel of one Director shows. The secret is in it only while its link can be used. */
 export function shareState(
   share: Share | undefined,
   all: Share[],
-  always: Record<string, Device>,
-  host: { address: string; port: number; fingerprint: string; notice: string }
+  trust: TrustState,
+  host: {
+    address: string
+    port: number
+    fingerprint: string
+    notice: string
+    openKey: boolean
+    relay?: string
+    room?: string
+    reach?: RelayState
+    /** The relay of the settings: sharing through it is offered. */
+    offered?: string
+  }
 ): ShareState {
-  const devices = new Map<string, ShareState['devices'][number]>()
-  for (const [id, d] of Object.entries(always)) {
-    if (!share || d.run === share.run) {
-      devices.set(id, { id, name: d.name, always: true, stays: true, connected: false })
-    }
-  }
-  for (const c of share?.conns ?? []) {
-    if (c.live && c.device) {
-      const stays = share!.session.has(sessionDevice(c))
-      const always = devices.has(c.device)
-      devices.set(c.device, { id: c.device, name: c.name, always, stays, connected: true })
-    }
-  }
+  const guest = (s: Share, c: Conn) => ({ name: c.name, rights: rightsOf(s, c) })
+  const live = (s: Share) =>
+    [...s.conns].filter((c) => c.live && c.device && c.ws.readyState === c.ws.OPEN)
   const link = share?.link
-  const usable = link && !link.used && link.expires > Date.now()
+  const open = usable(link) ? link : undefined
   const waiting = all.find((s) => s.asking)
-  const ports = { host: host.address, port: host.port, fingerprint: host.fingerprint }
-  const whole = usable && { ...ports, share: share.id, secret: link.secret }
+  const { relay, room, fingerprint } = host
+  const ports = { host: relay ?? host.address, port: host.port, fingerprint, relay, room }
+  const whole = open && share && { ...ports, share: share.id, secret: open.secret }
   return {
     on: !!share,
-    addresses: addresses(),
+    addresses: [
+      ...(host.offered ? [{ address: RELAY, label: 'Works from any network' }] : []),
+      ...addresses()
+    ],
     address: host.address,
     port: host.port,
     fixed: all.length > 0,
     rights: share?.rights ?? 'full',
     link: whole ? formatLink(whole) : undefined,
     phone: !!share?.phone,
-    phoneLink: whole && share.phone ? phoneLink(whole) : undefined,
-    code: usable
-      ? linkCode({ share: share.id, fingerprint: host.fingerprint, secret: link.secret })
-      : undefined,
-    expires: usable ? link.expires : undefined,
+    reach: host.reach,
+    phoneLink: whole && share?.phone && !relay ? phoneLink(whole) : undefined,
+    expires: open && open.made.clock + LINK_LIFE,
     used: link?.used,
     confirm: link?.confirm,
     notice: host.notice || undefined,
-    devices: [...devices.values()],
+    openKey: host.openKey,
+    devices: share
+      ? live(share).map((c) => ({ id: c.device!, ...guest(share, c), connected: true }))
+      : [],
+    guests: all.flatMap((s) => live(s).map((c) => guest(s, c))),
+    trust,
     asking: waiting?.asking && {
       run: waiting.run,
       device: waiting.asking.device,
       name: waiting.asking.name,
-      code: waiting.asking.code,
       rights: waiting.rights,
-      phone: waiting.asking.phone
+      phone: waiting.asking.phone,
+      again: waiting.asking.again,
+      relay: !!waiting.asking.conn.caller,
+      ip: waiting.asking.conn.ip,
+      keyless: waiting.asking.keyless,
+      right: waiting.asking.right,
+      wrong: waiting.asking.wrong
     }
   }
 }
@@ -149,6 +179,10 @@ export function disconnected(share: Share, c: Conn, hooks: Hooks) {
   if (share.asking?.conn === c) {
     clearTimeout(share.asking.timer)
     share.asking = undefined
+  }
+  const ticket = share.tickets.get(c.ticket ?? '')
+  if (ticket) {
+    ticket.gone = moment()
   }
   if (c.live) {
     const sent = [...c.kinds].map(([k, n]) => `${k} ${n}`).join(', ')

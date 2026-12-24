@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { lifecycle } from './lifecycle'
 import { track } from './worktime'
 import { mapBoard } from './board'
-import { enqueue, mustWait, unqueue } from './queue'
+import { enqueue, menuOnly, mustWait, unqueue } from './queue'
 import type { Board, Chat, View } from './shared'
 import { atPrompt, handIn, turnEnded } from './task'
 
@@ -131,22 +131,52 @@ describe('the mark of a checklist item', () => {
 })
 
 describe('messages to a busy session', () => {
-  it('wait while it is mid turn, starting, sending or reloading; a ready session takes them at once', () => {
-    expect(mustWait(node('a', null, { interactive: true, ready: true }), false)).toBe(false)
-    expect(
-      mustWait(node('a', null, { interactive: true, ready: false, state: 'Working' }), false)
-    ).toBe(true)
-    expect(
-      mustWait(node('a', null, { interactive: true, ready: false, state: 'Starting' }), false)
-    ).toBe(true)
-    expect(mustWait(node('a', null, { state: 'Working' }), false)).toBe(true)
-    expect(
-      mustWait(
-        node('a', null, { interactive: true, ready: true, outgoing: { text: 'x', from: 'You' } }),
-        false
-      )
-    ).toBe(true)
-    expect(mustWait(node('a', null, { interactive: true, ready: true }), true)).toBe(true)
+  const own = { text: 'x', from: 'You' }
+  const at = (extra: object, reloading = false) =>
+    mustWait(node('a', null, { interactive: true, agent: 'claude', ...extra }), reloading)
+  it('go in at once in Claude, whatever it is doing; elsewhere they wait for the prompt', () => {
+    for (const extra of [{ state: 'Working' }, { state: 'Idle', ready: false }, { ready: true }]) {
+      expect(at(extra)).toBe(false)
+    }
+    expect(at({ state: 'Working', agent: 'codex' })).toBe(true)
+    expect(at({ state: 'Working', interactive: false })).toBe(true)
+  })
+  it('that are commands stay with the menu at a Codex prompt, and from a phone always', () => {
+    const at = (agent: 'claude' | 'codex', ready: boolean, phone = false, text = '/model') =>
+      menuOnly(text, node('a', null, { interactive: true, agent, ready }), phone)
+    expect([at('claude', true), at('claude', false), at('codex', false)]).toEqual([
+      false,
+      false,
+      false
+    ])
+    expect([at('codex', true), menuOnly('/model'), menuOnly('\x07/model')]).toEqual([
+      true,
+      true,
+      true
+    ])
+    for (const agent of ['claude', 'codex'] as const) {
+      for (const ready of [true, false]) {
+        const phone = ['/model', '!ls', ' !ls', '\x01!ls', '\x1b/model', 'Go on!'].map((t) =>
+          at(agent, ready, true, t)
+        )
+        expect(phone).toEqual([true, true, true, true, true, false])
+        expect(at(agent, ready, false, '!ls')).toBe(false)
+      }
+    }
+  })
+  it('wait only for a question, a covered box, a start and the one being typed', () => {
+    for (const extra of [
+      { question: true },
+      { pending: 'Allow?' },
+      { state: 'Waiting for you' },
+      { state: 'Working', covered: true },
+      { state: 'Starting' },
+      { coming: 'opens' },
+      { state: 'Working', outgoing: own }
+    ]) {
+      expect(at(extra)).toBe(true)
+    }
+    expect(at({ state: 'Working' }, true)).toBe(true)
   })
   it('are kept oldest first and can be taken back', () => {
     const n = node('a', null)

@@ -34,8 +34,7 @@ vi.mock('node:fs/promises', async (original) => {
       await new Promise((r) => setTimeout(r, disk.slow))
     }
   }
-  const fail = (what: Parameters<NonNullable<typeof disk.fail>>[0]) => {
-    const code = disk.fail?.(what)
+  const fail = (what: Parameters<NonNullable<typeof disk.fail>>[0], code = disk.fail?.(what)) => {
     if (code) {
       throw Object.assign(new Error(`${code}: ${what}`), { code })
     }
@@ -52,9 +51,11 @@ vi.mock('node:fs/promises', async (original) => {
     writeFile: async (path: string, data: AsyncIterable<Buffer>, options: object) => {
       async function* watched() {
         for await (const piece of data) {
-          if (disk.fail?.('write')) {
+          // Decided once: a test that ends its trouble meanwhile must not get half a piece and then all.
+          const code = disk.fail?.('write')
+          if (code) {
             yield piece.subarray(0, piece.length / 2)
-            fail('write')
+            fail('write', code)
           }
           yield piece
           await step()

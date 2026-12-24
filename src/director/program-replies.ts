@@ -1,12 +1,12 @@
 import { open } from 'node:fs/promises'
 import type { Chat } from './shared'
-import { transcriptPath, unseenWords, type Hook } from './program-events'
+import { ofTurn, sideNote, transcriptPath, unseenWords, type Hook } from './program-events'
 
 export type Piece = { text: string; beforeTool?: string }
 type State = { matched: boolean }
 
 /** The reply pieces in whole transcript rows: only this session's own turn, never a side conversation. */
-export function pieces(rows: string[], state: State, session: string, submitted: string) {
+export function pieces(rows: string[], state: State, session: string, submitted: string[]) {
   const found: Piece[] = []
   for (const line of rows) {
     let row
@@ -15,7 +15,7 @@ export function pieces(rows: string[], state: State, session: string, submitted:
     } catch {
       continue
     }
-    if ((row.sessionId && row.sessionId !== session) || row.isSidechain || row.isMeta) {
+    if ((row.sessionId && row.sessionId !== session) || row.isSidechain || sideNote(row)) {
       continue
     }
     const content = row.message?.content
@@ -27,7 +27,7 @@ export function pieces(rows: string[], state: State, session: string, submitted:
             .join('\n')
         : content
       if (typeof said === 'string' && said) {
-        state.matched = said === submitted
+        state.matched = ofTurn(row, said, submitted)
       }
     } else if (row.type === 'assistant' && state.matched && Array.isArray(content)) {
       for (const part of content) {
@@ -42,7 +42,7 @@ export function pieces(rows: string[], state: State, session: string, submitted:
     } else if (row.type === 'event_msg') {
       const p = row.payload
       if (p?.type === 'user_message') {
-        state.matched = p.message === submitted
+        state.matched = submitted.includes(p.message)
       } else if (state.matched && p?.type === 'agent_message' && typeof p.message === 'string') {
         if (p.message.trim()) {
           found.push({ text: p.message })
@@ -61,19 +61,23 @@ const STEP = 4 * 1048576
  * each once and in order. What was shown here is left out of the reply at the end of the turn.
  */
 export function replies(node: Chat, folder: string) {
-  let turn: { prompt: string; from: number; state: State } | undefined
+  let turn: { prompts: string[]; from: number; state: State } | undefined
   let shown: string[] = []
   return {
-    start(prompt: string | undefined, session: string) {
+    start(prompts: string[], session: string) {
       const cursor = node.transcriptCursor
-      turn = prompt
+      turn = prompts.length
         ? {
-            prompt,
+            prompts,
             from: cursor?.session === session ? cursor.bytes : 0,
             state: { matched: false }
           }
         : undefined
       shown = []
+    },
+    /** One more message came in while it works: rows after it belong to the turn too. */
+    also(prompt: string) {
+      turn?.prompts.push(prompt)
     },
     async read(f: Hook) {
       if (!turn) {
@@ -98,7 +102,7 @@ export function replies(node: Chat, folder: string) {
         }
         turn.from += end + 1
         const rows = buffer.subarray(0, end).toString('utf8').split('\n').filter(Boolean)
-        const found = pieces(rows, turn.state, f.session_id, turn.prompt)
+        const found = pieces(rows, turn.state, f.session_id, turn.prompts)
         shown.push(...found.map((p) => p.text))
         return found
       } finally {

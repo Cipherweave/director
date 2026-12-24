@@ -26,7 +26,15 @@ export const unpasted = (text: string) =>
     /<pasted_content id="([\w-]+)">([\s\S]*?)<\/pasted_content id="\1">/g,
     (_, _id, body: string) => body.replace(/^(?:\r?\n| )|(?:\r?\n| )$/g, '')
   )
-const squeeze = (text: string) => unpasted(text).normalize('NFC').replace(/\s+/g, '')
+/**
+ * Words as one compares them. Claude wraps long ones in its marks, also around some that hold such
+ * marks themselves, and takes out signs nobody sees; a terminal breaks lines.
+ */
+export const squeeze = (text: string) =>
+  text
+    .replace(/<\/?pasted_content id="[\w-]+">/g, '')
+    .normalize('NFC')
+    .replace(/[\s\p{Cc}\p{Cf}]+/gu, '')
 /** The same words, however a terminal broke the lines. */
 export const sameWords = (a: string, b: string) => squeeze(a) === squeeze(b)
 /** What Director itself typed for a reload, today and in earlier versions: never an ask. */

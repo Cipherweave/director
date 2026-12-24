@@ -1,5 +1,7 @@
 import type { StepEnd } from '../main/memory/heavy-steps'
 import type { Owed } from './receipts'
+import type { By, Sent } from './inbox'
+import type { Place } from './unread'
 import type { Plan } from './optimize-report'
 import { unsentStart } from './queue'
 import type { Health } from './health'
@@ -25,6 +27,8 @@ export type Chat = AgentNode & {
   interactive?: boolean
   screen?: string
   mapUnavailable?: boolean
+  /** It asked once with every permission given: other agents' messages are typed. */
+  bypass?: boolean
   terminalIssue?: { reason: string; output: string; exitCode?: number }
   nativeCheck?: {
     program: string
@@ -42,7 +46,22 @@ export type Chat = AgentNode & {
   stepsKnown?: string[]
   /** The programs of the heavy steps that it was told were cut off, and when. */
   stepsCut?: { at: number; programs: string[] }
-  outgoing?: { text: string; from: string; files?: Stored[]; failed?: boolean }
+  outgoing?: {
+    text: string
+    from: string
+    files?: Stored[]
+    failed?: boolean
+    by?: By
+    /** What stands in the terminal, where that is not just the text. */
+    words?: string
+    at?: number
+    /** Where it was typed: its row stands behind that. */
+    in?: Place
+  }
+  /** Taken in by Claude and not read yet, as far as its saved chat showed (unread.ts). */
+  unread?: (NonNullable<Chat['queued']>[number] & { prompt: string; early?: boolean })[]
+  /** Something stands over its input box in the terminal: nothing can be typed. */
+  covered?: boolean
   /** Handed about its team, not yet shown by its own chat (receipts.ts). */
   owed?: Owed[]
   /** Those of its waiting news that a child sent: they wake it. */
@@ -51,7 +70,21 @@ export type Chat = AgentNode & {
   waitingSince?: Record<string, number>
   undelivered?: string
   /** Messages sent while the session was mid turn: delivered, oldest first, at its next idle prompt. */
-  queued?: { text: string; from: string; at: number; files?: Stored[]; held?: boolean }[]
+  queued?: {
+    text: string
+    from: string
+    at: number
+    files?: Stored[]
+    held?: boolean
+    by?: By
+    /** What was typed, where that is not just the text: typed again just so. */
+    words?: string
+    /** It was on its way as the program ended: these words may stand in its chat (typed-before.ts). */
+    tried?: string
+    in?: Place
+  }[]
+  /** Messages of other agents on their way into it, until its own chat shows them as read. */
+  sent?: Sent[]
   reported?: { model?: string; effort?: string }
   /** What this parent last read about each of its team: only changes are told again. */
   teamSeen?: Record<string, string>
@@ -136,6 +169,8 @@ export type Chat = AgentNode & {
     typed?: boolean
     /** The app's own line for the person. */
     note?: boolean
+    /** Belongs to a message of another agent, by its id: sent, then read (inbox.ts). */
+    pass?: string
     tool?: boolean
     command?: string
     partial?: boolean
@@ -232,11 +267,16 @@ export type View = {
   share?: ShareState
   /** This tab shows a Director of another computer. */
   remote?: RemoteInfo
+  /** The computers that trust this one, and why this one cannot be trusted, if so. */
+  computers?: { id: string; name: string; address: string }[]
+  keyGap?: string
   /** Counts up when this window should size its terminals again. */
   fit?: number
 }
 export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {
+  /** Set by the host for a phone, never taken from it. */
+  phone?: boolean
   files?: Upload[]
   bytes?: Uint8Array
   action: string
@@ -264,11 +304,22 @@ export type Command = {
   effort?: string
   name?: string
   force?: boolean
+  /** A device from outside may do more than look. */
+  write?: boolean
   /** Share although Windows Firewall seems to block it. */
   anyway?: boolean
   roles?: Roles
 }
 export type Sample = Resources & { diskChange?: string; miss: Record<string, number> }
+/** A message on its way in as its program ends waits for the next one: never lost. */
+export const backInQueue = ({ outgoing: o, ...n }: Chat) => {
+  if (!o) {
+    return n.queued
+  }
+  const tried = n.interactive && o.from !== 'Director app'
+  const { failed: _, at = Date.now(), ...sent } = o
+  return [{ ...sent, at, ...(tried && { tried: o.words ?? o.text }) }, ...(n.queued ?? [])]
+}
 export function saveBoard(board: Board) {
   return {
     ...board,
@@ -296,15 +347,12 @@ export function saveBoard(board: Board) {
         // The stretch it is working on now counts as worked time when the app closes.
         worked: (n.worked ?? 0) + (n.workingSince ? Math.max(0, Date.now() - n.workingSince) : 0),
         workingSince: undefined,
-        // A message on its way in when the app closes waits for the next start: never lost.
-        queued:
-          n.outgoing && !deferred
-            ? [{ ...n.outgoing, failed: undefined, at: Date.now() }, ...(n.queued ?? [])]
-            : n.queued?.map((q) => ({ ...q, held: undefined })),
+        queued: (deferred ? n.queued : backInQueue(n))?.map((q) => ({ ...q, held: undefined })),
         outgoing: deferred ? n.outgoing : undefined,
         first: deferred ? n.first : undefined,
         writing: undefined,
         coming: undefined,
+        covered: undefined,
         screen: undefined,
         mapUnavailable: undefined,
         terminalIssue: undefined,
@@ -316,17 +364,20 @@ export function saveBoard(board: Board) {
         newsSince: undefined,
         reading: undefined,
         connectors: undefined,
-        messages: n.messages.map(({ text, from, at, tool, result, speed, files, typed, note }) => ({
-          text,
-          typed,
-          note,
-          speed,
-          files,
-          from,
-          at,
-          tool,
-          result: result === 'running' ? undefined : result
-        }))
+        messages: n.messages.map(
+          ({ text, from, at, tool, result, speed, files, typed, note, pass }) => ({
+            text,
+            typed,
+            note,
+            pass,
+            speed,
+            files,
+            from,
+            at,
+            tool,
+            result: result === 'running' ? undefined : result
+          })
+        )
       }
     })
   }

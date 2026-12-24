@@ -172,7 +172,13 @@ export function Queued({ node, give }: { node: Chat; give: (text: string) => voi
                   edit({ at: q.at, text: q.text })
                 }}
               >
-                <small>Waiting</small>
+                <small>
+                  {node.question
+                    ? 'Waits: the agent asks you something'
+                    : node.covered
+                      ? 'Waits: something else is open in Terminal'
+                      : 'Waiting'}
+                </small>
                 <span>{q.text.trim() || q.files?.map((f) => f.name).join(', ')}</span>
               </button>
               <button

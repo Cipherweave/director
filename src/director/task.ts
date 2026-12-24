@@ -46,6 +46,7 @@ export function running(view: Pick<View, 'board'>, n: Chat) {
     !!n.step ||
     !!n.stepEnds?.length ||
     !!n.queued?.length ||
+    !!n.sent?.length ||
     !!n.outgoing ||
     !!n.wake
   )

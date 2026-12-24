@@ -6,6 +6,7 @@ import type { Event } from './provider'
 import { handedIn, isHelper, reopen } from './task'
 import { endGrown, grow, settleGrown } from './growing'
 import { unpasted } from './readback'
+import { isTyped } from './unread'
 
 export const SLOW = 'Slow to open'
 export function settle(n: Chat, failed: boolean, id?: string) {
@@ -25,8 +26,8 @@ export function reflect(view: View, n: Chat, e: Event) {
     const sent =
       draft &&
       (n.agent === 'codex'
-        ? e.user === draft.text
-        : !draft.failed || unpasted(e.user) === draft.text)
+        ? e.user === (draft.words ?? draft.text)
+        : !e.own && isTyped(e.user, draft))
     const text = sent ? draft.text : n.agent === 'claude' ? unpasted(e.user) : e.user
     if (n.kept) {
       reopen(n, sent ? draft.from : 'You')
@@ -38,9 +39,14 @@ export function reflect(view: View, n: Chat, e: Event) {
     if (sent && draft.files?.length) {
       n.messages.at(-1)!.files = draft.files
     }
-    n.outgoing = undefined
+    if (sent && n.interactive && n.agent === 'claude') {
+      // Claude has it, but may not have read it yet: our copy stays until it did (unread.ts).
+      const took = { ...draft, prompt: e.user, early: e.early, at: Date.now() }
+      n.unread = [...(n.unread ?? []).slice(-49), took]
+    }
+    n.outgoing = sent || n.agent === 'codex' ? undefined : draft
     // The message went in: whatever said it was not sent or still sending is wrong now.
-    if (n.line === UNSENT || n.line === 'Sending…') {
+    if (!n.outgoing && (n.line === UNSENT || n.line === 'Sending…')) {
       n.state = 'Working'
       n.line = 'Working'
     }
@@ -52,11 +58,14 @@ export function reflect(view: View, n: Chat, e: Event) {
       view.draft = false
     }
   }
+  if (e.covered !== undefined) {
+    n.covered = e.covered || undefined
+  }
   if (n.outgoing && (e.local || e.lost)) {
-    const { text, from, files } = n.outgoing
+    const { text, from, files, by, words } = n.outgoing
     if (e.lost === 'once') {
       // Nothing is lost: it waits again, before every later message.
-      n.queued = [{ text, from, files, at: Date.now() }, ...(n.queued ?? [])]
+      n.queued = [{ text, from, files, by, words, at: Date.now() }, ...(n.queued ?? [])]
     } else {
       add(n, text, from)
       if (files?.length) {
@@ -98,8 +107,10 @@ export function reflect(view: View, n: Chat, e: Event) {
     if (n.outgoing) {
       n.outgoing.failed = failed
     }
-    n.state = 'Waiting'
-    n.line = failed ? UNSENT : 'Sending…'
+    if (n.state !== 'Working') {
+      n.state = 'Waiting'
+      n.line = failed ? UNSENT : 'Sending…'
+    }
   } else if (n.question) {
     n.state = 'Waiting for you'
     n.line = e.asks ?? 'Waiting for you in Terminal'

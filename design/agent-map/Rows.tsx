@@ -164,7 +164,13 @@ export function Rows({nodes,finished=NO_FINISHED,selected,now,recall,...act}:{no
   return {...helpers[0],id,parent,retired:false,separateRows:1+(open.has(id)?helpers.length:0)}
  })
  // Whoever is going is out of the count at once: the map moves on while it fades. It waits for those under it.
- const going=(n:AgentNode,deep=0):boolean=>deep<16&&!!(n.retired||(n as any).leaving)&&nodes.every(c=>c.parent!==n.id||going(c,deep+1))
+ const below=new Map<string,AgentNode[]>()
+ for(const n of nodes)if(n.parent){const list=below.get(n.parent);if(list)list.push(n);else below.set(n.parent,[n])}
+ const gone=new Map<string,boolean>()
+ const going=(n:AgentNode):boolean=>{const known=gone.get(n.id);if(known!==undefined)return known
+  gone.set(n.id,false)
+  const all=!!(n.retired||(n as any).leaving)&&(below.get(n.id)??[]).every(going)
+  gone.set(n.id,all);return all}
  const {cells,rows}=placed([...withTasks([...nodes,...legacy].filter(n=>!going(n)),all),...toggles],width,halves.current),marks=new Map(cells.map(c=>[c.node.id,edgeOf(c.node)]))
  // How far a half stands from its agent's left edge, both on whole pixels as the page rounds them.
  const edges=new Map(cells.map(c=>[c.node.id,Math.round((c.left.share*width+c.left.px)/px)*px])),apart=(c:Cell<AgentNode>)=>edges.get(c.node.id)!-(edges.get(c.node.parent??'')??0)

@@ -103,7 +103,11 @@ describe('telling the parent', () => {
     separateNews(saved)
     const typed: string[] = []
     for (let i = 0; i < 4; i++) {
-      nextQueued(saved, false, (q) => typed.push(q.text))
+      nextQueued(
+        saved,
+        () => false,
+        (q) => typed.push(q.text)
+      )
     }
     expect(typed).toEqual([text, 'Check the receipt'])
     expect(saved.news).toEqual(['h: handed in'])

@@ -33,9 +33,12 @@ export function Shell({
   font,
   fit,
   recent,
-  program
+  program,
+  remote
 }: {
   program?: { name: string; retry: () => void; issue?: Chat['terminalIssue'] }
+  /** It runs on another computer. */
+  remote?: boolean
   tab: Tab
   active: boolean
   font: number
@@ -81,7 +84,7 @@ export function Shell({
     term.loadAddon(fit)
     term.loadAddon(new WebLinksAddon(open, over))
     term.open(root)
-    const copy = terminalCopy(term, root, () => !!root.offsetParent)
+    const copy = terminalCopy(term, root, () => !!root.offsetParent, remote)
     const menu = (e: MouseEvent) => {
       e.preventDefault()
       e.stopPropagation()
@@ -131,6 +134,8 @@ export function Shell({
     root.addEventListener('dragover', (e) => e.preventDefault())
     root.addEventListener('drop', files, true)
     let stopReading: (() => void) | undefined
+    let quiet = true
+    const drawn = () => void command({ action: 'drawn', id }).catch(() => undefined)
     const off = bridge.output((key, text, start) => {
       if (key !== id) {
         return
@@ -142,10 +147,17 @@ export function Shell({
         stopReading?.()
         stopReading = followReading(term, start.agent)
       }
-      if (text) {
-        term.write(text)
-      }
+      quiet = false
+      // Only then comes the next part (terminal-feed.ts): a slow window never collects text.
+      term.write(text, drawn)
     })
+    // Nothing for ten seconds: an answer that was lost holds up nothing for longer.
+    const lost = setInterval(() => {
+      if (quiet) {
+        drawn()
+      }
+      quiet = true
+    }, 10000)
     term.onData((text) => {
       if (!terminalReply(text)) {
         copy.typed()
@@ -208,10 +220,13 @@ export function Shell({
       root.removeEventListener('paste', files, true)
       root.removeEventListener('drop', files, true)
       clearTimeout(timer)
+      clearInterval(lost)
       colors.disconnect()
       observer.disconnect()
       off()
       stopReading?.()
+      // Nothing more is kept for it: opened again it gets its whole text.
+      void command({ action: 'drawn', id, force: true }).catch(() => undefined)
       term.dispose()
       instance.current = null
       fitter.current = null

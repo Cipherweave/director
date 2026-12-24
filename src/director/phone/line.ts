@@ -21,6 +21,7 @@ type Said = {
   v?: number
   id?: string
   nonce?: string
+  again?: boolean
   name?: string
   rights?: LineState['rights']
   reason?: string
@@ -38,6 +39,7 @@ export function phoneLine(base: string, peer: Peer, key: CryptoKeyPair, name: st
   let current: AbortController | undefined
   let post = ''
   let secret = peer.secret
+  let nonce = ''
   let tries = 0
   let count = 0
   let heard = 0
@@ -99,13 +101,15 @@ export function phoneLine(base: string, peer: Peer, key: CryptoKeyPair, name: st
     if (m.t === 'line') {
       post = `${base}/line/${m.id}`
     } else if (m.t === 'nonce') {
-      if (m.v !== 1) {
+      if (m.v !== 3) {
         return finish('Open the link on the computer again.')
       }
-      say(await hello(key, { ...peer, secret }, String(m.nonce), name))
+      nonce = String(m.nonce)
+      say(await hello(key, { ...peer, secret }, nonce, name))
     } else if (m.t === 'wait') {
       on.spent()
-      const code = await linkCode({ ...peer, secret })
+      // Allowed before, and asked again: its link is long spent.
+      const code = await linkCode({ ...peer, secret: m.again ? nonce : secret })
       set({ state: 'waiting', code })
     } else if (m.t === 'welcome') {
       secret = undefined

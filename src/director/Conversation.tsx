@@ -18,6 +18,13 @@ import { Logo, Messages } from './Messages'
 export { Logo }
 /** Files added to a message that is not sent yet: they stay when the view switches. */
 const attached = new Map<string, File[]>()
+/** Messages on their way: one that is refused comes back into the box. */
+let sending = 0
+/** Both are nowhere else: they hold the window (window-memory.ts). */
+function markUnsent() {
+  const files = [...attached.values()].some((some) => some.length)
+  document.body.dataset.unsent = sending ? 'message' : files ? 'files' : ''
+}
 export type Edit = (next: string | ((now: string) => string)) => void
 
 export function Conversation({
@@ -42,6 +49,7 @@ export function Conversation({
   const [, redraw] = useState(0)
   const update = (next: File[]) => {
     attached.set(key, next)
+    markUnsent()
     redraw((n) => n + 1)
   }
   const box = useRef<HTMLTextAreaElement>(null)
@@ -120,6 +128,7 @@ export function Conversation({
     toEnd()
     // The box is free at once: what is typed while this one is on its way is the next message.
     const [text, sent] = [draft, files]
+    sending++
     update([])
     edit('')
     try {
@@ -134,6 +143,9 @@ export function Conversation({
       update([...sent, ...(attached.get(key) ?? [])])
       edit((now) => [text, now].filter(Boolean).join('\n'))
       fail(message(error))
+    } finally {
+      sending--
+      markUnsent()
     }
   }
   return (

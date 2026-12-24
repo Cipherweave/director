@@ -38,7 +38,8 @@ function windowsCommitHeadroomKB(info: MemoryInfo): number | null {
   return swapFree
 }
 
-function availableMemoryKB(platform: NodeJS.Platform, info: MemoryInfo): number | null {
+/** What is left for programs: on Windows also what its memory file still allows. */
+export function availableMemoryKB(platform: NodeJS.Platform, info: MemoryInfo): number | null {
   const physicalKB = availablePhysicalKB(platform, info)
   if (platform !== 'win32') {
     return physicalKB

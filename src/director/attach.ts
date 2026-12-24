@@ -22,7 +22,8 @@ export function attachable(view: View, others: View[], name = '', session = '') 
   if (!director || director.archived || director.closing) {
     throw new Error('Start a Director first.')
   }
-  if (!title || /[\r\n\u2028\u2029]/.test(title)) {
+  // Words from "You" are the person's own.
+  if (!title || /[\r\n\u2028\u2029]|^you$/i.test(title)) {
     throw new Error('Enter a name for the manager.')
   }
   // The same rule as "Continue Claude in this folder".

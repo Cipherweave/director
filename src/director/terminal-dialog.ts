@@ -96,7 +96,10 @@ export function terminalReply(text: string) {
     return true
   }
   const end = text.endsWith(`${esc}\\`) ? 2 : text.endsWith(String.fromCharCode(7)) ? 1 : 0
-  if (end === 2 && /^P>\|xterm\.js\([\w.-]+\)$/.test(body.slice(0, -end))) {
+  if (
+    end === 2 &&
+    /^P(?:>\|xterm\.js\([\w.-]+\)|[01]\$r[\d;:]*[\w \"]{0,3})$/.test(body.slice(0, -end))
+  ) {
     return true
   }
   return (
@@ -141,13 +144,18 @@ export function busyWatch(text: () => string) {
   }
 }
 
-/** A message as it may be typed into a terminal: one text, no control characters. */
+/** As it may stand in a terminal: a tab as spaces, and no other sign that is a key there. */
+export const typable = (text: string) =>
+  text
+    .replace(/\r\n?/g, '\n')
+    .replace(/\t/g, '    ')
+    // eslint-disable-next-line no-control-regex -- Why: exactly these are taken out.
+    .replace(/[\x00-\x09\x0b-\x1f\x7f-\x9f]/g, '')
+
+/** A message as it is typed into a terminal: one text, no control characters. */
 export function typedLine(text: string, images: boolean) {
-  const line = text.replace(/\r\n?/g, '\n')
-  if (
-    (!line.trim() && !images) ||
-    [...line].some((c) => (c !== '\n' && c.charCodeAt(0) < 32) || c.charCodeAt(0) === 127)
-  ) {
+  const line = typable(text)
+  if (!line.trim() && !images) {
     throw new Error('Open Terminal to enter this message.')
   }
   return line

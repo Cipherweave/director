@@ -319,7 +319,7 @@ func run(mode string, args []string) bool {
 				exited(pi.Process)
 			}
 			var code uint32
-			if w.GetExitCodeProcess(pi.Process, &code) == nil && (mode == "interactive" || code != 0) {
+			if w.GetExitCodeProcess(pi.Process, &code) == nil && tellsExit(mode, code) {
 				diagnostic("program exit", syscall.Errno(code))
 			}
 			w.TerminateJobObject(job, 1)
@@ -345,6 +345,12 @@ func run(mode string, args []string) bool {
 			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1-toolProcesses(all, pi.ProcessId)), "processes": rows, "heavy": steps, "heavyEnded": heavyEnded()})
 		}
 	}
+}
+
+// tellsExit: this owner ends with 1 whatever the program said, so the app reads the end of a command
+// (mode list) from this line, also a good one.
+func tellsExit(mode string, code uint32) bool {
+	return mode == "interactive" || mode == "list" || code != 0
 }
 
 // No console window may flash up for a question to the program.

@@ -5,10 +5,13 @@ import { SettingsPage } from './Settings'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Opening } from './Motion'
 import { Caption } from './Caption'
-import { command, bridge, message, send } from './client'
+import { command, bridge, message, report } from './client'
 import type { View } from './shared'
 import { Allow } from './Share'
+import { RemoteGuard } from './RemoteGuard'
+import { Visitors } from './Trust'
 import { Workspace } from './WorkspaceView'
+import { windowState } from './window-changes'
 
 import { held } from './mac-keys'
 import './base.css'
@@ -27,8 +30,10 @@ import './agents.css'
 import './remote.css'
 import './panel-size.css'
 
+const ask = () => command<Pick<View, 'folder' | 'error'>>({ action: 'view', after: 0 })
 function App() {
   const [view, show] = useState<View>()
+  const [updates] = useState(() => windowState(show, ask))
 
   const [error, fail] = useState('')
   const opts = view?.settings
@@ -85,10 +90,9 @@ function App() {
   }, [opts])
   useEffect(() => {
     // An update never takes a message away: while agents work they come all the time.
-    const off = bridge.subscribe(show)
-    void command<View>({ action: 'view' })
+    const off = bridge.subscribe(updates.take)
+    void ask()
       .then((v) => {
-        show(v)
         if (v.folder && v.error) {
           fail(v.error)
         }
@@ -100,13 +104,25 @@ function App() {
       off()
       window.removeEventListener('failure', handle)
     }
-  }, [])
+  }, [updates])
   // Only then comes the next one (one-at-a-time.ts): a slow window never collects views.
   useEffect(() => {
     if (view) {
-      send('drawn')
+      void command({ action: 'drawn', after: updates.have() }).catch(report)
     }
-  }, [view])
+  }, [view, updates])
+  // Nothing new for ten seconds: it says so, and gets the whole view if one was lost on the way.
+  useEffect(() => {
+    let last = -1
+    const timer = setInterval(() => {
+      const have = updates.have()
+      if (have === last) {
+        void command({ action: 'drawn', after: have, force: true }).catch(() => undefined)
+      }
+      last = have
+    }, 10000)
+    return () => clearInterval(timer)
+  }, [updates])
   useEffect(() => {
     const light = matchMedia('(prefers-color-scheme: light)')
     const sync = () =>
@@ -152,9 +168,12 @@ function App() {
           {error} ×
         </button>
       )}
-      <Workspace view={view} about={() => showSettings(true)} />
-      <Allow view={view} />
-      {settings && <SettingsPage view={view} close={() => showSettings(false)} />}
+      <RemoteGuard view={view}>
+        <Workspace view={view} about={() => showSettings(true)} />
+        <Allow view={view} />
+        <Visitors view={view} />
+        {settings && <SettingsPage view={view} close={() => showSettings(false)} />}
+      </RemoteGuard>
       {/* Last: the window takes what is drawn later as right, else the bar's drag area covers the buttons. */}
       <Caption />
     </>

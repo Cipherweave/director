@@ -3,6 +3,7 @@ import type { Entry } from './workspace'
 import type { BrowserWindow } from 'electron'
 import type { Command, Chat } from './shared'
 import { openLink } from './terminal'
+import { awaitTerminal, closeTerminal, openTerminal, toTerminal } from './terminal-feed'
 import { clip } from './clip'
 import { providerPath, windows } from './runtime'
 import { join, extname } from 'node:path'
@@ -17,7 +18,13 @@ import type { screenTail } from './screen-tail'
 
 const grid = terminalGrid()
 type Send = (c: Command, send: (data: string) => void) => void
-type Port = { agent: string; send: Send; text: () => string; history?: Promise<string> }
+type Port = {
+  agent: string
+  send: Send
+  text: () => string
+  redraw: () => void
+  history?: Promise<string>
+}
 const ports = new Map<string, Port>()
 export function programPort(
   key: string,
@@ -35,6 +42,7 @@ export function programPort(
   ports.set(key, {
     agent: node.id,
     text: tail.text,
+    redraw: guard.redraw,
     history:
       prior?.agent === node.id && size
         ? printedHistory(prior.text(), size, prior.history)
@@ -55,6 +63,7 @@ export function programPort(
     },
     close() {
       grid.close(key)
+      closeTerminal(key)
       ports.delete(key)
       fans.delete(key)
     }
@@ -122,19 +131,19 @@ export async function terminalCommand(c: Command, win: BrowserWindow, node?: Cha
   if (!port) {
     return
   }
-  const send = (text: string) => {
-    if (!win.isDestroyed()) {
-      win.webContents.send('terminal', c.id, text)
-    }
-  }
+  const send = (text: string) => toTerminal(c.id!, text)
   if (c.action === 'attach' && c.id) {
+    const waits = awaitTerminal(c.id)
     const history = await port.history
-    if (ports.get(c.id) !== port || win.isDestroyed()) {
+    if (!waits() || ports.get(c.id) !== port || win.isDestroyed()) {
       return
     }
     const size = grid.current(c.id)
     const prefix = history ? history + '\r\n'.repeat(size?.[1] ?? 24) : ''
-    win.webContents.send('terminal', c.id, prefix, { agent: port.agent, size })
+    const as = { agent: port.agent, size }
+    // After a cut it begins with the same history again.
+    const own = { text: () => prefix + port.text(), redraw: port.redraw }
+    openTerminal(win, c.id, own, { text: prefix, as })
     return watchTerminal(c.id, 'window', send)
   }
   if (c.action === 'size' && c.id) {

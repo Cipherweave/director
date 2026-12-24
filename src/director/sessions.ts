@@ -7,13 +7,18 @@ import { duringReload } from './handover-during'
 import { launcher } from './session-launch'
 import { cli, root, roleText } from './runtime'
 import { cancelStart } from './start-queue'
-import { add, tell, type Chat, type View, type Stored } from './shared'
+import { add, backInQueue, tell, type Chat, type View, type Stored } from './shared'
 import type { provider, Event } from './provider'
 import { workers } from './workers'
 import { sample } from './alerts'
 import { preflight as checkRuntime, verify, guidance } from './commands'
 import { executor } from './session-commands'
-import { unsentStart, enqueue, mustWait, nextQueued } from './queue'
+import { unsentStart, enqueue, mustWait, nextQueued, plainWords, typedNow } from './queue'
+import { doubtful } from './typed-before'
+import { keep, newMark, wordsOf, type By } from './inbox'
+import { typable } from './terminal-dialog'
+import { queueNews } from './news'
+import { quoted } from './quoted'
 import { toTask } from './starts'
 import { reopen, turnEnded } from './task'
 import { afterEnd, notices } from './notices'
@@ -22,6 +27,7 @@ import { noteCutOff } from './cut-off'
 import { reconnector } from './reconnect'
 export { root }
 type Client = ReturnType<typeof provider>
+type Next = { words?: string }
 export { makeChat } from './workers'
 export function sessions(
   view: View,
@@ -41,7 +47,8 @@ export function sessions(
     releaseChildren(view, n, update)
     Object.assign(n, { screen: undefined, ready: false, connectors: undefined })
     if (n.outgoing && !n.deferred) {
-      n.outgoing.failed = true
+      n.queued = backInQueue(n)
+      n.outgoing = undefined
     }
     settle(n, true)
     endPartial(n)
@@ -49,10 +56,20 @@ export function sessions(
     clients.get(n.id)?.stop()
     clients.delete(n.id)
     replies.delete(n.id)
-    const gone = { pending: undefined, connectors: undefined, coming: undefined }
+    const gone = { pending: undefined, coming: undefined, covered: undefined }
     Object.assign(n, { ...gone, ready: false, question: false })
   }
   const report = notices(view, update)
+  /** Whoever sent these is told that nobody knows whether they arrived. */
+  function unsure(n: Chat, list: { text: string; by?: By }[]) {
+    for (const { text, by } of list) {
+      const from = view.board.nodes.find((x) => x.id === by?.sender)
+      if (from) {
+        const what = `${quoted(n.name)} may not have your message ${quoted(text, 80)}: not confirmed.`
+        queueNews(from, `${what} It is not sent again. Ask before you repeat it.`, true)
+      }
+    }
+  }
   const probes = new Set<string>()
   const preflight = (ms?: number) => checkRuntime(view, probes, ms)
   function receive(n: Chat, e: Event) {
@@ -68,6 +85,7 @@ export function sessions(
     if (e.cleared) {
       tell(n, 'New conversation. The earlier one is saved.')
     }
+    unsure(n, [...(e.unsure ?? []), ...(e.lost === 'again' && n.outgoing ? [n.outgoing] : [])])
     reflect(view, n, e)
     if (n.interactive && n.agent === 'claude' && e.conversation && !e.say) {
       limits.refresh(view, clients, n.folder || view.folder)
@@ -124,11 +142,19 @@ export function sessions(
     update,
     tell: report.tell
   })
-  const deliver = (n: Chat) =>
-    nextQueued(n, !clients.has(n.id) || mustWait(n, swaps.has(n.id)), (q) =>
-      say(n, q.text, q.from, q.files)
+  const deliver = (n: Chat) => {
+    const inbox = clients.get(n.id)?.inbox
+    inbox?.flush()
+    unsure(n, doubtful(n))
+    nextQueued(
+      n,
+      // One for the inbox goes there, as long as there is one.
+      (q) => !clients.has(n.id) || (!!q.by && !!inbox?.takes()) || mustWait(n, swaps.has(n.id)),
+      (q) => say(n, q.text, q.from, q.files, q.by, q)
     )
-  function say(n: Chat, text: string, from = 'You', files: Stored[] = []) {
+  }
+  /** `by`: another agent says it, so the program gets it at once. `q`: it waited, maybe typed before. */
+  function say(n: Chat, text: string, from = 'You', files: Stored[] = [], by?: By, q?: Next) {
     if (n.closing || n.removed || n.helper) {
       throw new Error('This chat is read only.')
     }
@@ -137,33 +163,57 @@ export function sessions(
       return { queued: true }
     }
     const session = clients.get(n.id)
-    if (n.deferred || (session && mustWait(n, swaps.has(n.id)))) {
-      // Busy is not a dialog: the message waits and goes in at the next idle prompt.
-      enqueue(n, text, from, files)
+    if (by && !q && !files.length && session?.inbox?.takes()) {
+      reopen(n, from)
+      keep(n, text, from, by)
+      session.inbox.flush()
+      void saved?.()
       update()
+      return { queued: false }
+    }
+    by &&= { ...by, id: by.id ?? newMark() }
+    // An earlier one that is still to be typed goes first.
+    const later = !q && typedNow(n) && !!n.queued?.some((x) => !x.by || !session?.inbox?.takes())
+    if (n.deferred || (session && (later || mustWait(n, swaps.has(n.id))))) {
+      enqueue(n, text, from, files, n.interactive ? by : undefined)
+      deliver(n)
+      update()
+      void saved?.()
       return { queued: true }
     }
     n.reloadError = undefined
     reopen(n, from)
+    // Only the person's own words may be a command. An agent's say who sends them.
+    const words = !n.interactive
+      ? text
+      : (q?.words ??
+        typable(by ? wordsOf({ ...by, text }) : from === 'You' ? text : plainWords(text, from)))
     if (session) {
       session.ask(
         !n.interactive && !n.parent && view.draft
           ? [roleText(view.roles.director, view.folder), text].filter(Boolean).join('\n\n')
-          : text,
+          : words,
         files
       )
     } else {
-      launch(n, text, !view.draft || !!n.parent, files)
+      launch(n, words, !view.draft || !!n.parent, files)
     }
     Object.assign(n, { end: undefined, restored: false, retired: false, archived: false })
     n.held = n.cut = undefined
     if (n.interactive) {
-      n.outgoing = { text: text.replace(/\r\n?/g, '\n'), from, files }
-      if (n.coming !== 'queued') {
+      const at = Date.now()
+      n.outgoing = { text: text.replace(/\r\n?/g, '\n'), from, files, by, at }
+      if (words !== text) {
+        n.outgoing.words = words
+      }
+      // Typed while it works: it goes on working, on the map too.
+      if (n.coming !== 'queued' && n.state !== 'Working') {
         n.state = 'Waiting'
         n.line = 'Sending…'
       }
       update()
+      // On the disk at once: an app that is killed now must know of it.
+      void saved?.()
       return { queued: n.coming === 'queued' }
     }
     n.notes = n.computer = undefined

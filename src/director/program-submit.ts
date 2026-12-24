@@ -1,11 +1,18 @@
-import { bare, claudeBox, showsEndOf } from './claude-box'
+import { bare, claudeBox, otherBox, showsEndOf } from './claude-box'
 import { terminalDialog } from './terminal-dialog'
 import type { usageScreen } from './usage-screen'
+import { isTyped } from './unread'
 
 const quietMs = 700
 const maxWaitMs = 5000
 // A big chat just reopened draws a paste far later than that.
 const maxUnseenMs = 60000
+/** So long it waits for the input box before the message goes back to those that wait. */
+const maxClosedMs = 1500
+const confirmMs = 10000
+const lookAgainMs = 60
+/** Ctrl+S: Claude puts the words in its box aside and brings them back after the next Enter. */
+const ASIDE = '\x13'
 
 const inputBox = (screen: string) => claudeBox(screen)?.text ?? ''
 /**
@@ -15,8 +22,10 @@ const inputBox = (screen: string) => claudeBox(screen)?.text ?? ''
  */
 const dialogOn = (screen: string) => {
   const box = claudeBox(screen)
-  return terminalDialog(box ? box.below : screen)
+  return box && otherBox(box) ? 'list of sessions' : terminalDialog(box ? box.below : screen)
 }
+/** What must stand still before Enter: the box alone, the rows around it move while Claude works. */
+const look = (screen: string) => claudeBox(screen)?.text ?? screen
 
 export function claudeSubmission(
   parser: ReturnType<typeof usageScreen>,
@@ -24,7 +33,15 @@ export function claudeSubmission(
   allowed: () => boolean,
   report: (state: 'sending' | 'unsent', reason: string) => void,
   record: (reason: string) => void,
-  entered: () => void
+  entered: () => void,
+  /** All output is drawn, nothing is asked, and the box is there if the program may be at work. */
+  open: () => boolean,
+  /** Not typed after all: it waits again, for the box or for words that cannot be put aside. */
+  back: (over: false | 'box' | 'words') => void,
+  /** Notes how long the saved chat is. Nothing is typed before that is known. */
+  place?: () => Promise<void>,
+  /** The person has begun a line in Terminal, whether or not Claude has drawn it. */
+  begun = () => false
 ) {
   let draft:
     | {
@@ -38,11 +55,13 @@ export function claudeSubmission(
         empty: boolean
         /** Enter was pressed on it: from then on it is never typed a second time. */
         sent?: boolean
-        /** Enter was pressed on this try. */
-        entered?: boolean
         /** The person typed into the terminal while it stood there: only they may send it now. */
         touched?: boolean
-        phase: 'typing' | 'confirming' | 'failed' | 'invalid'
+        since: number
+        /** When the person's own half typed words were put aside for it. */
+        aside?: number
+        /** `opening`: nothing of it is typed yet. */
+        phase: 'opening' | 'typing' | 'confirming' | 'failed' | 'invalid'
       }
     | undefined
   let lastScreen = ''
@@ -59,7 +78,20 @@ export function claudeSubmission(
     draft = undefined
     lastScreen = ''
   }
+  /** Nothing of it was typed: it goes back whole. */
+  function giveBack(over: false | 'box' | 'words') {
+    clear()
+    back(over)
+  }
   function fail(reason: string, invalid = true, touched = false) {
+    if (draft?.phase === 'opening') {
+      return touched ? undefined : giveBack(false)
+    }
+    if (draft?.phase === 'confirming') {
+      // Enter was pressed on it: only its receipt, or the box later, says what became of it.
+      draft.touched ||= touched
+      return
+    }
     if (draft && touched) {
       draft.touched = true
     }
@@ -109,38 +141,34 @@ export function claudeSubmission(
       (box.startsWith(draft.prefix) || /^\[Pasted text\b/.test(box) || (draft.empty && !!typedIn()))
     )
   }
-  /**
-   * The box holds our whole text and nothing else, read from the screen now. Whatever happened
-   * while it was typed (a hook, a turn the program began by itself), Enter then sends only ours.
-   */
-  function exact(screen: string) {
-    // Without the program's own faint example, which an empty box may show.
+  /** The words of the person that were put aside for ours are back. */
+  const theirs = (text: string) => !draft?.empty && text.trim() === draft?.before.trim()
+  /** Nothing of ours stands in the box. */
+  function gone(screen: string) {
     const box = claudeBox(parser.solid())
-    if (!draft || draft.images.length || !box || !bare(draft.caption)) {
-      return false
-    }
-    const pasted = /^\[Pasted text #\d+[^\]]*\]$/.test(box.text.trim()) && draft.empty
-    return bare(box.text) === bare(draft.caption) || pasted || endShown(screen)
+    const mine = (text: string) =>
+      bare(text).includes(bare(draft!.caption)) ||
+      (/\[(?:Pasted text|Image) #\d+/.test(text) && !theirs(text))
+    return !!draft && !!box && !mine(box.text) && !endShown(screen)
   }
-  /** Ours to send again: nobody typed into the terminal, and the box shows our own text. */
+  /** Ours to send again: nobody typed into the terminal, and the box shows our text and only that. */
   function ours(screen: string) {
-    if (!draft || draft.touched) {
+    const failed = draft?.phase === 'failed' && matches(screen)
+    if (!draft || draft.touched || (!failed && (draft.images.length || !bare(draft.caption)))) {
       return false
     }
-    return exact(screen) || (draft.phase === 'failed' && matches(screen))
+    const text = typedIn() ?? ''
+    const pasted = /^\[Pasted text #\d+[^\]]*\]$/.test(text) && !theirs(text)
+    return failed || bare(text) === bare(draft.caption) || pasted || endShown(screen)
   }
-  /** Typed, and the box still looks as it did before. */
-  const unseen = (screen: string) =>
-    !draft?.images.length && (inputBox(screen) === draft?.before || !typedIn()) && !matches(screen)
   function enter() {
     if (draft?.phase !== 'typing') {
       return
     }
     const screen = parser.text()
-    if (allowed() && !dialogOn(screen) && (screen !== lastScreen || unseen(screen))) {
-      // A busy computer: the text has not reached the screen yet. The deadline still stands.
-      lastScreen = screen
-      waitForQuiet(matches(screen) ? quietMs : 100)
+    if (allowed() && !dialogOn(screen) && look(screen) !== lastScreen) {
+      lastScreen = look(screen)
+      waitForQuiet()
       return
     }
     if (!allowed() || dialogOn(screen) || !matches(screen)) {
@@ -148,12 +176,9 @@ export function claudeSubmission(
       return
     }
     clearTimeout(deadline)
-    draft.phase = 'confirming'
     record('verified return')
-    draft.sent = draft.entered = true
     write({ data: '\r' })
-    timeout = setTimeout(() => fail('no UserPromptSubmit in 10 seconds', false), 10000)
-    entered()
+    sent()
   }
   function pasteNext() {
     if (!draft || !allowed() || dialogOn(parser.text())) {
@@ -167,65 +192,130 @@ export function claudeSubmission(
     }
     write({ data: `\x1b[200~${text}\x1b[201~` })
   }
-  function waitForQuiet(ms = quietMs) {
+  function waitForQuiet() {
     clearTimeout(quiet)
-    quiet = setTimeout(enter, ms)
+    quiet = setTimeout(enter, quietMs)
   }
   function arm() {
-    lastScreen = parser.text()
-    const late = () => fail('screen not quiet in 5 seconds', false)
-    deadline = setTimeout(() => {
-      // Nothing of it shows yet: it is not gone, only not drawn. Saying "unsent" now would
-      // end a reload, and leave the text to appear later with nobody to send it.
-      if (unseen(parser.text())) {
-        deadline = setTimeout(late, maxUnseenMs - maxWaitMs)
-      } else {
-        late()
-      }
-    }, maxWaitMs)
+    lastScreen = look(parser.text())
+    deadline = setTimeout(() => fail('screen not quiet in 5 seconds', false), maxWaitMs)
     report('sending', 'awaiting UserPromptSubmit')
     waitForQuiet()
+  }
+  /** Enter was pressed. Without a word of a hook what the box shows decides (`failed`). */
+  function confirm(ms = confirmMs, total = confirmMs) {
+    const before = parser.text()
+    clearTimeout(timeout)
+    timeout = setTimeout(() => {
+      if (!draft) {
+        return
+      }
+      // Not one row changed: a big chat just reopened draws nothing yet, so this says nothing.
+      // And a command that left the box may wait in Claude's own queue until its turn is over.
+      const waits = parser.text() === before && !typedIn() && total < maxUnseenMs
+      if (waits || (draft.caption.startsWith('/') && !ours(parser.text()))) {
+        confirm(ms, total + ms)
+      } else {
+        draft.phase = 'failed'
+        report('unsent', 'no UserPromptSubmit in 10 seconds')
+      }
+    }, ms)
+  }
+  function sent() {
+    draft!.phase = 'confirming'
+    draft!.sent = true
+    confirm()
+    entered()
+  }
+  /**
+   * Text goes in as one single write with its Enter, and with Ctrl+S before it if the person's own
+   * words stand there: what they type meanwhile can then never be sent along.
+   */
+  function type() {
+    if (draft?.phase !== 'opening') {
+      return
+    }
+    const box = claudeBox(parser.text())
+    const free = open() && !dialogOn(parser.text())
+    // Claude takes keys in their order: what it has not drawn yet is put aside all the same.
+    const words = typedIn() || (!draft.aside && !box?.stashed && begun())
+    const images = draft.images.length > 0
+    if (!free || (words && (box?.stashed || (images && draft.aside)))) {
+      if (Date.now() - (draft.aside ?? draft.since) > (draft.aside ? maxWaitMs : maxClosedMs)) {
+        giveBack(free ? 'words' : 'box')
+      } else {
+        quiet = setTimeout(type, lookAgainMs)
+      }
+      return
+    }
+    if (words && !draft.aside) {
+      record('words in the box put aside')
+      draft.aside = Date.now()
+      if (images) {
+        write({ data: ASIDE })
+        quiet = setTimeout(type, lookAgainMs)
+        return
+      }
+    }
+    draft.before = inputBox(parser.text())
+    draft.empty = !words
+    if (images) {
+      draft.phase = 'typing'
+      arm()
+      clearTimeout(quiet)
+      pasteNext()
+      return
+    }
+    report('sending', 'awaiting UserPromptSubmit')
+    record('typed with its return')
+    write({ data: `${words ? ASIDE : ''}\x1b[200~${draft.caption}\x1b[201~\r` })
+    sent()
   }
   return {
     start(text: string, images: string[] = []) {
       const chars = Array.from(images.length ? text.trimStart() : text)
-      if (images.length && (!parser.paste() || inputBox(parser.text()).includes('[Image #'))) {
+      if (images.length && !parser.paste()) {
         throw new Error('Check the image input in Terminal before sending.')
       }
-      const paste = chars.length > 200 || text.includes('\n')
       draft = {
         images,
         pasted: 0,
         caption: text,
         prefix: chars.slice(0, 20).join(''),
-        before: inputBox(parser.text()),
-        empty: typedIn() === '',
-        phase: 'typing'
+        before: '',
+        empty: true,
+        since: Date.now(),
+        phase: 'opening'
       }
-      arm()
-      if (images.length) {
-        clearTimeout(quiet)
-        pasteNext()
-        return
+      const mine = draft
+      if (place) {
+        void place().then(() => {
+          if (draft === mine) {
+            mine.since = Date.now()
+            type()
+          }
+        })
+      } else {
+        type()
       }
-      write({ data: paste ? `\x1b[200~${text}\x1b[201~` : text })
     },
+    /** Our whole text stands in the box, and only that: Enter once more. */
     retry() {
       const screen = parser.text()
       const stuck = draft?.phase === 'failed' || draft?.phase === 'invalid'
       if (!stuck || !allowed() || dialogOn(screen) || !ours(screen)) {
         throw new Error('Check the text in Terminal. Nothing was sent.')
       }
-      draft!.phase = 'typing'
-      draft!.entered = false
-      stopTimers()
-      arm()
+      report('sending', 'awaiting UserPromptSubmit')
+      record('verified return')
+      write({ data: '\r' })
+      sent()
     },
     inspect() {
       if (draft?.phase === 'typing') {
         const screen = parser.text()
-        if (screen !== lastScreen) {
-          lastScreen = screen
+        if (look(screen) !== lastScreen) {
+          lastScreen = look(screen)
           if (draft.images.length && !draft.captionSent) {
             if (caption(screen) !== '') {
               return
@@ -246,14 +336,10 @@ export function claudeSubmission(
     },
     clear,
     fail,
-    /**
-     * The program says a turn began. With our text not yet entered, or still standing in the box,
-     * that is another turn (a wake note), no receipt: our text stays ours and goes in afterwards.
-     */
+    /** A turn began. With other words, or before anything of ours was typed, it is not ours. */
     receipt(prompt?: string) {
-      const theirs = prompt !== undefined && prompt.trim() !== draft?.caption.trim()
-      const waits = !draft?.entered || (theirs && exact(parser.text()))
-      if (!waits || draft?.touched || (prompt !== undefined && !theirs)) {
+      const text = draft && draft.phase !== 'opening' ? draft.caption : undefined
+      if (text !== undefined && (prompt === undefined || isTyped(prompt, { text }))) {
         clear()
       }
     },
@@ -261,8 +347,17 @@ export function claudeSubmission(
     /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
     failed: () =>
       draft && (draft.phase === 'failed' || draft.phase === 'invalid')
-        ? { ours: ours(parser.text()), sent: !!draft.sent }
+        ? {
+            ours: ours(parser.text()),
+            sent: !!draft.sent,
+            gone: gone(parser.text())
+          }
         : undefined,
-    active: () => !!draft
+    active: () => !!draft,
+    /** Some of it may stand in the box. */
+    typed: () => !!draft && draft.phase !== 'opening',
+    gone: () => gone(parser.text()),
+    /** Words in the box that cannot be put aside, because others already are. */
+    stashed: () => !!claudeBox(parser.text())?.stashed
   }
 }

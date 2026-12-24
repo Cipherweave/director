@@ -280,6 +280,7 @@ export function provider(
   }
   return {
     token,
+    inbox: undefined,
     screen: undefined,
     ask,
     stop,

@@ -11,7 +11,15 @@ import { closeTerminal, launchProgram } from './runtime'
 import { statusContext } from './usage'
 import { terminalContent } from './upload'
 import { options } from './program-options'
-import { ASKS, restoreHistory, remember, tool, transcript, type Hook } from './program-events'
+import {
+  ASKS,
+  restoreHistory,
+  remember,
+  tool,
+  transcript,
+  transcriptPath,
+  type Hook
+} from './program-events'
 import { replies } from './program-replies'
 import { promptOrigin } from './prompt-origin'
 import { drafts } from './growing'
@@ -22,6 +30,9 @@ import { programPort } from './program-io'
 import { jobRows } from '../main/memory/map-computer'
 import { childSession, programObserver } from './program-observe'
 import { handing } from './hand-in'
+import { inbox } from './inbox'
+import { commandIn, isTyped, lengthOf, notThere, rowsFrom, stillUnread, type Place } from './unread'
+import { settleTyped } from './typed-before'
 import { uncovers } from './resume'
 import { codexReviews } from './codex-review'
 import { subagentRoom } from './subagent-room'
@@ -41,6 +52,23 @@ export function program(
   autoReview?: boolean
 ) {
   const [token, screen, id] = [randomUUID(), randomUUID(), resume || randomUUID()]
+  const claude = node.agent === 'claude'
+  const saved = (p: Omit<Place, 'bytes'>) =>
+    transcriptPath(node, folder, { session_id: p.session, transcript_path: p.path })
+  /** The saved chat of its conversation as it is now. One that is not written yet is empty. */
+  async function place(): Promise<Place | undefined> {
+    const chat = claude ? node.transcript : undefined
+    const path = chat && (await saved(chat).catch(notThere))
+    return chat && { ...chat, bytes: path ? await lengthOf(path) : 0 }
+  }
+  async function rows(from: Place, wanted?: (line: string) => boolean) {
+    const path = await saved(from).catch(notThere)
+    return path ? rowsFrom(path, from.bytes, wanted) : []
+  }
+  /** Before this place Claude had read everything that this program gave it. */
+  let read: Place | undefined
+  /** Where the last words were typed. */
+  let typed: Place | undefined
   const report = terminalReport(node, folder, token, id)
   const child = launchProgram(
     folder,
@@ -76,7 +104,27 @@ export function program(
     () => closed || child.stdout.readableLength > 0,
     record,
     node.agent,
-    !!node.parent
+    !!node.parent,
+    {
+      /** What is typed next stands behind this. A disk that does not answer holds nothing up. */
+      async place(ours = true) {
+        // An earlier place would take the row of an earlier command for that of this one.
+        typed = undefined
+        const late = new Promise<undefined>((done) => setTimeout(() => done(undefined), 2000))
+        typed = await Promise.race([place(), late]).catch(() => undefined)
+        if (ours && node.outgoing) {
+          node.outgoing.in = typed
+        }
+      },
+      async taken() {
+        const [o, from] = [node.outgoing, typed]
+        const all = o && from ? await rows(from) : []
+        const own = all.find((r) => r.as === 'queued' && (!r.text || isTyped(r.text, o!)))
+        return own && node.outgoing === o ? own.text || (o!.words ?? o!.text) : undefined
+      },
+      command: async () =>
+        typed && commandIn(await rows(read?.session === typed.session ? read : typed), typed.bytes)
+    }
   )
   const [tail, uncover] = [screenTail(), uncovers(node, () => !closed && receive({}))]
   const port = programPort(screen, guard, tail, node)
@@ -97,13 +145,45 @@ export function program(
   const reviewer = node.agent === 'codex' ? codexReviews(node, folder) : undefined
   const asked = promptOrigin(node, folder, receive, () => closed)
   const draft = drafts(receive)
-  let turn: { prompt?: string; id?: string } | undefined
-  const handed = handing(node, folder, record, () => !closed && receive({ handed: true }))
+  // Every message of the turn: Claude takes more in while it works.
+  let turn: { prompts: string[]; id?: string } | undefined
+  // Claude takes everything at once. What waits for Codex goes in after a step of its work.
+  const handed =
+    node.agent === 'codex'
+      ? handing(node, folder, record, () => !closed && receive({ handed: true }))
+      : undefined
+  const box = claude
+    ? inbox(
+        node,
+        {
+          place,
+          rows,
+          write: (frame) => !closed && void child.stdin.write(`${JSON.stringify(frame)}\n`),
+          bypass: guard.bypass
+        },
+        !!task,
+        (unsure) => !closed && receive({ handed: true, unsure })
+      )
+    : undefined
   const off = register(token, (f) =>
     f.hook_event_name === 'DirectorWait'
       ? Promise.resolve(turns?.wait?.(f))
       : handleHook(f).finally(guard.check)
   )
+  /** Which of these Claude still has in its own queue as a turn ends with these words. */
+  const unread = async <T extends { prompt: string }>(taken: T[], answer: string) =>
+    read ? stillUnread(() => rows(read!), taken, answer.trim()).catch(() => []) : []
+  /** What the last program was given and never read, because it ended, goes in again, first. */
+  async function lostWith(f: Hook) {
+    const last = node.transcript ?? { session: f.session_id, path: f.transcript_path ?? '' }
+    const cursor = node.transcriptCursor
+    const from = { ...last, bytes: cursor?.session === last.session ? cursor.bytes : 0 }
+    // One begun anew knows none of it.
+    const unsure = await settleTyped(node, resume ? rows : () => Promise.resolve([]), from, began)
+    if (unsure.length) {
+      receive({ unsure })
+    }
+  }
   /** Its conversation, also to the host: that one belongs to this program alone. */
   function follow(session: string) {
     void (session !== conversation && child.stdin.write(`${JSON.stringify({ chat: session })}\n`))
@@ -148,10 +228,14 @@ export function program(
         : undefined
       node.history = undefined
       node.transcriptCursor = undefined
-      handed.forget()
+      handed?.forget()
       asked.forget()
-      turn = undefined
-      said.start(undefined, f.session_id)
+      // Messages typed after the command are read in the new conversation, with no hook of their own.
+      const next = [...(node.unread ?? []).map((u) => u.prompt), ...(box?.open() ?? [])]
+      turn = next.length ? { prompts: next } : undefined
+      read = node.transcript && { ...node.transcript, bytes: 0 }
+      said.start(next, f.session_id)
+      box?.hook(f)
       receive({ conversation, context: 0, cleared: true })
       guard.event(name)
       return role
@@ -176,10 +260,26 @@ export function program(
       return
     }
     follow(f.session_id)
+    // Its question comes on the screen at this moment: from here on nothing is typed into it.
+    const menu =
+      node.agent === 'claude' &&
+      (name === 'PermissionRequest' ||
+        (name === 'PreToolUse' &&
+          !f.agent_id &&
+          ['AskUserQuestion', 'ExitPlanMode'].includes(f.tool_name ?? '')))
+    if (menu) {
+      guard.event('PermissionRequest')
+    }
     await subRoom.hook(f)
+    if (name === 'SessionStart' && !started && claude) {
+      await lostWith(f).catch(() => undefined)
+    }
     if (f.transcript_path && !f.agent_id) {
       node.transcript = { session: f.session_id, path: f.transcript_path }
     }
+    // What stood in the queue of the program before went with it.
+    read ??= await place().catch(() => undefined)
+    const another = box?.hook(f)
     if (name === 'SessionStart' || name === 'Stop') {
       await countCompactions(node, folder, f).catch(() => undefined)
       if (closed) {
@@ -205,17 +305,46 @@ export function program(
     } else if (name === 'SubagentStart' || name === 'SubagentStop') {
       return
     } else if (name === 'UserPromptSubmit') {
-      await handed.settle(f)
+      // Claude says it as soon as it takes the words in: at work the turn it is on goes on.
+      const during = !!turn && node.agent === 'claude' && guard.busy()
+      if (!during) {
+        await handed?.settle(f)
+      }
       if (node.reloading) {
         receive({ received: f.prompt ?? '' })
       }
-      turn = { prompt: f.prompt, id: f.turn_id }
-      said.start(f.prompt, f.session_id)
-      await asked.heard(f)
-      guard.event(name, f.prompt)
-      return !closed && !f.agent_id ? turns?.start(f) : undefined
+      const taken = f.prompt ? [f.prompt] : []
+      if (during) {
+        turn!.prompts.push(...taken)
+        taken.forEach(said.also)
+      } else {
+        turn = { prompts: taken, id: f.turn_id }
+        said.start(taken, f.session_id)
+      }
+      await asked.heard(f, guard.entered, another)
+      // Ours is still on its way: a prompt without its words was another.
+      guard.event(another ? 'InboxPrompt' : name, f.prompt ?? (node.outgoing && ''))
+      if (during && !closed) {
+        // No state changed that would ask for the next one of several.
+        receive({})
+      }
+      return !closed && !f.agent_id && !during ? turns?.start(f) : undefined
     } else if (name === 'Stop') {
-      await handed.settle(f)
+      await handed?.settle(f)
+      const over = f.last_assistant_message ?? ''
+      const end = await place().catch(() => undefined)
+      const [left, open] = await Promise.all([
+        unread(node.unread ?? [], over),
+        unread(turn?.prompts.map((prompt) => ({ prompt })) ?? [], over)
+      ])
+      node.unread = left.length ? left : undefined
+      // As long as a command is followed, the rows of all that wait before it are needed.
+      if (end && !left.length && !open.length && !guard.held()) {
+        // One that goes in at this moment stands before the end, and its hook comes later.
+        const going = [node.outgoing, ...(node.sent ?? [])].flatMap((s) => s?.in ?? [])
+        const same = going.filter((p) => p.session === end.session).map((p) => p.bytes)
+        read = { ...end, bytes: Math.min(end.bytes, ...same) }
+      }
       if (!turn) {
         // A turn the program began by itself (a finished helper woke it) still ends here.
         record('turn ended without a prompt of ours')
@@ -228,7 +357,8 @@ export function program(
         record('ignored: no matching turn')
         return
       }
-      const submitted = turn.prompt
+      const submitted = turn.prompts
+      const next = trouble ? [] : open.map((o) => o.prompt)
       turn = undefined
       const reply = await transcript(node, folder, f, submitted).catch(() => undefined)
       if (closed) {
@@ -239,6 +369,14 @@ export function program(
       }
       turns?.end?.()
       const answer = f.last_assistant_message ?? reply?.at(-1)?.text
+      if (next.length) {
+        // Claude goes on at once with what was typed while it wrote: nothing has ended.
+        record(`${next.length} message still to read: the turn goes on`)
+        turn = { prompts: next }
+        said.start(next, f.session_id)
+        receive({ ended: { answer } })
+        return
+      }
       receive({ done: true, trouble, ended: { answer } })
     } else if (name === 'PreToolUse' || name.startsWith('PostToolUse')) {
       // A sub agent edits for the row it belongs to. Its steps are no turn of the chat, which may
@@ -252,9 +390,11 @@ export function program(
       }
       if (!closed) {
         receive(tool(f))
-        guard.event(name)
+        if (!menu) {
+          guard.event(name)
+        }
         if (name.startsWith('PostToolUse')) {
-          return [handed.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
+          return [handed?.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
         }
       }
       return
@@ -271,10 +411,12 @@ export function program(
     if (reviewed && f.agent_id) {
       return
     }
-    guard.event(reviewed ? 'AutoReview' : name)
+    if (!menu) {
+      guard.event(reviewed ? 'AutoReview' : name)
+    }
   }
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (!relayedHook(line, token, child.stdin, closed)) {
+    if (!relayedHook(line, token, child.stdin, closed) && !box?.line(line)) {
       seen.lineReceived(line, child.pid ?? 0, report, record)
     }
   })
@@ -285,6 +427,7 @@ export function program(
     closed = true
     subRoom.close()
     seen.stop()
+    box?.stop()
     guard.close()
     port.close()
     off()
@@ -307,6 +450,7 @@ export function program(
   return {
     screen,
     token,
+    inbox: box,
     stop,
     ask(text: string, files: Stored[] = []) {
       const input = terminalContent(text, files, folder, node.agent === 'claude')

@@ -20,3 +20,20 @@ func TestLongMultilingualPrompt(t *testing.T) {
 		t.Fatal("oversized prompt must be marked without sending its text")
 	}
 }
+
+func TestLongPromptNamesTheMessageItIs(t *testing.T) {
+	long := strings.Repeat("a long line\n", 5000)
+	tag := "<cross-session-message from-name=\"Maya\">\nFrom the Director you report to (message 0a1b2c3d):\n" + long
+	for prompt, want := range map[string]any{
+		tag: "0a1b2c3d",
+		"Another Claude session sent a message:\n" + tag: "0a1b2c3d",
+		long + tag: nil,
+		long:       nil,
+	} {
+		data, err := hookData(map[string]any{}, prompt)
+		var got map[string]any
+		if err != nil || json.Unmarshal(data, &got) != nil || got["prompt_omitted"] != true || got["prompt_message"] != want {
+			t.Errorf("%.40q: %v", prompt, got["prompt_message"])
+		}
+	}
+}

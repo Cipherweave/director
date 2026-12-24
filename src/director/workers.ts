@@ -5,6 +5,7 @@ import { controls, managerNamed } from './control'
 import { effortFor, namedModel, startModel } from './model-choices'
 import { randomUUID } from 'node:crypto'
 import { ASK, HAND_IN, settleTasks } from './task'
+import type { By } from './inbox'
 import { firstTasks } from './first-task'
 import { inTerminal, presetFolder } from './preferences'
 import type { notices } from './notices'
@@ -21,6 +22,7 @@ import { keeper, shownIn } from './receipts'
 import { codexWaker } from './codex-waker'
 import { transcriptPath } from './program-events'
 import { quoted } from './quoted'
+import { plainWords } from './queue'
 import type { provider } from './provider'
 import type { flags } from './commands'
 
@@ -50,7 +52,7 @@ export function workers(
     files?: Stored[],
     force?: boolean
   ) => void,
-  say: (node: Chat, text: string, from?: string) => { queued: boolean },
+  say: (node: Chat, text: string, from?: string, files?: [], by?: By) => { queued: boolean },
   close: (n: Chat) => void,
   changing: (id: string) => boolean,
   reload: (n: Chat) => unknown,
@@ -82,7 +84,7 @@ export function workers(
       n.task.at = n.start
     }
     if (n.interactive) {
-      n.outgoing = said
+      n.outgoing = { ...said, words: spec, at: n.start }
     } else {
       add(n, said.text, said.from)
     }
@@ -112,6 +114,8 @@ export function workers(
     if (
       !name?.trim() ||
       /[\r\n\u2028\u2029]/.test(name) ||
+      // Words from "You" are the person's own.
+      /^you$/i.test(name.trim()) ||
       !text?.trim() ||
       !agent ||
       !view.available.includes(agent)
@@ -165,13 +169,14 @@ export function workers(
     worker.interactive = inTerminal(view.settings)
     worker.kept = keep
     const from = manual ? 'You' : actor.name
+    const words = manual ? text : plainWords(text, from)
     if (keep) {
-      Object.assign(worker, { brief: text, first: { text, at: Date.now() } })
+      Object.assign(worker, { brief: text, first: { text: words, at: Date.now() } })
     } else {
       // Its commits stay in the project when a worktree goes; a file the task named would not.
       const own =
         'You can take your own git worktree if you need one; use the same one for every step. Commit your work there on a branch and remove that worktree, both before you hand in. Leave everything the task names or asks for, however large. Of large temporary folders only those that were your own idea go too.'
-      const spec = `${text}\n\n${own}\n\nWhen it is finished: ${HAND_IN}`
+      const spec = `${words}\n\n${own}\n\nWhen it is finished: ${HAND_IN}`
       worker.task = { state: 'open', at: worker.start, wish: { spec, text, from } }
     }
     const force = manual && (request.force || view.settings?.force)
@@ -224,7 +229,8 @@ export function workers(
     changing,
     remove,
     finish: end.finish,
-    reload
+    reload,
+    saved
   })
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
     if (op === 'worker-start' || op === 'manager-start') {
@@ -294,9 +300,10 @@ export function workers(
     firstTasks(view.board.nodes, Date.now(), {
       tell: report.tell,
       again: (n, text) => {
-        const { outgoing } = n
+        const { outgoing, queued } = n
         close(n)
-        n.outgoing = outgoing && { ...outgoing, failed: undefined }
+        // It goes in with the start again, so it does not wait as well.
+        Object.assign(n, { queued, outgoing: outgoing && { ...outgoing, failed: undefined } })
         tell(n, 'Its program did not take the task. Started once more.')
         launch(n, text)
         update()

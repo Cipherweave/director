@@ -1,12 +1,21 @@
 /* eslint-disable max-lines -- Why: one state machine decides when a terminal may be typed into; split up, its flags would be shared by files that must change together. */
+import { bare } from './claude-box'
 import { claudeSubmission } from './program-submit'
 import { codexSubmission } from './codex-submit'
 import { usageScreen, observeBanner } from './usage-screen'
-import { busyWatch, startQuestion, terminalReply, typedLine } from './terminal-dialog'
+import { busyWatch, startQuestion, terminalReply, typable, typedLine } from './terminal-dialog'
 import { rest, restingAt, running, screenReads } from './idle-prompt'
 import { newSize, screenReport } from './screen-report'
+import type { CommandRow } from './unread'
 import type { Command, Program } from './shared'
 import type { Event } from './provider'
+
+/** So long the box is gone before that is a menu: one that can be read, or any other. */
+const MENU = 400
+const GONE = 5000
+/** After that a command that left no trace is asked about, and so long Claude is given to answer. */
+const SILENT = 20000
+const CALM = 3000
 
 export function programScreen(
   initial: string,
@@ -15,7 +24,14 @@ export function programScreen(
   unread: () => boolean,
   record: (reason: string) => void,
   agent: Program = 'claude',
-  unwatched = false
+  unwatched = false,
+  /** Its saved chat: how long it is before something is typed, and what it says of a command. */
+  chat?: {
+    place?: (ours?: boolean) => Promise<void>
+    command: () => Promise<CommandRow>
+    /** The words typed last, once they stand in Claude's own queue. */
+    taken?: () => Promise<string | undefined>
+  }
 ) {
   const parser = usageScreen()
   parser.resize(80, 24)
@@ -24,7 +40,7 @@ export function programScreen(
     question = false,
     manual = false,
     begun = false,
-    slash = false,
+    slash = '',
     local = false,
     closed = false,
     screenSeen = false,
@@ -63,30 +79,236 @@ export function programScreen(
     pause.unref?.()
   }
   let stale: ReturnType<typeof setTimeout> | undefined
-  const submit = agent === 'claude' ? claudeSubmission : codexSubmission
-  const outbound: ReturnType<typeof claudeSubmission> | ReturnType<typeof codexSubmission> = submit(
-    parser,
-    write,
-    () => !closed && !!idle && !working && !manual && !question && !pending(),
-    (next, reason) => {
-      report(next, reason)
-      // A still screen says nothing new: the wait for rest starts again, or it would never end.
-      if (next === 'unsent') {
-        still.watch(true)
+  const claude = agent === 'claude'
+  // Something stands over Claude's input box: a message waits until the box is back.
+  let covered: false | 'box' | 'words' = false
+  /**
+   * A command of Claude itself, sent from Chat (`ours`) or typed in Terminal, from its Enter until it
+   * has run for certain: what is typed before that could answer the menu it opens. `calm`: no other
+   * turn was at work then or since. `asked`: the last resort was begun, and `drew`: it drew since.
+   */
+  let command:
+    | {
+        line: string
+        ours: boolean
+        at: number
+        from: number
+        calm: boolean
+        menu?: number
+        asked?: number
+        drew?: number
       }
-    },
-    record,
-    () => {
-      // Local commands can open a menu without firing UserPromptSubmit.
-      if (slash) {
-        slash = false
-        outbound.clear()
-        manual = true
-        local = true
-        report('idle', 'terminal command')
+    | undefined
+  let following: ReturnType<typeof setTimeout> | undefined
+  /** Typed in Terminal since the last Enter there, and what was drawn before the last key. */
+  let keys = ''
+  let keyed: number | undefined
+  function told(next: 'sending' | 'unsent', reason: string) {
+    // Typing changes nothing about a turn at work or an open question.
+    if (question || (next === 'sending' && working)) {
+      record(reason)
+    } else {
+      report(next, reason)
+    }
+    // A still screen says nothing new: the wait for rest starts again, or it would never end.
+    if (next === 'unsent') {
+      still.watch(true)
+    }
+  }
+  const outbound: ReturnType<typeof claudeSubmission> | ReturnType<typeof codexSubmission> = claude
+    ? claudeSubmission(
+        parser,
+        write,
+        // Never Enter while a question is open: it could become the answer.
+        () => !closed && !question && !pending(),
+        told,
+        record,
+        () => {
+          // A command of Claude itself may run without a word of a hook.
+          if (slash) {
+            hold(slash, true)
+            slash = ''
+          } else {
+            following = setTimeout(() => void queued(), 600)
+          }
+        },
+        boxFree,
+        (over) => {
+          record(over ? 'input box covered: the message waits' : 'not typed: the message waits')
+          covered = over
+          receive({ lost: 'once', ...(over ? { covered: true } : {}) })
+          // Some keys change nothing on the screen: asked to draw, Claude says that it is through.
+          if (over && keyed === revision) {
+            redraw()
+          }
+          check()
+        },
+        chat?.place,
+        () => !!keys
+      )
+    : codexSubmission(
+        parser,
+        write,
+        () => !closed && !!idle && !working && !manual && !question && !pending(),
+        told,
+        record,
+        () => {
+          // Local commands can open a menu without firing UserPromptSubmit.
+          if (slash) {
+            slash = ''
+            outbound.clear()
+            manual = true
+            local = true
+            report('idle', 'terminal command')
+          }
+        }
+      )
+  /** A message can be typed: Claude takes it at work too, but only its own box will do then. */
+  function boxFree() {
+    // What the person just began may not be drawn yet: typed now, ours would stand behind it.
+    const free = !closed && !question && !command && !pending() && keyed !== revision
+    return free && !outbound.dialog() && typed() !== undefined
+  }
+  /** Some of what the app sends may stand in the box. */
+  const entered = () => 'typed' in outbound && outbound.typed()
+  const entries = () => outbound.dialog() || /^\s*❯ \d+\. /m.test(parser.text())
+  function hold(line: string, ours: boolean) {
+    const now = Date.now()
+    const calm = !working && !turn.shown()
+    command = { line, ours: ours || !!command?.ours, at: now, from: now, calm }
+    follow()
+  }
+  /** Enter in Terminal: held like a command from Chat, unless it certainly sent plain words. */
+  function pressed(text: string) {
+    keys += text === '\x1b\r' ? '\n' : text
+    if (!text.includes('\r')) {
+      return
+    }
+    // A line end in a paste or behind a backslash sends nothing.
+    const all = keys.replace(
+      // eslint-disable-next-line no-control-regex -- Why: the marks of a paste are these.
+      /\x1b\[200~([\s\S]*?)(?:\x1b\[201~|$)|\\\r/g,
+      (_, paste = '') => typable(paste)
+    )
+    const end = all.lastIndexOf('\r')
+    if (end === -1) {
+      return
+    }
+    keys = all.slice(end + 1)
+    const words = all.slice(0, end)
+    // An arrow or a tab may bring back or complete a command: then only the box says what it was.
+    const plain = words === typable(words)
+    const isCommand = (line: string) => /^\s*\//.test(line)
+    const box = typed()
+    if (question || !begun || (plain && box !== undefined && ![words, box].some(isCommand))) {
+      return
+    }
+    hold(plain && isCommand(words) ? words : (box ?? ''), false)
+    void chat?.place?.(false)
+  }
+  function forgetCommand() {
+    clearTimeout(following)
+    command = undefined
+  }
+  /** It ran: the way is free, or its menu is open and holds the box itself. */
+  function ran(menu: boolean) {
+    const sent = command?.ours && entered()
+    forgetCommand()
+    if (sent) {
+      outbound.clear()
+      manual = menu && !working
+      receive({ local: true })
+    }
+    still.watch(true)
+    check()
+  }
+  /**
+   * Whether the command ran: its row stands in the saved chat, or its menu stands in place of the box.
+   * That Claude draws says nothing, on a busy computer the menu comes seconds later. One that Claude
+   * keeps until its turn is over has not run; only /compact opens no menu then either. At rest it runs
+   * once a turn is seen at work.
+   */
+  async function look(c: NonNullable<typeof command>) {
+    const row = await chat?.command().catch(() => undefined)
+    if (closed || command !== c) {
+      return
+    }
+    const now = Date.now()
+    const calm = !question && !pending()
+    const box = typed() !== undefined
+    c.menu = row !== 'waits' && calm && promptSeen && !box ? (c.menu ?? now) : undefined
+    if (
+      row === 'ran' ||
+      (c.calm && turn.shown()) ||
+      (c.menu && now - c.menu >= (entries() ? MENU : GONE))
+    ) {
+      return ran(!!c.menu)
+    }
+    if (row === 'waits') {
+      Object.assign(c, { from: now, calm: false, asked: undefined, drew: undefined })
+    } else if (!c.asked && now - c.from >= SILENT) {
+      // Some leave neither a row nor a menu. Claude answers in order: once it has drawn anew, long
+      // after the command, and still shows no menu, there is none.
+      c.asked = revision
+      redraw()
+    } else if (c.asked && revision !== c.asked) {
+      c.drew ??= now
+      const left = !c.ours || !outbound.active() || ('gone' in outbound && outbound.gone())
+      if (now - c.drew >= CALM && calm && box && left) {
+        record('command left neither a row nor a menu')
+        return ran(false)
       }
     }
-  )
+    follow()
+  }
+  /** While it compacts Claude takes words in without a hook: its saved chat shows them as waiting. */
+  async function queued() {
+    const mine = following
+    const prompt = await chat?.taken?.().catch(() => undefined)
+    if (closed || following !== mine || !outbound.active()) {
+      return
+    }
+    // While it compacts its rows come without the words: then those must have left the box.
+    if (prompt && 'gone' in outbound && outbound.gone()) {
+      event('UserPromptSubmit', prompt)
+      receive({ user: prompt, early: true })
+    } else {
+      following = setTimeout(() => void queued(), 600)
+    }
+  }
+  function follow() {
+    clearTimeout(following)
+    const c = command
+    if (c) {
+      following = setTimeout(() => void look(c), Date.now() - c.at < 5000 ? 250 : 1000)
+    }
+  }
+  /** At work the screen never rests: what became of a message not confirmed is decided here. */
+  function unconfirmed() {
+    const f = outbound.failed()
+    if (!claude || !working || !f || !('gone' in f)) {
+      return
+    }
+    if (f.ours) {
+      if (!pause) {
+        enterAgain()
+      }
+    } else if (f.gone && !command) {
+      // Enter was pressed on it and it left the box, but no hook said so: nobody knows.
+      outbound.clear()
+      receive({ lost: f.sent ? 'again' : 'once' })
+    }
+  }
+  function enterAgain() {
+    tries++
+    try {
+      outbound.retry()
+      record(`pressed enter again (${tries})`)
+    } catch {
+      record('retry refused')
+    }
+    later()
+  }
   function missing() {
     outbound.fail('signal lost')
     clearTimeout(stale)
@@ -117,7 +339,7 @@ export function programScreen(
       }
     }, 30000)
   }
-  const { typed, veto, tip } = screenReads(parser, agent)
+  const { typed, veto, tip, bypass } = screenReads(parser, agent)
   let tipped = 0
   /**
    * An offer holds up every message to a terminal nobody looks at. Escape turns it down and
@@ -150,15 +372,18 @@ export function programScreen(
       still.watch(true)
       return
     }
+    // What becomes of a command is followed by itself.
+    const failed = command ? undefined : outbound.failed()
     const found = restingAt({
-      box: typed(),
+      // Nothing of ours is left: what stands there are the person's own words.
+      box: failed && 'gone' in failed && failed.gone ? '' : typed(),
       runs: running(parser.text()),
       asks: !!veto(),
       question,
       working,
       // A turn a hook announced ends by a hook, unless its busy line came and went.
       ends: drawn || lit,
-      failed: outbound.failed(),
+      failed,
       due: !pause,
       manual,
       fresh: agent === 'codex' && !begun && !idle
@@ -174,16 +399,9 @@ export function programScreen(
       event('idle_screen')
     } else if (found === 'press enter again') {
       again = true
-      tries++
       // The still screen with no work and no question on it is the idle prompt, signal or not.
       idle ||= 'idle_screen'
-      try {
-        outbound.retry()
-        record(`pressed enter again (${tries})`)
-      } catch {
-        record('retry refused')
-      }
-      later()
+      enterAgain()
     } else {
       if (found === 'typed text gone' && lit) {
         lit = false
@@ -209,7 +427,16 @@ export function programScreen(
     if (closed || pending()) {
       return
     }
-    if (outbound.active()) {
+    if (
+      covered &&
+      boxFree() &&
+      (covered === 'box' || !typed() || ('stashed' in outbound && !outbound.stashed()))
+    ) {
+      covered = false
+      receive({ covered: false })
+    }
+    // Not typed yet: nothing of ours stands in the box, so the screen speaks for itself.
+    if (outbound.active() && (!claude || entered())) {
       // Its busy line after our Enter: the message went in, whether or not a hook says so.
       lit ||= turn.shown()
       if (closeTip()) {
@@ -225,7 +452,10 @@ export function programScreen(
       } else {
         outbound.inspect()
       }
-      return
+      unconfirmed()
+      if (!claude || !outbound.dialog()) {
+        return
+      }
     }
     // Mid turn the screen holds the agent's own words: only the program's own request counts.
     const dialog = working ? '' : veto()
@@ -284,26 +514,38 @@ export function programScreen(
     }
   }
   function checkedLine(text: string, images: string[]) {
+    if (claude) {
+      if (outbound.active() || !begun || question || state() === 'waiting' || covered || closed) {
+        record(`write refused: ${state()}`)
+        throw new Error('Check the prompt in Terminal before sending.')
+      }
+      return typedLine(text, images.length > 0)
+    }
     const reason = pending() ? 'terminal output pending' : veto()
     const unsafe = !idle || working || manual || question || closed
     if (outbound.active() || state() !== 'ready' || unsafe || reason) {
       record(`write refused: ${reason || state()}`)
       throw new Error('Check the prompt in Terminal before sending.')
     }
-    return typedLine(agent === 'claude' ? text : text.trim(), images.length > 0)
+    return typedLine(text.trim(), images.length > 0)
   }
   function ask(text: string, command = false, images: string[] = []) {
     const line = checkedLine(text, images)
     clearTimeout(stale)
     fresh()
-    slash = command || line.startsWith('/')
+    slash = command || line.startsWith('/') ? line : ''
     outbound.start(line, images)
   }
   function event(name: string, prompt?: string) {
     if (closed) {
       return
     }
-    if (
+    if (name === 'InboxPrompt') {
+      // Another agent's words, not ours: they answer no question and confirm nothing typed here.
+      if (question || working) {
+        return
+      }
+    } else if (
       question &&
       // A question before the start (trust this folder?) is answered once the session starts.
       !['PostToolUse', 'PostToolUseFailure', 'Stop', 'UserPromptSubmit', 'SessionStart'].includes(
@@ -311,6 +553,12 @@ export function programScreen(
       )
     ) {
       record('ignored: question pending')
+      return
+    }
+    const asks = name === 'PermissionRequest' || name === 'Notification'
+    if (question && name === 'UserPromptSubmit' && 'receipt' in outbound && outbound.active()) {
+      // It stood in the box as the question opened: it went in, and the question is still open.
+      outbound.receipt(prompt)
       return
     }
     if (name === 'SessionStart' && agent === 'codex' && outbound.active()) {
@@ -325,8 +573,8 @@ export function programScreen(
       record('ignored: terminal in use')
       return
     }
-    if (name === 'UserPromptSubmit' || slash) {
-      slash = false
+    if (name === 'UserPromptSubmit' || (slash && !claude)) {
+      slash = ''
       if (name === 'UserPromptSubmit' && 'confirm' in outbound) {
         if (!outbound.confirm(prompt)) {
           working = true
@@ -337,8 +585,18 @@ export function programScreen(
       } else {
         outbound.clear()
       }
-    } else if (outbound.active()) {
+      // A turn that something else began says nothing of a command.
+      const line = bare(command?.line ?? '')
+      if (prompt === undefined || (line && bare(prompt).includes(line))) {
+        forgetCommand()
+      }
+    } else if (claude && name === 'SessionStart' && command) {
+      ran(false)
+    } else if (outbound.active() && (!claude || name === 'SessionStart')) {
       outbound.fail('hook during submit')
+    }
+    if (command && name !== 'screen') {
+      command.calm = false
     }
     clearTimeout(settle)
     begun ||= name === 'SessionStart'
@@ -346,7 +604,10 @@ export function programScreen(
     if (!question) {
       before = working ? '' : idle
     }
-    question = false
+    question = asks
+    if (asks && claude) {
+      outbound.fail('question during submit', false)
+    }
     manual = false
     local = false
     drawn = false
@@ -372,13 +633,25 @@ export function programScreen(
         settling = false
         check()
       }, 2000)
-    } else if (name === 'PermissionRequest' || name === 'Notification') {
-      question = true
+    } else if (asks) {
       working = false
       report('waiting', 'permission or question hook')
     } else {
       working = true
       report('busy', 'turn in progress')
+    }
+  }
+  /** One row less and back: the program draws its whole screen again. */
+  function redraw() {
+    const [cols, rows] = parser.size()
+    if (!closed && rows > 2) {
+      write({ cols, rows: rows - 1 })
+      setTimeout(() => {
+        const [c, r] = parser.size()
+        if (!closed) {
+          write({ cols: c, rows: r })
+        }
+      }, 60)
     }
   }
   const opening = setTimeout(() => {
@@ -391,6 +664,10 @@ export function programScreen(
   return {
     ask: (text: string, images?: string[]) => ask(text, false, images),
     check,
+    /** A turn is open: at work, or it asks something. */
+    busy: () => working || question,
+    entered,
+    held: () => !!command,
     retry: outbound.retry,
     missing,
     event,
@@ -446,10 +723,10 @@ export function programScreen(
       }
       if (c.action === 'input' && c.text) {
         if (!terminalReply(c.text)) {
-          if (slash) {
-            slash = false
+          if (slash && !claude) {
+            slash = ''
             outbound.clear()
-          } else {
+          } else if (!question || typed()) {
             // The person's own keys: what stands in the box is theirs to send or clear now.
             outbound.fail('manual terminal input', true, true)
           }
@@ -459,6 +736,10 @@ export function programScreen(
           }
           manual = c.text !== String.fromCharCode(27)
           still.watch(true)
+          if (claude) {
+            pressed(c.text)
+            keyed = revision
+          }
           record(manual ? 'input from Terminal' : 'escape from Terminal')
           if (manual && state() === 'ready') {
             report('idle', 'manual terminal input')
@@ -469,19 +750,8 @@ export function programScreen(
         write({ data: c.text })
       }
     },
-    /** One row less and back: the program draws its whole screen again. */
-    redraw() {
-      const [cols, rows] = parser.size()
-      if (!closed && rows > 2) {
-        write({ cols, rows: rows - 1 })
-        setTimeout(() => {
-          const [c, r] = parser.size()
-          if (!closed) {
-            write({ cols: c, rows: r })
-          }
-        }, 60)
-      }
-    },
+    redraw,
+    bypass,
     close() {
       clearTimeout(opening)
       still.stop()
@@ -490,6 +760,7 @@ export function programScreen(
       outbound.clear()
       clearTimeout(settle)
       clearTimeout(stale)
+      forgetCommand()
       parser.dispose()
     }
   }

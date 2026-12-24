@@ -7,8 +7,8 @@ const CONTROL =
   'manager attachChat remove rename recall configure warm start stop retryTerminal retrySubmit send typing unqueue requeue holdQueue answer reload optimize cancel approve continue size input slash attachment'.split(
     ' '
   )
-/** Read at the host without changing anything, outside the queue of changes. */
-export const READS = 'history preview sample models limits'.split(' ')
+/** Goes to the shared Director itself, outside the queue of changes: it changes nothing there. */
+export const READS = 'history preview sample models limits typing'.split(' ')
 export const SCREEN = 'attach size input slash attachment'.split(' ')
 export function refusal(action: string, rights: Rights, phone = false) {
   // A phone reads the team, the list and the chats, and writes to a chat. Nothing else.
@@ -18,7 +18,9 @@ export function refusal(action: string, rights: Rights, phone = false) {
   if (LOOK.includes(action) || (rights === 'full' && CONTROL.includes(action))) {
     return ''
   }
-  return CONTROL.includes(action) ? 'View only.' : 'Do this at the other computer.'
+  return CONTROL.includes(action)
+    ? 'View only: you can look here, not write.'
+    : 'Do this at the other computer.'
 }
 const text = (v: unknown, most: number) =>
   typeof v === 'string' && v.length <= most ? v : undefined
@@ -49,7 +51,7 @@ export function cleanCommand(raw: unknown, phone = false): Command {
     if (c.files !== undefined || c.bytes !== undefined) {
       throw new Error('Send text only from a phone.')
     }
-    return { action, id: text(c.id, 80), text: text(c.text, 60000) }
+    return { action, id: text(c.id, 80), text: text(c.text, 60000), phone: true }
   }
   const agent = c.agent === 'claude' || c.agent === 'codex' ? c.agent : undefined
   const clean: Command = {
@@ -106,17 +108,52 @@ function cleanNode(n: Chat): Chat {
   }
   return copy as Chat
 }
+/** An agent that did not change stays the same object, so the window need not draw it again. */
+const theirs = new WeakMap<object, Chat>()
+function theirNode(n: Chat): Chat {
+  const known = theirs.get(n)
+  if (known) {
+    return known
+  }
+  if (![n.id, n.name, n.agent, n.state].every(isText)) {
+    throw new Error('Not a view.')
+  }
+  const clean = cleanNode(n)
+  theirs.set(n, clean)
+  return clean
+}
+const isArea = (a: View['board']['areas'][number]) =>
+  typeof a?.id === 'string' &&
+  typeof a.name === 'string' &&
+  Array.isArray(a.checks) &&
+  a.checks.every((c) => [c?.id, c?.text, c?.state].every(isText))
+const isText = (v: unknown) => typeof v === 'string'
+/** At the guest: of what the other computer sent only what a view may have, whoever sent it. */
+const AGENTS = 20000
+export function theirView(v: View): View {
+  const { nodes, areas, finished = [] } = v.board
+  const lists = [nodes, areas, finished, v.screens ?? [], v.available ?? []]
+  if (!lists.every(Array.isArray) || !areas.every(isArea) || !(v.screens ?? []).every(isText)) {
+    throw new Error('Not a view.')
+  }
+  // The map follows each agent by its id, and a board of ours names nobody twice.
+  const twice = (list: { id: string }[]) => new Set(list.map((n) => n?.id)).size < list.length
+  if (nodes.length + finished.length > AGENTS || twice(nodes) || twice(finished)) {
+    throw new Error('Not a board.')
+  }
+  return cleanView(v, theirNode)
+}
 /**
  * What a guest gets of a Director: its board and state as the window shows them. The settings,
  * the other tabs, the recent folders and the app's own paths stay on this computer.
  */
-export function cleanView(v: View): View {
+export function cleanView(v: View, node = cleanNode): View {
   return {
     board: {
       run: v.board.run,
       areas: v.board.areas,
-      nodes: v.board.nodes.map(cleanNode),
-      finished: v.board.finished?.map((n) => cleanNode(n as Chat))
+      nodes: v.board.nodes.map((n) => node(n)),
+      finished: v.board.finished?.map((n) => node(n as Chat))
     },
     selected: v.selected,
     folder: v.folder,

@@ -18,3 +18,9 @@ func TestDescribeReadsNameParentAndCommandLine(t *testing.T) {
 		t.Fatalf("read %+v", got)
 	}
 }
+
+func TestAGoodCommandIsTold(t *testing.T) {
+	if !tellsExit("list", 0) || !tellsExit("list", 3) || !tellsExit("interactive", 0) || tellsExit("session", 0) {
+		t.Fatal("the end of a command is not told")
+	}
+}

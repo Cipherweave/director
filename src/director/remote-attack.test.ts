@@ -52,7 +52,10 @@ async function share(more: Partial<Command> = {}) {
       return hang ? new Promise(() => undefined) : Promise.resolve(undefined)
     }
   })
-  await host.act({ action: 'shareStart', text: '127.0.0.1', force: true, ...more }, 'run-1')
+  await host.act(
+    { action: 'shareStart', text: '127.0.0.1', force: true, write: true, ...more },
+    'run-1'
+  )
   return wire.parseLink(host.state('run-1').link!)
 }
 afterEach(() => host?.stop())
@@ -91,7 +94,7 @@ function raw(link: wire.Peer, path = link.share): Promise<Raw> {
 function hello(link: wire.Link, key: KeyObject, nonce: string, more: object = {}) {
   return JSON.stringify({
     t: 'hello',
-    v: 1,
+    v: wire.VERSION,
     device: { name: 'Mallory', key: wire.publicText(key) },
     proof: wire.prove(key, nonce, link.share, link.fingerprint),
     fingerprint: link.fingerprint,
@@ -189,7 +192,7 @@ describe('someone on the same network', () => {
       c.ws.send(
         JSON.stringify({
           t: 'hello',
-          v: 1,
+          v: wire.VERSION,
           device: { name: 'x', key: text },
           proof: 'A'.repeat(140),
           fingerprint: link.fingerprint,
@@ -225,7 +228,7 @@ describe('someone on the same network', () => {
     const viewer = await enter(link)
     viewer.ws.send(Buffer.from([1, 2, 3]))
     await until(() => viewer.closed() !== undefined)
-    await host.act({ action: 'shareLink', force: true }, 'run-1')
+    await host.act({ action: 'shareLink', force: true, write: true }, 'run-1')
     const fresh = wire.parseLink(host.state('run-1').link!)
     const parts = await enter(fresh)
     parts.ws.send(JSON.stringify({ t: 'part', i: 0, last: false, d: 'AAAA' }))

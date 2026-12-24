@@ -10,7 +10,7 @@ import { sessions } from './sessions'
 import { catalog, validateModel } from './catalog'
 import { open } from './starts'
 import { lifecycle } from './lifecycle'
-import { holdQueued, rewrite, unqueue } from './queue'
+import { holdQueued, notSent, rewrite, unqueue } from './queue'
 import { sleepers, wake } from './resume'
 import { noteCutOff } from './cut-off'
 import { attachChat } from './attach'
@@ -226,10 +226,10 @@ export function controller(
         client.retry()
         break
       }
-      case 'send':
-        // At the prompt a command goes through the menu; while it works it waits like a message.
-        if (text.startsWith('/') && (!n?.interactive || n.ready)) {
-          throw new Error('Use the command menu in Chat.')
+      case 'send': {
+        const no = notSent(text, n, c.phone)
+        if (no) {
+          throw new Error(no)
         }
         if (n && (text || c.files?.length)) {
           if (!n.parent && view.draft && !host.active(n.id)) {
@@ -245,6 +245,7 @@ export function controller(
           wake(sleepers(view.board.nodes, n), host, update)
         }
         break
+      }
       case 'typing':
         if (n) {
           n.typedAt = Date.now()

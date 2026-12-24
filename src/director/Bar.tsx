@@ -10,6 +10,7 @@ import { command, report, send } from './client'
 import { Spinner } from '../../design/agent-map/Spinner'
 import { helpersText, workingHelpers } from './reload-wait'
 import { SharePanel } from './Share'
+import { GuestMark } from './Trust'
 import { Connect, RemoteMark } from './Remote'
 import { PanelSize } from './PanelSize'
 import { AgentTitle } from './AgentTitle'
@@ -110,9 +111,10 @@ export function Bar({
         />
       )}
       <span className="spacer" />
+      <GuestMark view={view} />
       {view.remote && <RemoteMark remote={view.remote} />}
       {panel === 'share' && <SharePanel view={view} close={() => show(undefined)} />}
-      {panel === 'connect' && <Connect close={() => show(undefined)} />}
+      {panel === 'connect' && <Connect computers={view.computers} close={() => show(undefined)} />}
       {!terminal && node?.interactive && !node.archived && (
         <div className="screen-toggle">
           {['Terminal', 'Chat'].map((label, i) => (

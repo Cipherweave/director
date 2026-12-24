@@ -38,7 +38,7 @@ describe('the sentences between steps', () => {
       user('<system-reminder>note</system-reminder>', { isMeta: true }),
       said([text('Found it.')])
     ]
-    expect(pieces(rows, state, sid, 'Fix the footer')).toEqual([
+    expect(pieces(rows, state, sid, ['Fix the footer'])).toEqual([
       { text: 'Looking at the footer first.', beforeTool: 't1' },
       { text: 'Found it.' }
     ])
@@ -54,7 +54,7 @@ describe('the sentences between steps', () => {
     const node = { agent: 'claude', transcriptCursor: undefined } as unknown as Chat
     const r = replies(node, dir)
     const hook = { hook_event_name: 'PreToolUse', session_id: sid, transcript_path: file }
-    r.start('Fix it', sid)
+    r.start(['Fix it'], sid)
     appendFileSync(
       file,
       `${user('Fix it')}\n${said([text('First I look.')])}\n${said([use('t1')])}\n`

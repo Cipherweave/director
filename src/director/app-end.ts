@@ -3,6 +3,7 @@ import { app, crashReporter, dialog, powerMonitor, type BrowserWindow } from 'el
 import { join } from 'node:path'
 import { root } from './runtime'
 import { lastRun, stateOf } from './last-run'
+import { loadsAgain } from './window-memory'
 import { savedState } from './state-saver'
 import type { View } from './shared'
 
@@ -64,7 +65,7 @@ export function watchEnd(saved: View & { others?: View[] }) {
       }
       win.on('close', () => life.closing('window'))
       win.webContents.on('render-process-gone', (_e, d) => {
-        if (d.reason !== 'clean-exit') {
+        if (d.reason !== 'clean-exit' && !loadsAgain()) {
           life.trouble(`window process: ${d.reason}, code ${d.exitCode}`)
         }
       })

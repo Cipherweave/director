@@ -1,6 +1,7 @@
 import type { TerminalStart } from './terminal-grid'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import type { Command, View } from './shared'
+import type { Command } from './shared'
+import type { Update } from './window-changes'
 contextBridge.exposeInMainWorld('director', {
   path: (file: File) => webUtils.getPathForFile(file),
   command: (c: Command) => ipcRenderer.invoke('director', c),
@@ -15,8 +16,8 @@ contextBridge.exposeInMainWorld('director', {
     ipcRenderer.on('maximized', listener)
     return () => ipcRenderer.removeListener('maximized', listener)
   },
-  subscribe: (cb: (v: View) => void) => {
-    const listener = (_: unknown, v: View) => cb(v)
+  subscribe: (cb: (update: Update) => void) => {
+    const listener = (_: unknown, update: Update) => cb(update)
     ipcRenderer.on('view', listener)
     return () => ipcRenderer.removeListener('view', listener)
   }

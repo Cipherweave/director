@@ -370,9 +370,19 @@ async function collapse(saved) {
   const before = programs()
   assert(windows || before.length, 'The agent runs')
   // Once right after the other: the second one must not leave the window empty.
-  for (let time = 1; time <= 2; time++) {
+  for (let time = 1; time <= 3; time++) {
     const gone = new Promise((done) => page.once('crash', done))
-    void cdp.send('Page.crash').catch(() => {})
+    if (time < 3) {
+      void cdp.send('Page.crash').catch(() => {})
+    } else {
+      // The third time it grows without end, as fast as it once did: the app itself ends it in time.
+      // Its first minute shows its usual size.
+      await wait(66000)
+      await page.evaluate(() => {
+        window.grown = []
+        setInterval(() => window.grown.push(new Uint8Array(100 * 1024 * 1024).fill(1)), 1000)
+      })
+    }
     await gone
     await browser.close().catch(() => {})
     await until(async () => {
@@ -392,6 +402,11 @@ async function collapse(saved) {
     await chat()
   }
   assert.equal(await box().inputValue(), words)
+  const lines = readFileSync(join(data, 'signals.log'), 'utf8').split('\n')
+  const again = lines.filter((line) => line.includes('window loaded again'))
+  assert.equal(again.length, 1, 'one line, and only for the window that grew')
+  assert.equal(lines.filter((line) => line.includes('trouble: window process')).length, 2)
+  note(again[0])
   await picture('after-collapse')
   await box().fill('')
   const answers = async () =>
@@ -399,7 +414,9 @@ async function collapse(saved) {
   const had = await answers()
   await cmd('send', { id: saved.id, text: 'Are you still there?' })
   await until(async () => (await answers()) > had, 'the same agent answers after the collapse')
-  note('PASS the window collapsed twice: the same agent went on, unsent words were still there')
+  note(
+    'PASS the window collapsed twice and was loaded again before a third time: the same agent went on, unsent words were still there'
+  )
 }
 try {
   await open()

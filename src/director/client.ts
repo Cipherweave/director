@@ -1,5 +1,6 @@
 import type { TerminalStart } from './terminal-grid'
-import type { View, Command } from './shared'
+import type { Command } from './shared'
+import type { Update } from './window-changes'
 export const bridge = (
   window as unknown as {
     director: {
@@ -7,7 +8,7 @@ export const bridge = (
       command: <T = void>(c: Command) => Promise<T>
       output: (cb: (id: string, text: string, start?: TerminalStart) => void) => () => void
       maximized: (cb: (value: boolean) => void) => () => void
-      subscribe: (cb: (v: View) => void) => () => void
+      subscribe: (cb: (update: Update) => void) => () => void
     }
   }
 ).director

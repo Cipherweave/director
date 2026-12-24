@@ -65,6 +65,10 @@ export function screenReads(parser: ReturnType<typeof usageScreen>, agent: Progr
       const box = agent === 'claude' ? inputBox(parser.text(), agent) : undefined
       return terminalDialog(box ? box.below : parser.text())
     },
+    /** Claude's own row under its box says so, not words of a helper or of a status line. */
+    bypass: () =>
+      agent === 'claude' &&
+      /^\s*⏵⏵ bypass permissions on\b/m.test(inputBox(parser.text(), agent)?.below ?? ''),
     tip: () => agent === 'claude' && TIP.test(inputBox(parser.text(), agent)?.below ?? '')
   }
 }

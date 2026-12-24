@@ -9,11 +9,17 @@ mkdirSync(out, { recursive: true })
 const project = existsSync(join(checkout, 'src/director/window-view.ts'))
   ? `const {windowBoard}=require(${JSON.stringify(join(checkout, 'src/director/window-view.ts'))})`
   : 'const windowBoard=v=>v.board'
+const changes = join(checkout, 'src/director/window-changes.ts')
+// An older checkout sends the whole view each time.
+const feed = existsSync(changes)
+  ? `const feed=require(${JSON.stringify(changes)}).windowFeed(u=>win.webContents.send('view',u))`
+  : "const feed={again(){},tell:v=>win.webContents.send('view',v)}"
 const source = `
 const {app,BrowserWindow,ipcMain}=require('electron')
 const {writeFileSync}=require('node:fs')
 const {largeBoard}=require(${JSON.stringify(join(root, 'src/director/fixtures/board-speed.ts'))})
 ${project}
+${feed}
 app.setPath('userData',${JSON.stringify(join(out, 'profile'))});app.disableHardwareAcceleration()
 const wait=ms=>new Promise(r=>setTimeout(r,ms))
 const board=largeBoard();board.run='generated-project-one'
@@ -23,9 +29,9 @@ const first={board,folder:'/tmp/generated-project-one',available:['claude'],role
 const second={...first,board:{nodes:[other],areas:[],run:'generated-project-two'},folder:'/tmp/generated-project-two'}
 let current=first,win,pending
 const snapshot=()=>({...current,board:windowBoard(current),active:current.board.run,tabs:[first,second].map(v=>({id:v.board.run,title:v.folder,folder:v.folder,state:'Idle',agent:'claude',count:0}))})
-const publish=()=>{pending??=setTimeout(()=>{pending=undefined;win.webContents.send('view',snapshot())},40)}
+const publish=()=>{pending??=setTimeout(()=>{pending=undefined;feed.tell(snapshot())},40)}
 ipcMain.handle('director',(_,c)=>{
- if(c.action==='view')return snapshot()
+ if(c.action==='view'){const now=snapshot();feed.again();feed.tell(now);return now}
  if(c.action==='pick'){current=c.id===first.board.run?first:second;publish()}
  if(c.action==='select'){current.selected=c.id;publish()}
  if(c.action==='models')return []

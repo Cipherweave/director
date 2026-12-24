@@ -46,6 +46,10 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
     'readFile rename writeFile',
     "Phone access: small files in the app's own folder."
   ],
+  'src/director/remote-trust.ts': [
+    'exists exists rm writeFile',
+    'Sharing: at the start, and one tiny file when a removal or a stop could not be saved.'
+  ],
   'src/director/resume.ts': ['stat', 'Start: which build this is.'],
   'src/director/runtime.ts': [
     'exists mkdir realpath symlink',

@@ -1,4 +1,5 @@
 import type { Chat } from './shared'
+import type { By } from './inbox'
 import type { observe } from './usage'
 export type Frame = {
   type?: string
@@ -72,6 +73,10 @@ export type Event = {
   reported?: Chat['reported']
   conversation?: string
   user?: string
+  /** Typed in Terminal itself, so never the message on its way. */
+  own?: boolean
+  /** Claude's own queue showed it: its hook may still come. */
+  early?: boolean
   /** While a chat is reloaded: the prompt exactly as the program says it got it. */
   received?: string
   /** A turn began with words the person did not type: another agent's, or the program's own. */
@@ -84,8 +89,12 @@ export type Event = {
   trouble?: string
   /** A message that was typed but never went in, for the first or the second time. */
   lost?: 'once' | 'again'
+  /** Something stands over Claude's input box, or it is free again. */
+  covered?: boolean
   /** Messages were just handed to a working agent: the window shows them as sent. */
   handed?: boolean
+  /** Messages of which nobody knows whether they arrived: who sent them is told. */
+  unsure?: { text: string; by?: By }[]
   /** The program began an empty conversation of its own (/clear). */
   cleared?: boolean
   compacted?: boolean

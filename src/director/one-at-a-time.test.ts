@@ -3,7 +3,7 @@ import { oneAtATime } from './one-at-a-time'
 
 function line() {
   const on = { state: 0, sent: [] as number[] }
-  return { on, ...oneAtATime(() => void on.sent.push(on.state)) }
+  return { on, ...oneAtATime(() => on.sent.push(on.state) > 0) }
 }
 
 it('keeps one on its way, however many changes come, and then sends the newest', () => {
@@ -67,10 +67,38 @@ it('goes on after a window that never answered, and after a send that failed', (
     if (broken) {
       throw new Error('gone')
     }
-    sent++
+    return ++sent > 0
   })
   expect(other.request).toThrow('gone')
   broken = false
   other.request()
   expect(sent).toBe(1)
+})
+
+it('does not wait for an answer to nothing', () => {
+  let changed = false
+  let sent = 0
+  const { request } = oneAtATime(() => changed && ++sent > 0)
+  request()
+  changed = true
+  request()
+  expect(sent).toBe(1)
+})
+
+it('still sends the newest after a send that failed, once the next answer comes', () => {
+  let broken = false
+  let sent = 0
+  const { request, taken } = oneAtATime(() => {
+    if (broken) {
+      throw new Error('gone')
+    }
+    return ++sent > 0
+  })
+  request()
+  request()
+  broken = true
+  expect(taken).toThrow('gone')
+  broken = false
+  taken()
+  expect(sent).toBe(2)
 })

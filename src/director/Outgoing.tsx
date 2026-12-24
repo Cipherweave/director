@@ -16,11 +16,13 @@ export function Outgoing({ node, terminal }: { node: Chat; terminal: () => void 
           <small role="status">
             {node.deferred
               ? node.line || 'Paused'
-              : node.outgoing.failed
-                ? 'Typed but not sent: open Terminal'
-                : 'Sending…'}
+              : node.question
+                ? 'Waits: the agent asks you something'
+                : node.outgoing.failed
+                  ? 'Typed but not sent: open Terminal'
+                  : 'Sending…'}
           </small>
-          {!node.deferred && node.outgoing.failed && (
+          {!node.deferred && !node.question && node.outgoing.failed && (
             <>
               <Button variant="ghost" size="sm" onClick={terminal}>
                 Open Terminal
@@ -29,7 +31,7 @@ export function Outgoing({ node, terminal }: { node: Chat; terminal: () => void 
                 <Button
                   variant="outline"
                   size="sm"
-                  disabled={node.question || retrying}
+                  disabled={retrying}
                   onClick={() => {
                     setRetrying(true)
                     setError('')

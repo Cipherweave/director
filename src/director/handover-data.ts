@@ -156,6 +156,7 @@ export function freshConversation(n: Chat) {
     reported: undefined,
     outgoing: undefined,
     queued: undefined,
+    sent: undefined,
     news: undefined,
     reminder: undefined,
     teamSeen: undefined,

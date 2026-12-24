@@ -111,7 +111,7 @@ export function waitAgain(node: Chat, lost: Waiting[]) {
     node.messages = node.messages.filter((_, j) => j !== i)
   }
   node.queued = [
-    ...lost.map(({ text, from, files, at }) => ({ text, from, files, at })),
+    ...lost.map(({ text, from, files, at, by, words }) => ({ text, from, files, at, by, words })),
     ...(node.queued ?? [])
   ]
 }

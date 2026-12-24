@@ -64,7 +64,11 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
     void command({ action: 'select', id, run: view.board.run }).catch(() => {})
     toggle(true)
   }
-  const [views, chooseView] = useState<Record<string, boolean>>({})
+  const [views, chooseView] = useState<Record<string, boolean>>(() =>
+    JSON.parse(sessionStorage.getItem('director-views') || '{}')
+  )
+  // Chat or Terminal stays when the window is loaded again; a new start of the app begins anew.
+  useEffect(() => sessionStorage.setItem('director-views', JSON.stringify(views)), [views])
   const showing =
     !!node &&
     !node.archived &&
@@ -114,7 +118,9 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           back={() => toggle(false)}
           open={pick}
         />
-        {view.remote && !!director && <RemoteState remote={view.remote} bare={false} />}
+        {view.remote && !!director && (
+          <RemoteState remote={view.remote} bare={false} id={view.board.run} gap={view.keyGap} />
+        )}
         {notice && (
           <div className="setup-notice" role="status" title={notice}>
             {notice}
@@ -140,6 +146,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
             <Shell
               key={key}
               tab={{ id: key, live: true, state: '', folder: '' }}
+              remote={!!view.remote}
               active={showing && node.screen === key}
               program={
                 node?.screen === key
@@ -188,7 +195,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
               edit={(next) => keep(node.id, next)}
             />
           ) : view.remote ? (
-            <RemoteState remote={view.remote} bare />
+            <RemoteState remote={view.remote} bare id={view.board.run} gap={view.keyGap} />
           ) : (
             <div className="welcome-scroll">
               <Welcome key={view.board.run} view={view} />

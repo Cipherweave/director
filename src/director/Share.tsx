@@ -1,12 +1,22 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { command, report } from './client'
+import { command, message, report } from './client'
 import { copyText } from './Copy'
 import { PhoneShare } from './PhoneShare'
+import { CAN_WRITE, PasswordFields } from './Trust'
+import { leaf } from '../../design/agent-map/Tabs'
 import type { View } from './shared'
 
-export const REACH =
+const REACH =
   'Works only when the two computers can reach each other: the same network, or a VPN such as Tailscale or WireGuard. Nothing passes through a server.'
+const RELAYED =
+  'Works from any network. The relay passes on only encrypted data that it cannot read.'
+const WAY = {
+  connecting: 'Connecting to the relay…',
+  open: 'Connected to the relay.',
+  lost: 'The connection to the relay is lost. Trying again.',
+  refused: 'The relay refused this computer. Stop sharing and share again.'
+}
 const share = (action: string, more: object = {}) => void command({ action, ...more }).catch(report)
 function Left({ until }: { until: number }) {
   const [now, tick] = useState(Date.now)
@@ -30,6 +40,8 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
   const [address, pick] = useState('')
   const [rights, choose] = useState('full')
   const [unasked, skip] = useState(false)
+  // A device that gets in without a click here only looks, unless that is chosen as well.
+  const [write, may] = useState(false)
   const [copied, mark] = useState(false)
   // What goes wrong is said here, in the panel: the window's own error line sits behind it.
   const [error, fail] = useState('')
@@ -50,15 +62,27 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
   // Windows is asked about its firewall before a link is made: that takes a moment.
   const [busy, wait] = useState(false)
   useEffect(() => {
-    fail('')
+    // That a stop could not be saved is said after it stopped: it stays.
+    if (on) {
+      fail('')
+    }
     wait(false)
   }, [on, link, wall])
   useEffect(() => wait(false), [error])
   if (!state) {
     return null
   }
-  const to = address || (state.fixed ? state.address : state.addresses[0]?.address)
+  const to = state.fixed ? state.address : address || state.addresses[0]?.address
   const usable = !!state.link
+  // Anybody can knock at a relay, so there the person at this computer always decides.
+  const relayed = to === 'relay'
+  const force = unasked && !relayed
+  const writes = (
+    <label className="share-check">
+      <input type="checkbox" checked={write} onChange={(e) => may(e.target.checked)} />
+      It can write. {CAN_WRITE}
+    </label>
+  )
   return (
     <dialog ref={dialog} className="confirm-tab share-panel" onClose={close}>
       <strong>Share this Director</strong>
@@ -97,26 +121,29 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
             </span>
           </label>
           <small className="share-code">
-            {usable && state.code ? (
+            {usable ? (
               <>
-                Code <b>{state.code}</b> · <Left until={state.expires ?? 0} />
+                <Left until={state.expires ?? 0} />
                 {state.confirm ? '' : ' · no confirmation needed'}
               </>
             ) : (
-              'A link lets one new device in. Make a new one for another device.'
+              'A link lets one new device in. A trusted device needs none.'
             )}
           </small>
-          <label className="share-check">
-            <input type="checkbox" checked={unasked} onChange={(e) => skip(e.target.checked)} />
-            No confirmation needed for the next link
-          </label>
+          {!relayed && (
+            <label className="share-check">
+              <input type="checkbox" checked={unasked} onChange={(e) => skip(e.target.checked)} />
+              No confirmation needed for the next link
+            </label>
+          )}
+          {force && state.rights === 'full' && writes}
           <div className="line">
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
                 mark(false)
-                share('shareLink', { force: unasked })
+                share('shareLink', { force, write })
               }}
             >
               New link
@@ -134,27 +161,23 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
             </span>
           </div>
           <small>
-            Listening on {state.address}, port {state.port}.
+            {relayed
+              ? WAY[state.reach ?? 'connecting']
+              : `Listening on ${state.address}, port ${state.port}.`}
           </small>
           <PhoneShare state={state} />
-          <strong className="share-head">Shared with</strong>
-          {!state.devices.length && <small>No device yet.</small>}
+          <strong className="share-head">Connected</strong>
+          {!state.devices.length && <small>Nobody.</small>}
           {state.devices.map((d) => (
             <div className="share-device" key={d.id}>
               <span>{d.name}</span>
-              <small>
-                {[
-                  d.connected ? 'connected' : '',
-                  d.always ? 'always allowed' : d.stays ? 'until sharing stops' : 'this time'
-                ]
-                  .filter(Boolean)
-                  .join(' · ')}
-              </small>
+              <small>{d.rights === 'full' ? 'can write' : 'view only'}</small>
               <Button variant="ghost" size="sm" onClick={() => share('shareRemove', { id: d.id })}>
                 Remove
               </Button>
             </div>
           ))}
+          <small>Trusted devices and the password are in Settings, Sharing.</small>
         </>
       ) : (
         <>
@@ -180,14 +203,17 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
               </button>
             ))}
           </span>
-          <label className="share-check">
-            <input type="checkbox" checked={unasked} onChange={(e) => skip(e.target.checked)} />
-            No confirmation needed for this link
-          </label>
+          {!relayed && (
+            <label className="share-check">
+              <input type="checkbox" checked={unasked} onChange={(e) => skip(e.target.checked)} />
+              No confirmation needed for this link
+            </label>
+          )}
+          {force && rights === 'full' && writes}
           <small>
-            {unasked
+            {force
               ? 'Whoever has the link gets in without a click here. Use it when nobody is at this computer.'
-              : 'A new device also needs a click on Allow at this computer.'}
+              : 'A new device also has to be allowed at this computer, and starts as view only.'}
           </small>
           {wall?.address === to && (
             <div className="share-firewall" role="alert">
@@ -211,7 +237,13 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
                   variant="ghost"
                   size="sm"
                   onClick={() =>
-                    share('shareStart', { text: to, name: rights, force: unasked, anyway: true })
+                    share('shareStart', {
+                      text: to,
+                      name: rights,
+                      force,
+                      write,
+                      anyway: true
+                    })
                   }
                 >
                   Share anyway
@@ -230,7 +262,7 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
           )}
         </>
       )}
-      <small>{REACH}</small>
+      <small>{relayed ? RELAYED : REACH}</small>
       <div className="line">
         {state.on ? (
           <Button variant="outline" onClick={() => share('shareStop')}>
@@ -251,10 +283,11 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
             disabled={!to || busy}
             onClick={() => {
               wait(true)
-              share('shareStart', { text: to, name: rights, force: unasked })
+              fail('')
+              share('shareStart', { text: to, name: rights, force, write })
             }}
           >
-            {busy && view.windows && !to?.startsWith('127.')
+            {busy && view.windows && !relayed && !to?.startsWith('127.')
               ? 'Checking Windows Firewall…'
               : 'Share'}
           </Button>
@@ -263,7 +296,11 @@ export function SharePanel({ view, close }: { view: View; close: () => void }) {
     </dialog>
   )
 }
-/** A new device asks: this computer's person decides, whichever tab is open. */
+/**
+ * A new device asks: this computer's person decides, whichever tab is open. Only the field for the
+ * code has the focus, and nothing lets anybody in before the code is right: an Enter that was meant
+ * for a chat does nothing.
+ */
 export function Allow({ view }: { view: View }) {
   const asking = view.share?.asking
   const dialog = useRef<HTMLDialogElement>(null)
@@ -275,45 +312,132 @@ export function Allow({ view }: { view: View }) {
       dialog.current?.close()
     }
   }, [device])
-  const answer = (text: string) =>
-    share('shareAnswer', { run: asking?.run, id: asking?.device, text })
   return (
     <dialog
       ref={dialog}
       className="confirm-tab share-panel allow-device"
       onCancel={(e) => e.preventDefault()}
     >
+      {asking && (
+        <Ask
+          key={asking.device}
+          asking={asking}
+          folder={view.tabs?.find((t) => t.id === asking.run)?.folder}
+          password={!!view.share?.trust.password}
+        />
+      )}
+    </dialog>
+  )
+}
+function Ask({
+  asking,
+  folder,
+  password
+}: {
+  asking: NonNullable<NonNullable<View['share']>['asking']>
+  folder?: string
+  password: boolean
+}) {
+  const [code, set] = useState('')
+  const [write, may] = useState(false)
+  // Trust needs a password: without one it is set right here.
+  const [first, need] = useState(false)
+  const [error, fail] = useState('')
+  const { run, device, right, phone } = asking
+  const say = (action: string, more: object) =>
+    void command({ action, run, id: device, ...more }).catch((e) => fail(message(e)))
+  const answer = (text: string) => say('shareAnswer', { text, write })
+  const letters = code.replace(/[^A-Za-z0-9]/g, '')
+  return (
+    <>
       <strong>
-        Allow {asking?.name} to {asking?.rights === 'view' ? 'view' : 'control'} this Director?
+        {asking.again ? 'A phone you allowed before' : `A new ${phone ? 'phone' : 'computer'}`}{' '}
+        wants to connect
       </strong>
       <p>
-        It used the link with code <b>{asking?.code}</b>.
-        {asking?.rights === 'view'
-          ? ' It can look, not type.'
-          : asking?.phone
-            ? ' It can read the chats and write to the agents.'
-            : ' It can type to the agents and run commands in the terminal of this computer.'}
+        It asks for the Director <b title={folder}>{leaf(folder ?? '')}</b>,{' '}
+        {asking.relay ? 'through the relay' : `on your network, from ${asking.ip}`}.
+        {asking.again && ' It was not used for an hour.'}
       </p>
       <p>
-        {asking?.phone
-          ? 'A phone disconnects whenever its screen turns off. Allow once ends there. Allow while shared lets it come back by itself until you stop sharing.'
-          : 'Allow once ends when it disconnects. Always allow lets this device come back by itself while sharing is on, and does not ask again when it brings a later link for this Director.'}
+        It calls itself “{asking.name}”. Type the code you see on your own{' '}
+        {phone ? 'phone' : 'laptop'}, never one somebody sends you.
       </p>
+      {right ? (
+        <p role="status">The code is right.</p>
+      ) : (
+        <form
+          className="share-link"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (letters.length === 6) {
+              say('shareCode', { text: code })
+              set('')
+            }
+          }}
+        >
+          <input
+            autoFocus
+            autoComplete="off"
+            spellCheck={false}
+            maxLength={7}
+            aria-label="Code on the other screen"
+            placeholder="Code"
+            value={code}
+            onChange={(e) => set(e.target.value.toUpperCase())}
+          />
+          <Button size="sm" variant="outline" disabled={letters.length !== 6}>
+            Check
+          </Button>
+        </form>
+      )}
+      {asking.wrong > 0 && !right && (
+        <p role="alert">
+          That is not the code. {asking.wrong > 1 ? 'One more try' : 'Two more tries'}, then the
+          link is spent.
+        </p>
+      )}
+      {asking.rights === 'full' ? (
+        <label className="share-check">
+          <input type="checkbox" checked={write} onChange={(e) => may(e.target.checked)} />
+          Can write. {CAN_WRITE}
+        </label>
+      ) : (
+        <p>It can look, not write.</p>
+      )}
+      <p>
+        {phone
+          ? 'A phone disconnects whenever its screen turns off. Allow once ends there. Allow while shared lets it come back by itself until you stop sharing; one that can write asks again after an hour without use.'
+          : asking.keyless
+            ? 'Allow once ends when it disconnects, after an hour without use, and after a day. This device cannot be trusted: it has no safe place for its key.'
+            : 'Allow once ends when it disconnects, after an hour without use, and after a day. A trusted device can come back for three months, each time with the password of this computer.'}
+      </p>
+      {first && !password && <PasswordFields label="Set password" />}
+      {first && password && right && (
+        <p role="status">The password is set. Choose “Trust this device” to go on.</p>
+      )}
+      {error && (
+        <p role="alert" className="share-error">
+          {error}
+        </p>
+      )}
       <div className="line">
         <Button variant="ghost" onClick={() => answer('deny')}>
           Deny
         </Button>
-        <Button variant={asking?.phone ? 'default' : 'outline'} onClick={() => answer('always')}>
-          {asking?.phone ? 'Allow while shared' : 'Always allow'}
-        </Button>
-        <Button
-          autoFocus
-          variant={asking?.phone ? 'outline' : 'default'}
-          onClick={() => answer('once')}
-        >
+        {!asking.keyless && (
+          <Button
+            variant="outline"
+            disabled={!right || (first && !password)}
+            onClick={() => (phone ? answer('while') : password ? answer('trust') : need(true))}
+          >
+            {phone ? 'Allow while shared' : 'Trust this device'}
+          </Button>
+        )}
+        <Button variant="outline" disabled={!right} onClick={() => answer('once')}>
           Allow once
         </Button>
       </div>
-    </dialog>
+    </>
   )
 }

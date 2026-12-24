@@ -32,6 +32,12 @@ const until = async (check: () => unknown, ms = 4000) => {
     await new Promise((r) => setTimeout(r, 15))
   }
 }
+/** Stands for the system's safe storage. */
+const safe = {
+  gap: () => undefined,
+  seal: (text: string) => Buffer.from(text).reverse().toString('base64'),
+  open: (sealed: string) => Buffer.from(sealed, 'base64').reverse().toString()
+}
 const deviceKey = () => generateKeyPairSync('ec', { namedCurve: 'secp384r1' }).privateKey
 function setup() {
   const audit: string[] = []
@@ -75,7 +81,7 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 const linkOf = async (t: ReturnType<typeof setup>) => {
-  await t.host.act({ action: 'shareLink', force: true }, 'run-1')
+  await t.host.act({ action: 'shareLink', force: true, write: true }, 'run-1')
   return wire.parseLink(t.host.state('run-1').link!)
 }
 const view = (extra: object = {}) =>
@@ -137,7 +143,7 @@ describe('what a guest may send and get', () => {
       expect(refusal(action, 'view')).toBe('')
     }
     for (const action of ['send', 'input', 'manager', 'reload', 'stop', 'attachment']) {
-      expect(refusal(action, 'view')).toBe('View only.')
+      expect(refusal(action, 'view')).toBe('View only: you can look here, not write.')
       expect(refusal(action, 'full')).toBe('')
     }
     for (const action of [
@@ -237,7 +243,7 @@ describe('what is kept on disk', () => {
   it('keeps the host certificate, this device key and the remote tabs, for the owner only', async () => {
     const host = hostStore()
     expect(hostStore().certificate).toBe(host.certificate)
-    const guest = guestStore()
+    const guest = guestStore(safe)
     expect(guest.tabs()).toEqual([])
     const key = wire.publicText(guest.key())
     const tab = {
@@ -246,7 +252,7 @@ describe('what is kept on disk', () => {
       peer: { host: '192.168.1.20', port: 5000, share: 'a'.repeat(12), fingerprint: 'f'.repeat(43) }
     }
     await guest.keep([tab])
-    const again = guestStore()
+    const again = guestStore(safe)
     expect(again.tabs()).toEqual([tab])
     expect(wire.publicText(again.key())).toBe(key)
     for (const name of ['remote-host.json', 'remote-guest.json']) {
@@ -325,9 +331,9 @@ describe('on a Windows computer', () => {
       const made = hostStore()
       expect(existsSync(join(dir.root, 'remote-host.json'))).toBe(true)
       expect(hostStore().key).toBe(made.key)
-      expect(wire.publicText(guestStore().key())).toBe(wire.publicText(guestStore().key()))
+      expect(wire.publicText(guestStore(safe).key())).toBe(wire.publicText(guestStore(safe).key()))
       const t = start()
-      const g = t.guest(await t.share({ force: true }))
+      const g = t.guest(await t.share({ force: true, write: true }))
       await until(() => g.info.state === 'live')
       expect(wire.fingerprintOf(Buffer.from(hostStore().certificate, 'base64'))).toBe(
         wire.parseLink(wire.formatLink({ ...(await linkOf(t)), secret: 's'.repeat(22) }))
@@ -372,7 +378,7 @@ describe('on a Windows computer', () => {
 describe('host and guest over TLS', () => {
   it('pairs with a link, shows the view, runs commands and writes the audit lines', async () => {
     const t = start()
-    const link = await t.share({ force: true })
+    const link = await t.share({ force: true, write: true })
     t.host.publish('run-1', () => view({ folder: '/first' }))
     const g = t.guest(link)
     await until(() => g.info.state === 'live')
@@ -408,13 +414,13 @@ describe('host and guest over TLS', () => {
   })
   it('refuses a used link, an expired link and a wrong version', async () => {
     const t = start()
-    const link = await t.share({ force: true })
+    const link = await t.share({ force: true, write: true })
     const first = t.guest(link)
     await until(() => first.info.state === 'live')
     const second = t.guest(link)
     await until(() => second.info.state === 'ended')
     expect(second.info.reason).toContain('already used')
-    await t.host.act({ action: 'shareLink', force: true }, 'run-1')
+    await t.host.act({ action: 'shareLink', force: true, write: true }, 'run-1')
     const fresh = wire.parseLink(t.host.state('run-1').link!)
     const later = Date.now() + wire.LINK_LIFE + 1000
     vi.spyOn(Date, 'now').mockReturnValue(later)
@@ -443,107 +449,84 @@ describe('host and guest over TLS', () => {
   })
   it('does not talk to a computer with another certificate', async () => {
     const t = start()
-    const link = await t.share({ force: true })
+    const link = await t.share({ force: true, write: true })
     const g = t.guest({ ...link, fingerprint: wire.b64(Buffer.alloc(32, 1)) })
     await until(() => g.info.state === 'ended')
     expect(g.info.reason).toContain('not the computer the link was made on')
     expect(t.audit.join('\n')).not.toContain('connected')
     expect(t.host.state('run-1').used).toBe(false)
   })
-  it('asks at the host: deny, allow once, always allow', async () => {
+  it('asks at the host: deny, allow once, and trust with the password of that computer', async () => {
     const t = start()
-    const link = await t.share()
-    const denied = t.guest(link, deviceKey(), 'Tablet <script>')
-    await until(() => t.host.state('run-1').asking)
-    const asking = t.host.state('run-1').asking!
-    expect(asking).toMatchObject({
-      name: 'Tablet script',
-      rights: 'full',
-      code: wire.linkCode(link)
-    })
-    await until(() => denied.info.state === 'waiting')
-    expect(denied.info.code).toBe(asking.code)
-    await t.host.act({ action: 'shareAnswer', id: asking.device, text: 'deny' }, 'run-1')
+    const asked = async (g: ReturnType<typeof t.guest>) => {
+      await until(() => t.host.state('run-1').asking && g.info.state === 'waiting')
+      return t.host.state('run-1').asking!
+    }
+    const act = (action: string, more: object) => t.host.act({ action, ...more }, 'run-1')
+    const denied = t.guest(await t.share(), deviceKey(), 'Tablet <script>')
+    const asking = await asked(denied)
+    expect(asking).toMatchObject({ name: 'Tablet script', rights: 'full' })
+    // Home is not shown the code: the person reads it from the other screen.
+    expect(denied.info.code).toMatch(/^[A-Z2-9]{3}-[A-Z2-9]{3}$/)
+    expect(JSON.stringify(t.host.state('run-1'))).not.toContain(denied.info.code)
+    await act('shareAnswer', { id: asking.device, text: 'deny' })
     await until(() => denied.info.state === 'ended')
     expect(denied.info.reason).toBe('Refused on the other computer.')
 
-    await t.host.act({ action: 'shareLink' }, 'run-1')
+    await act('shareLink', {})
     const once = t.guest(wire.parseLink(t.host.state('run-1').link!))
-    await until(() => t.host.state('run-1').asking)
-    await t.host.act(
-      { action: 'shareAnswer', id: t.host.state('run-1').asking!.device, text: 'once' },
-      'run-1'
-    )
+    const { device } = await asked(once)
+    await expect(act('shareAnswer', { id: device, text: 'once' })).rejects.toThrow('Type the code')
+    await act('shareCode', { id: device, text: once.info.code!.toLowerCase().replace('-', ' ') })
+    await act('shareAnswer', { id: device, text: 'once' })
     await until(() => once.info.state === 'live')
-    expect(t.host.state('run-1').devices).toMatchObject([
-      { always: false, stays: false, connected: true }
-    ])
-    // Once is one connection: after a break the same device needs a new link.
+    // Nobody chose "Can write": it looks only.
+    expect(once.info.rights).toBe('view')
+    // A short break of the line is the same connection.
     t.host.cut()
-    await until(() => once.info.state === 'ended', 6000)
-    expect(once.info.reason).toBe('This device was allowed once. Ask for a new link.')
+    await until(() => once.info.state === 'lost')
+    await until(() => once.info.state === 'live', 6000)
 
-    await t.host.act({ action: 'shareLink' }, 'run-1')
-    const always = t.guest(wire.parseLink(t.host.state('run-1').link!), deviceKey(), 'Desk')
-    await until(() => t.host.state('run-1').asking)
-    const id = t.host.state('run-1').asking!.device
-    await t.host.act({ action: 'shareAnswer', id, text: 'always' }, 'run-1')
-    await until(() => always.info.state === 'live')
-    expect(t.host.state('run-1').devices.find((d) => d.id === id)).toMatchObject({ always: true })
-    // Always allowed: the same device comes back with its key alone, no link and no click.
-    const back = t.guest({ ...link, secret: undefined }, always.key, 'Desk')
-    await until(() => back.info.state === 'live')
-    // Another device with no link is not let in, and its try is not a wrong secret.
-    const stranger = t.guest({ ...link, secret: undefined })
-    await until(() => stranger.info.state === 'ended')
-    expect(stranger.info.reason).toBe('This device is not allowed. Ask for a new link.')
-    await t.host.act({ action: 'shareRemove', id }, 'run-1')
-    await until(() => always.info.state === 'ended' && back.info.state === 'ended')
-    const again = t.guest({ ...link, secret: undefined }, always.key, 'Desk')
-    await until(() => again.info.state === 'ended')
-  })
-  it('spares an always allowed device the click only for the same Director and rights, never the link', async () => {
-    const t = start()
-    const key = deviceKey()
-    const asked = async (run = 'run-1') => {
-      await until(() => t.host.state(run).asking)
-      return t.host.state(run).asking!.device
-    }
-    const first = t.guest(await t.share({ name: 'view' }), key, 'Desk')
-    await t.host.act({ action: 'shareAnswer', id: await asked(), text: 'always' }, 'run-1')
-    await until(() => first.info.state === 'live')
-    await t.host.act({ action: 'shareStop' }, 'run-1')
-    // The same Director is shared again, view only: its key alone does not open the new share,
-    const again = await t.share({ name: 'view' })
-    const bare = t.guest({ ...again, secret: undefined }, key, 'Desk')
-    await until(() => bare.info.state === 'ended')
-    expect(bare.info.reason).toBe('This device is not allowed. Ask for a new link.')
-    // with the new link it gets in and nobody is asked.
-    const second = t.guest(again, key, 'Desk')
-    await until(() => second.info.state === 'live')
-    expect(t.host.state('run-1').asking).toBeUndefined()
-    expect(t.host.state('run-1').devices).toMatchObject([{ name: 'Desk', always: true }])
-    await t.host.act({ action: 'shareStop' }, 'run-1')
-    // Allowed to view, it is asked about again when the same Director is shared with full control,
-    const full = t.guest(await t.share(), key, 'Desk')
-    expect(await asked()).toBe(t.host.state('run-1').asking!.device)
-    expect(full.info.state).not.toBe('live')
-    await t.host.act({ action: 'shareAnswer', id: await asked(), text: 'deny' }, 'run-1')
-    // and when another Director is shared.
-    await t.host.act({ action: 'shareStart', text: '127.0.0.1', name: 'view' }, 'run-2')
-    const other = t.guest(wire.parseLink(t.host.state('run-2').link!), key, 'Desk')
-    await asked('run-2')
-    expect(other.info.state).not.toBe('live')
-    expect(t.host.state('run-2').devices).toEqual([])
+    await act('shareLink', {})
+    const desk = t.guest(wire.parseLink(t.host.state('run-1').link!), deviceKey(), 'Desk')
+    const { device: id } = await asked(desk)
+    await act('shareCode', { id, text: desk.info.code })
+    await expect(act('shareAnswer', { id, text: 'trust', write: true })).rejects.toThrow(
+      'Set a password'
+    )
+    await act('sharePassword', { text: 'correct horse battery' })
+    await act('shareAnswer', { id, text: 'trust', write: true })
+    await until(() => desk.info.state === 'password')
+    desk.password(new TextEncoder().encode('correct horse batterz'))
+    await until(() => desk.info.wrong)
+    desk.password(new TextEncoder().encode('correct horse battery'))
+    await until(() => desk.info.state === 'live')
+    expect(desk.info.rights).toBe('full')
+    // Later it needs no link, but the password.
+    const { secret: _spent, ...peer } = wire.parseLink(wire.formatLink({ ...(await linkOf(t)) }))
+    const back = t.guest(peer, desk.key, 'Desk')
+    await until(() => back.info.state === 'password')
+    back.password(new TextEncoder().encode('correct horse battery'))
+    await until(() => back.info.state === 'live' && desk.info.state === 'ended')
+    // A new password: every line ends, and the new one is asked for.
+    await act('sharePassword', { text: 'another long password 7' })
+    await until(() => back.info.state === 'password' && once.info.state === 'ended', 6000)
+    await act('shareRemove', { id })
+    await until(() => back.info.state === 'ended')
   })
   it('keeps a viewer from sending, follows the rights switch, and stops for everyone', async () => {
     const t = start()
-    const link = await t.share({ force: true, name: 'view' })
-    const g = t.guest(link)
+    const g = t.guest(await t.share({ force: true, write: true }))
     await until(() => g.info.state === 'live')
-    expect(g.info.rights).toBe('view')
-    await expect(g.send({ action: 'send', id: 'n1', text: 'x' })).rejects.toThrow('View only.')
-    await expect(g.send({ action: 'input', id: 's', text: 'ls\r' })).rejects.toThrow('View only.')
+    expect(g.info.rights).toBe('full')
+    await t.host.act({ action: 'shareRights', text: 'view' }, 'run-1')
+    await until(() => g.info.rights === 'view')
+    await expect(g.send({ action: 'send', id: 'n1', text: 'x' })).rejects.toThrow(
+      'View only: you can look here, not write.'
+    )
+    await expect(g.send({ action: 'input', id: 's', text: 'ls\r' })).rejects.toThrow(
+      'View only: you can look here, not write.'
+    )
     await g.send({ action: 'history', id: 'n1' })
     expect(t.ran.map((c) => c.action)).toEqual(['history'])
     await t.host.act({ action: 'shareRights', text: 'full' }, 'run-1')
@@ -558,7 +541,7 @@ describe('host and guest over TLS', () => {
   })
   it('comes back after a dropped connection without a new link', async () => {
     const t = start()
-    const link = await t.share({ force: true })
+    const link = await t.share({ force: true, write: true })
     const g = t.guest(link)
     await until(() => g.info.state === 'live')
     t.host.publish('run-1', () => view({ folder: '/kept' }))

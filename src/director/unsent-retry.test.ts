@@ -32,7 +32,7 @@ describe('a typed message the program did not take', () => {
     await show()
     guard.event('SessionStart')
     await vi.advanceTimersByTimeAsync(2500)
-    const enters = () => keys.filter((k) => k === '{"data":"\\r"}').length
+    const enters = () => keys.filter((k) => k.endsWith('\\r"}')).length
     const state = () => events.findLast((e) => e.screenState)?.screenState
     return { guard, keys, show, enters, state }
   }
@@ -61,18 +61,20 @@ describe('a typed message the program did not take', () => {
     guard.close()
   })
 
-  it('is sent after a turn the program began by itself while it stood in the box', async () => {
-    const { guard, show, enters, state } = await open()
+  it('is sent during a turn the program began by itself while it stood in the box', async () => {
+    const { guard, show, enters } = await open()
     guard.ask('Check the footer')
-    // A helper's hand-in wakes the program before our Enter: a turn of its own runs.
+    // A helper's hand-in wakes the program before our Enter: it takes the words in at work too.
     guard.event('PostToolUse')
     await show('Check the footer', '✻ Thinking… (1s · esc to interrupt)')
-    expect(enters()).toBe(0)
-    guard.event('Stop')
-    await show('Check the footer', '● Done.')
-    await vi.advanceTimersByTimeAsync(10000)
+    await vi.advanceTimersByTimeAsync(1000)
     expect(enters()).toBe(1)
-    expect(state()).toBe('sending')
+    guard.event('UserPromptSubmit', 'Check the footer')
+    await show('', '✻ Thinking… (2s · esc to interrupt)')
+    guard.event('Stop')
+    await show('', '● Done.')
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(enters()).toBe(1)
     guard.close()
   })
 
@@ -102,7 +104,7 @@ describe('a typed message the program did not take', () => {
     await show('Check the footer')
     guard.feed(Buffer.from(`\x1b[2J\x1b[HAllow this command?\r\n❯ 1. Yes\r\n  2. No`))
     await vi.advanceTimersByTimeAsync(30000)
-    expect(enters()).toBe(0)
+    expect(enters()).toBe(1)
     guard.close()
   })
 
@@ -135,13 +137,13 @@ describe('a typed message the program did not take', () => {
     guard.close()
   })
 
-  it('never presses Enter on words the person typed in Terminal', async () => {
+  it('never presses Enter again on words the person typed in Terminal', async () => {
     const { guard, show, enters } = await open()
     guard.ask('Check the footer')
     guard.send({ action: 'input', text: ' and the header' } as never)
     await show('Check the footer and the header')
     await vi.advanceTimersByTimeAsync(30 * 60000)
-    expect(enters()).toBe(0)
+    expect(enters()).toBe(1)
     guard.close()
   })
 })
