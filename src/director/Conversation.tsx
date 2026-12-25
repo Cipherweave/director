@@ -1,5 +1,6 @@
 import { ChatLinks } from './ChatLinks'
 import { shown } from './writer'
+import { called, calledBy } from '../shared/agent-map/names'
 import { Outgoing } from './Outgoing'
 import { useChatScroll } from './useChatScroll'
 import { useSubPage } from './useSubPage'
@@ -150,18 +151,19 @@ export function Conversation({
   }
   return (
     <>
-      <div className="scroll messages" ref={list} key={node.id}>
+      <div className="scroll messages" data-box={!locked || undefined} ref={list} key={node.id}>
         <article>
           <Messages
             node={node}
             messages={messages}
             earlier={before.length}
             agents={children}
+            by={calledBy(view.board.nodes, node)}
             working={working}
             pick={pick}
           />
           {mine && <Outgoing key={node.id} node={node} terminal={terminal} />}
-          <WorkingSign node={node} working={working} />
+          {locked && <WorkingSign node={node} working={working} />}
           <ChatLinks node={node} waiting={waiting} view={view} pick={pick} />
         </article>
       </div>
@@ -181,6 +183,7 @@ export function Conversation({
       {!locked && (
         <footer>
           <div className="summary" aria-live="polite">
+            <WorkingSign key={node.id} node={node} working={working && !node.coming} />
             <Condition
               node={node}
               quiet={working || (mine && !node.question && node.state !== 'Paused')}
@@ -230,8 +233,8 @@ export function Conversation({
                   send('typing', node.id)
                 }
               }}
-              placeholder={`Message ${node.name}`}
-              aria-label={`Message ${node.name}`}
+              placeholder={`Message ${called(node)}`}
+              aria-label={`Message ${called(node)}`}
               onKeyDown={(e) => {
                 if (e.key === 'Escape' && slash) {
                   edit('')

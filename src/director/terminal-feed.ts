@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron'
 import { oneAtATime } from './one-at-a-time'
 import { screenTail } from './screen-tail'
-import type { TerminalStart } from './terminal-grid'
+import { lastSign, type TerminalStart } from './terminal-grid'
 
 type Feed = { more: (text: string) => void; taken: () => void; end: () => void }
 /** The terminal's own: all it keeps (screen-tail.ts), and how its program draws the screen anew. */
@@ -17,6 +17,8 @@ const RESET = '\u001bc'
 function terminalFeed(win: BrowserWindow, id: string, { text: kept, redraw }: Own): Feed {
   let waiting = screenTail()
   let some = false
+  // What is cut off may have said the size.
+  let size = ''
   // One on another computer keeps nothing here.
   const all = kept ? undefined : screenTail()
   const whole = kept ?? all!.text
@@ -25,7 +27,7 @@ function terminalFeed(win: BrowserWindow, id: string, { text: kept, redraw }: Ow
       return false
     }
     const cut = waiting.cut()
-    win.webContents.send('terminal', id, cut ? RESET + whole() : waiting.text())
+    win.webContents.send('terminal', id, cut ? RESET + size + whole() : waiting.text())
     waiting = screenTail()
     some = false
     if (cut) {
@@ -36,6 +38,7 @@ function terminalFeed(win: BrowserWindow, id: string, { text: kept, redraw }: Ow
   const parts = oneAtATime(send)
   return {
     more(text) {
+      size = lastSign(text) || size
       all?.feed(text)
       waiting.feed(text)
       some = true

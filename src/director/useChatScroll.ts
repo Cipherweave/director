@@ -29,7 +29,7 @@ export function useChatScroll(
     const card = new ResizeObserver(() => own.end())
     const opened = (e: Event) => {
       if (e.target instanceof HTMLDetailsElement && e.target.open) {
-        if (e.target.closest('.speed-card:last-child')) {
+        if (e.target.closest('article > .part:last-child > .speed-card:last-child')) {
           card.observe(e.target)
           own.resume()
         } else {

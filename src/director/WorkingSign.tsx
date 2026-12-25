@@ -108,6 +108,7 @@ function Line({ node, since }: { node: Chat; since: number }) {
       <Mark thinking={words === 'Thinking'} />
       <span className="working-words" key={words}>
         {words}…
+        <i data-words={`${words}…`} aria-hidden="true" />
       </span>
       <Time since={since} />
     </>
@@ -118,8 +119,9 @@ function Line({ node, since }: { node: Chat; since: number }) {
 const LEAVE = 300
 
 /**
- * The one sign of work, at the end of the conversation. Its place is always kept, so neither its
- * coming nor its going moves the text above it.
+ * The one sign of work. It stands in the row over the box, where the state stands when nothing runs:
+ * that row is always there, so neither its coming nor its going moves the text above it. A chat
+ * without a box has it at its end.
  */
 export function WorkingSign({ node, working }: { node: Chat; working: boolean }) {
   const [there, stay] = useState(working)

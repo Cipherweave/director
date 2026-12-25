@@ -5,6 +5,7 @@ import { X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Logo, Mark, MEANS } from '../../design/agent-map/Rows'
+import { called } from '../shared/agent-map/names'
 import {
   duration,
   rowMark,
@@ -98,6 +99,8 @@ export function Agents({
           <span />
         </div>
         {shown.map((n) => {
+          const above = by(n.parent)
+          const under = above && called(above)
           const mark = shownMark(n)
           const step = stepWords(n)
           const held = n.state === 'Paused'
@@ -109,11 +112,11 @@ export function Agents({
                   <Logo agent={n.agent} />
                 </span>
                 <button type="button" onClick={() => open(n.id)}>
-                  {n.name}
+                  {called(n)}
                 </button>
               </span>
-              <span role="cell" title={by(n.parent)?.name}>
-                {by(n.parent)?.name ?? '–'}
+              <span role="cell" title={under}>
+                {under ?? '–'}
                 {n.remote ? <small> · {n.remote}</small> : null}
               </span>
               <span role="cell">
@@ -140,7 +143,7 @@ export function Agents({
                     <Input
                       autoFocus
                       value={unsent(box(n))}
-                      aria-label={`Message to ${n.name}`}
+                      aria-label={`Message to ${called(n)}`}
                       placeholder="Message"
                       onChange={(e) => keep(box(n), e.target.value)}
                       onKeyDown={(e) => {

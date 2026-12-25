@@ -414,7 +414,7 @@ describe('a phone', () => {
   })
   it('may ask for nothing but to send, and is cut when it says too much', async () => {
     const { refusal } = await import('./remote-rules')
-    for (const action of ['input', 'attach', 'stop', 'history', 'attachment', 'settings']) {
+    for (const action of ['input', 'attach', 'size', 'stop', 'history', 'attachment', 'settings']) {
       expect(refusal(action, 'full', true)).not.toBe('')
     }
     expect([refusal('send', 'full', true), refusal('send', 'view', true)]).toEqual([

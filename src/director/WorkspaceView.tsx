@@ -23,7 +23,7 @@ import { mapBoard } from './board'
 import { useUnsent } from './unsent'
 import { contextMenu } from './Copy'
 import { missingReading, type View } from './shared'
-import { RemoteState, RemoteDelay } from './Remote'
+import { RemoteState, RemoteDelay, notSeen } from './Remote'
 
 export function Workspace({ view, about }: { view: View; about: () => void }) {
   usePanes()
@@ -53,6 +53,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
   const [listing, list] = useState(false)
   const board = view.board
   const director = board.nodes[0]
+  const unseen = notSeen(view)
   const node =
     board.nodes.find((x) => x.id === view.selected && !x.removed && !x.closing) ?? director
   useEffect(() => {
@@ -139,7 +140,6 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
                 active={t === active}
                 recent={view.recent ?? []}
                 font={font}
-                fit={view.fit}
               />
             ))}
           {view.screens?.map((key) => (
@@ -158,7 +158,6 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
                   : undefined
               }
               font={font}
-              fit={view.fit}
               recent={[]}
             />
           ))}
@@ -210,6 +209,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
       <aside>
         <Team
           terminal={term}
+          unseen={unseen}
           board={visible}
           remove={(n) => send('remove', n.id)}
           rename={(n, name) => send('rename', n.id, name)}
@@ -256,6 +256,9 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           }
         >
           <Strip
+            // Each computer has readings of its own.
+            key={view.remote ? view.board.run : ''}
+            unseen={unseen}
             now={now}
             onCapacity={capacity}
             view={view}

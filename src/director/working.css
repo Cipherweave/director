@@ -1,16 +1,31 @@
-/* The one sign of work, at the end of the conversation. Its place is kept while nothing runs. */
-.chat .messages .working-line {
+/* The one sign of work. Its place is kept while nothing runs. */
+.chat .working-line {
   display: flex;
   align-items: center;
   gap: 8px;
   height: max(28px, 1.75em);
-  margin: 4px 0 0;
   color: var(--muted-foreground);
   font-size: var(--text-sm);
   transition: opacity 0.15s ease 0.15s;
 }
-.chat .messages .working-line[data-leaving] {
+.chat .working-line[data-leaving] {
   opacity: 0;
+}
+/* Over the box it shares its row with the state, which waits until the sign is gone. */
+.chat .summary {
+  position: relative;
+}
+.chat .summary > .working-line {
+  position: absolute;
+  inset: 0;
+  height: auto;
+}
+/* As wide as the mark of the state, so the words begin at one place. */
+.chat .summary .work-mark {
+  margin-inline: calc((16px - 20 * var(--u)) / 2);
+}
+.chat .summary > .working-line:not(:empty) ~ * {
+  visibility: hidden;
 }
 /* Every dot moves on its own layer only (transform), so it stays smooth while text comes in. */
 .work-mark {
@@ -40,6 +55,7 @@
   transform: translateX(var(--x));
 }
 .work-mark > i:nth-child(2) {
+  --x: 0px;
   transform: scale(0.55);
 }
 :root[data-reduced='false'] .work-mark {
@@ -53,7 +69,8 @@
   --beat: workSide;
   --in: none;
   --out: none;
-  /* The last one wins: coming apart and together start or end where the beat stands just then. */
+  /* Coming apart and together move `translate`: with a second animation on `transform` the browser
+     draws the beat itself, by going through the whole page for every picture. */
   animation:
     var(--beat) var(--loop) ease-in-out infinite,
     var(--in) 0.45s cubic-bezier(0.3, 0.7, 0.2, 1),
@@ -70,12 +87,12 @@
 }
 @keyframes workOut {
   to {
-    transform: translateX(0);
+    translate: calc(-1 * var(--x));
   }
 }
 @keyframes workIn {
   from {
-    transform: translateX(0);
+    translate: calc(-1 * var(--x));
   }
 }
 @keyframes workBeat {
@@ -124,18 +141,35 @@
   text-overflow: ellipsis;
 }
 :root[data-reduced='false'] .chat .working-words {
-  --ink: var(--muted-foreground);
-  --shine: var(--foreground);
-  animation:
-    workFade 0.25s ease-in-out,
-    workSweep 3s linear infinite;
-  background-image: linear-gradient(120deg, var(--ink) 37.5%, var(--shine) 50%, var(--ink) 62.5%);
-  background-size: 400% 100%;
-  background-clip: text;
-  -webkit-text-fill-color: transparent;
+  position: relative;
+  animation: workFade 0.25s ease-in-out;
 }
-:root[data-reduced='false']:not(.dark) .chat .working-words {
-  --shine: color-mix(in srgb, var(--muted-foreground) 30%, white);
+/*
+ * The light over the words is a window onto a brighter copy of them: it moves one way, the copy in it
+ * just as far back. Only transforms, so no picture of it asks the page for any work.
+ */
+.chat .working-words > i {
+  display: none;
+}
+:root[data-reduced='false'] .chat .working-words > i {
+  display: block;
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  color: var(--foreground);
+  font-style: normal;
+  mask-image: linear-gradient(120deg, transparent, #000 50%, transparent);
+  animation: workSweep 3s infinite;
+}
+:root[data-reduced='false'] .chat .working-words > i::before {
+  content: attr(data-words);
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  animation: workStay 3s infinite;
+}
+:root[data-reduced='false']:not(.dark) .chat .working-words > i {
+  color: color-mix(in srgb, var(--muted-foreground) 30%, white);
 }
 @keyframes workFade {
   from {
@@ -146,12 +180,23 @@
 @keyframes workSweep {
   0%,
   15% {
-    background-position: 83.333% center;
+    transform: translateX(-100%);
     animation-timing-function: cubic-bezier(0.714, 0.121, 0.211, 0.888);
   }
   85%,
   100% {
-    background-position: 16.667% center;
+    transform: translateX(100%);
+  }
+}
+@keyframes workStay {
+  0%,
+  15% {
+    transform: translateX(100%);
+    animation-timing-function: cubic-bezier(0.714, 0.121, 0.211, 0.888);
+  }
+  85%,
+  100% {
+    transform: translateX(-100%);
   }
 }
 .chat .working-time {

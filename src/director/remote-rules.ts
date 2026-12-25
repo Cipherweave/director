@@ -79,7 +79,7 @@ export function cleanCommand(raw: unknown, phone = false): Command {
   }
   return clean
 }
-const NODE = `id parent name agent model context line state start end steps kept closing
+const NODE = `id parent name label agent model context line state start end steps kept closing
 background retired archived question helper attached stopped waitsFor worked workingSince pane
 session workspace remote command output item lights folder interactive mapUnavailable terminalIssue
 ready undelivered reported result event askedAt newsSince typedAt exact trouble reopened run history
@@ -115,7 +115,7 @@ function theirNode(n: Chat): Chat {
   if (known) {
     return known
   }
-  if (![n.id, n.name, n.agent, n.state].every(isText)) {
+  if (![n.id, n.name, n.agent, n.state, n.label ?? ''].every(isText)) {
     throw new Error('Not a view.')
   }
   const clean = cleanNode(n)

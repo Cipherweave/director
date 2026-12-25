@@ -9,11 +9,13 @@ import { Motion } from './Motion'
 import type { Program, View } from './shared'
 import { initial } from './preferences'
 import { TeamModels } from './TeamModels'
+import { useShown } from './useShown'
 
 const full = { claude: 'Claude Code', codex: 'Codex' }
 const short = { claude: 'Claude', codex: 'Codex' }
 
 export function Welcome({ view }: { view: View }) {
+  useShown('welcome', 'in-chat')
   const [choosing, choose] = useState(!!view.error)
   const [picked, pick] = useState<Program | undefined>(() => {
     const saved = localStorage.getItem('provider')

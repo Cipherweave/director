@@ -11,6 +11,7 @@ import {
 } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { createServer } from 'node:net'
 import { connect, type TLSSocket } from 'node:tls'
 import { generateKeyPairSync, type KeyObject } from 'node:crypto'
 import WebSocket from 'ws'
@@ -526,8 +527,10 @@ describe('trust', () => {
     await written()
     expect(saved().devices).toEqual({})
   })
-  it('removed: a device that does not close its line is off the list at once, and nothing it sends counts', async () => {
-    for (const end of ['shareRemove', 'sharePassword', 'shareStop']) {
+  // One test each: a password check takes a second on a slow computer, and three rounds in one test met its limit.
+  it.each(['shareRemove', 'sharePassword', 'shareStop'])(
+    '%s: a device that does not close its line is off the list at once, and nothing it sends counts',
+    async (end) => {
       const { id, l } = await trusted()
       // It reads no more, so it never answers that the line is to be closed; it goes on sending.
       l.ws.pause()
@@ -537,9 +540,8 @@ describe('trust', () => {
       await new Promise((r) => setTimeout(r, 1500))
       expect(ran).toEqual([])
       expect(guests).toEqual([])
-      await act('sharePassword', { text: PASSWORD })
     }
-  }, 15000)
+  )
   it('removed while its password is being checked does not get in', async () => {
     const { peer, key, id, l } = await trusted()
     l.ws.terminate()
@@ -914,6 +916,30 @@ describe('after a restart', () => {
     open()
     await host.start()
   }
+  it('it is shared on another port when something else has taken the one from before', async () => {
+    const { peer } = await trusted()
+    await act('shareStay', { force: true })
+    host.stop()
+    await written()
+    const other = createServer()
+    await new Promise<void>((done) => other.listen(peer.port, peer.host, done))
+    open()
+    await host.start()
+    expect(state()).toMatchObject({ on: true })
+    expect(state().port).toBeGreaterThan(0)
+    expect(state().port).not.toBe(peer.port)
+    await new Promise((done) => other.close(done))
+  })
+  it('the port is that of the share that is on, not of one that was stopped before', async () => {
+    const trust = trustStore()
+    await trust.stay(true)
+    const kept = { rights: 'full' as const, address: '127.0.0.1' }
+    await trust.keep('stopped', { ...kept, id: 'a'.repeat(12), on: false, port: 40001 })
+    await trust.keep('shared', { ...kept, id: 'b'.repeat(12), on: true, port: 40002 })
+    expect(trustStore().port('127.0.0.1')).toBe(40002)
+    await trust.keep('shared', { ...kept, id: 'b'.repeat(12), on: false, port: 40002 })
+    expect(trustStore().port('127.0.0.1')).toBe(40002)
+  })
   it('nothing is shared by itself unless that was chosen', async () => {
     await trusted()
     await restart()
@@ -924,8 +950,9 @@ describe('after a restart', () => {
     await act('shareStay', { force: true })
     await restart()
     expect(state()).toMatchObject({ on: true, link: undefined, trust: { stay: true } })
-    const here = { ...peer, port: state().port }
-    // The same address, but for the port that the system gives.
+    // The other computer knows only the address and port it came to before.
+    expect(state().port).toBe(peer.port)
+    const here = peer
     const { l, first } = await comes(here, key)
     expect(first).toEqual({ t: 'password' })
     l.say({ t: 'password', text: PASSWORD })

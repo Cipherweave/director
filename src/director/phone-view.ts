@@ -4,6 +4,7 @@ import { readBoardFacts } from './board-index'
 import { itemMark } from './item-state'
 import { modelLabel, type Chat, type View } from './shared'
 import { shown } from './writer'
+import { areaName, called } from '../shared/agent-map/names'
 
 export type PhoneMessage = {
   key: string
@@ -65,7 +66,7 @@ export function phoneView(view: View, open?: string): PhoneView {
       if (above === parent && depth < 16) {
         const mark = shownMark(n)
         const line = (stepWords(n)?.line ?? n.line).slice(0, 200)
-        team.push({ id: n.id, name: n.name, depth, model: modelLabel(n.model), mark, line })
+        team.push({ id: n.id, name: called(n), depth, model: modelLabel(n.model), mark, line })
         walk(n.id, depth + 1)
       }
     }
@@ -80,7 +81,12 @@ export function phoneView(view: View, open?: string): PhoneView {
         note: c.failed ?? c.question ?? c.waits ?? c.progress
       }))
       const left = items.filter((c) => c.mark !== 'done')
-      return { id: area.id, name: area.name, done: items.length - left.length, items: left }
+      return {
+        id: area.id,
+        name: areaName(area, board.nodes),
+        done: items.length - left.length,
+        items: left
+      }
     })
   )
   const node = here.find((n) => n.id === open)

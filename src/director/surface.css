@@ -17,11 +17,45 @@
   scrollbar-gutter: stable;
   scroll-padding-bottom: 16px;
 }
+/* A short chat stands at the box, as the end of a long one does. */
+.chat .messages[data-box] {
+  display: flex;
+  flex-direction: column;
+}
+.chat .messages[data-box]::before {
+  content: '';
+  flex: 1 0 0;
+}
 .chat .messages article {
   display: flow-root;
-  min-height: 100%;
+  flex: none;
   padding-bottom: 16px;
   overflow-wrap: anywhere;
+}
+/* Some messages in a row (Messages.tsx): laid out and painted only near the screen. */
+.chat .messages .part {
+  content-visibility: auto;
+  /* In sight, at the end or neither: its edges stay the same, or the words would move when it changes. */
+  contain: content;
+  /* What stands out at the sides, as the light behind a step, is not cut off. */
+  margin-inline: -8px;
+  padding-inline: 8px;
+}
+/* Never with a guessed height: the chat stands at its end from the first picture on. */
+.chat .messages .part[data-end] {
+  content-visibility: visible;
+}
+/* The space between two parts is the one between two messages: only the larger of the two. */
+.chat .messages .part + .part > .steps:first-child,
+.chat .messages .part + .working-line {
+  margin-top: 0;
+}
+/* Whatever such words begin with, however deep in a list: it stands 8px down, and this takes them back. */
+.chat .messages .part + .part > .pair:first-child > .author[hidden] + .answer {
+  margin-top: -8px;
+  > hr:first-child {
+    margin-top: 8px;
+  }
 }
 .messages article > :last-child,
 .messages .answer > :last-child {
@@ -54,11 +88,11 @@
   margin: 8px 0 20px;
   line-height: 1.6;
 }
-.answer :is(p, ol, ul, pre, blockquote, .table-scroll, .snippet, h1, h2, h3, h4) {
+.answer :is(p, ol, ul, pre, blockquote, .table-scroll, .snippet, h1, h2, h3, h4, h5, h6) {
   margin: 8px 0;
   white-space: normal;
 }
-.answer :is(h1, h2, h3, h4) {
+.answer :is(h1, h2, h3, h4, h5, h6) {
   font: inherit;
   font-weight: 600;
 }

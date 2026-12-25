@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmdirSync } from 'node:fs'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
-import type { AddressInfo } from 'node:net'
+import { Server, type AddressInfo } from 'node:net'
 import type { Duplex } from 'node:stream'
 import { connect as tlsConnect } from 'node:tls'
 import { tmpdir } from 'node:os'
@@ -228,6 +228,20 @@ describe('a new address', () => {
     await t.host.act({ action: 'shareStart', text: 'relay' }, 'run-1')
     expect(t.link().room).not.toBe(room)
   })
+})
+it('a caller that cannot be taken in later on does not end the program', async () => {
+  const listen = vi.spyOn(Server.prototype, 'listen')
+  const { openListener } = await import('./remote-listen')
+  const door = await openListener(
+    selfSigned(),
+    '127.0.0.1',
+    () => false,
+    () => false
+  )
+  closing.push(() => door.close())
+  const server = listen.mock.contexts.at(-1) as Server
+  listen.mockRestore()
+  expect(() => server.emit('error', new Error('accept EMFILE'))).not.toThrow()
 })
 describe('a man in the middle', () => {
   // He kept the real link, gave the laptop one to his own computer, and calls home himself.

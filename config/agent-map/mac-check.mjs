@@ -349,9 +349,7 @@ async function away() {
     last = now
   }
   busy()
-  note(
-    `Minimised for 30 s: late by ${late.join(', ')} ms`
-  )
+  note(`Minimised for 30 s: late by ${late.join(', ')} ms`)
 }
 /** macOS looks at every program it has not seen before; whoever starts it waits for that. */
 function firstLook() {

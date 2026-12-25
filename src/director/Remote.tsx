@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { command, message } from './client'
+import { Spinner } from '../../design/agent-map/Spinner'
+import { command, message, send } from './client'
 import type { View } from './shared'
 
 /** "Connect to another computer": the link made there is pasted here. */
@@ -88,18 +89,53 @@ export function Connect({
 function words(remote: NonNullable<View['remote']>) {
   switch (remote.state) {
     case 'connecting':
-      return `Connecting to ${remote.address}…`
+      return `Connecting to ${remote.name || remote.address}`
     case 'waiting':
       return 'Waiting for someone to let you in at the other computer.'
     case 'lost':
       return remote.reached
         ? 'Connection lost. Reconnecting…'
-        : `Could not reach ${remote.address}. Trying again…`
+        : `Could not reach ${remote.name || remote.address}. Trying again…`
     case 'ended':
       return remote.reason ?? 'The connection was closed.'
     default:
       return ''
   }
+}
+/**
+ * One try gives up after 10 seconds and says so itself. A slow line (1 Mbit/s) brings a large first
+ * state in about as long, so only after this is it slower than it should be.
+ */
+const SLOW = 15000
+function useSlow(since: number) {
+  const [slow, set] = useState(() => Date.now() - since >= SLOW)
+  useEffect(() => {
+    const left = since + SLOW - Date.now()
+    set(left <= 0)
+    const timer = left > 0 ? setTimeout(() => set(true), left) : undefined
+    return () => clearTimeout(timer)
+  }, [since])
+  return slow
+}
+/** Only a new link helps, or nothing should: then no button leads back there. */
+const FINAL =
+  /removed|was stopped|That Director was closed|not allowed|^Refused|not trusted|new link|not valid|Nothing was sent/
+/** On its way: no state of the other computer came over this line yet. */
+export const arriving = ({ state, fresh }: NonNullable<View['remote']>) =>
+  state === 'connecting' || state === 'lost' || (state === 'live' && !fresh)
+/** What stands where the other computer's things will be, until it is known what it has. */
+export function notSeen({ remote, board }: View) {
+  if (!remote || remote.fresh || board.nodes.length) {
+    return undefined
+  }
+  return remote.state === 'ended' ? 'Not connected' : `Waiting for ${remote.name || remote.address}`
+}
+function Retry({ id }: { id: string }) {
+  return (
+    <Button variant="outline" size="sm" onClick={() => send('remoteRetry', id)}>
+      Try again
+    </Button>
+  )
 }
 /** Seconds until `at`, counted down on screen. */
 function useLeft(at?: number) {
@@ -206,6 +242,39 @@ export function RemoteState({
   id: string
   gap?: string
 }) {
+  const slow = useSlow(remote.since)
+  if (arriving(remote)) {
+    // What was last seen stays as it is, under one line that moves nothing.
+    if (!bare) {
+      return (
+        <div className="remote-over">
+          <div className="remote-state remote-banner" role="status">
+            <Spinner />
+            <span>Connection lost. Reconnecting…</span>
+            {slow && <Retry id={id} />}
+          </div>
+        </div>
+      )
+    }
+    const failed = remote.state === 'lost'
+    return (
+      <div className="remote-state" role="status">
+        <span className="remote-going">
+          <Spinner />
+          {words(failed ? remote : { ...remote, state: 'connecting' })}
+        </span>
+        {/* Its room is kept, so nothing moves when it comes. */}
+        <div className="remote-help">
+          {(slow || failed) && (
+            <>
+              {slow && !failed && <small>It takes longer than usual. The line may be slow.</small>}
+              <Retry id={id} />
+            </>
+          )}
+        </div>
+      </div>
+    )
+  }
   if (remote.state === 'live') {
     // A Director shared before it was started: there is nothing to show yet, and it starts over there.
     return bare ? (
@@ -233,13 +302,12 @@ export function RemoteState({
       {remote.state === 'waiting' && gap && (
         <small>{gap} So it cannot be trusted: choose “Allow once” there.</small>
       )}
-      {remote.state === 'ended' && (
-        <small>
-          {/removed|not allowed|^Refused/.test(remote.reason ?? '')
-            ? 'Close this tab. To connect again, ask for a new link.'
-            : 'Close this tab. To connect again, use “Your computers” or ask for a new link.'}
-        </small>
-      )}
+      {remote.state === 'ended' &&
+        (FINAL.test(remote.reason ?? '') ? (
+          <small>Close this tab. To connect again, ask for a new link.</small>
+        ) : (
+          <Retry id={id} />
+        ))}
     </div>
   )
 }

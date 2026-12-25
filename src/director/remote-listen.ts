@@ -51,6 +51,8 @@ function answering(
     }
   })
   server.on('tlsClientError', () => undefined)
+  // Later on, one caller that could not be taken in is no reason to end the program.
+  server.on('error', () => undefined)
   const sockets = new WebSocketServer({ noServer: true, maxPayload: FRAME })
   server.on('upgrade', (req, socket, head) => {
     const share = /^\/([\w-]{12})$/.exec(req.url ?? '')?.[1] ?? ''
@@ -63,18 +65,24 @@ function answering(
   })
   return { server, sockets }
 }
-/** The door on this computer's own network: the chosen address and a port the system picks. */
+/** The door on this computer's own network: the chosen address, and `port` if it is free, else one the system picks. */
 export async function openListener(
   store: Store,
   to: string,
   phones: (req: IncomingMessage, res: ServerResponse) => boolean,
-  accept: Accept
+  accept: Accept,
+  port = 0
 ) {
   const { server, sockets } = answering(store, accept, phones)
-  await new Promise<void>((done, fail) => {
-    server.once('error', fail)
-    server.listen(0, to, done)
-  })
+  const listen = (at: number) =>
+    new Promise<void>((done, fail) => {
+      server.once('error', fail)
+      server.listen(at, to, () => {
+        server.off('error', fail)
+        done()
+      })
+    })
+  await listen(port).catch((error) => (port ? listen(0) : Promise.reject(error)))
   const bound = server.address()
   return {
     port: typeof bound === 'object' && bound ? bound.port : 0,

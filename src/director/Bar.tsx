@@ -4,6 +4,7 @@ import { RotateCw, Network } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, type Tab } from '../../design/agent-map/Tabs'
 import type { View, Chat } from './shared'
+import { called } from '../shared/agent-map/names'
 import { ConnectorButton } from './Connectors'
 import { Menu } from './Chrome'
 import { command, report, send } from './client'
@@ -41,8 +42,8 @@ export function Bar({
   const helpers = node ? workingHelpers(view.board.nodes, node).length : 0
   const waitingFor =
     helpers && node?.reloadWhenFree !== 'now'
-      ? `${helpersText(helpers)}. ${node?.name} reloads when they finish`
-      : `Still working: ${node?.name} reloads when this turn ends`
+      ? `${helpersText(helpers)}. ${node && called(node)} reloads when they finish`
+      : `Still working: ${node && called(node)} reloads when this turn ends`
   // A reload that could not happen is said out loud, whichever view is open.
   const failed = node?.reloadError
   useEffect(() => {
@@ -153,10 +154,10 @@ export function Bar({
           aria-label="Reload"
           title={
             node.reloading
-              ? `${node.name} is being reloaded: ${node.reloading.toLowerCase()}`
+              ? `${called(node)} is being reloaded: ${node.reloading.toLowerCase()}`
               : node.reloadWhenFree
                 ? `${waitingFor}. Click to cancel.`
-                : `Reload ${node.name}`
+                : `Reload ${called(node)}`
           }
           disabled={node.state === 'Paused' || !!node.reloading}
           data-busy={!!node.reloading || undefined}
@@ -190,7 +191,7 @@ export function Bar({
         <p>
           {sure
             ? 'Their unfinished work is lost. What they already reported goes into the handover.'
-            : `Reloading ${node?.name ?? 'this chat'} now would stop ${helpers === 1 ? 'it' : 'them'}.`}
+            : `Reloading ${node ? called(node) : 'this chat'} now would stop ${helpers === 1 ? 'it' : 'them'}.`}
         </p>
         <div className="line">
           {sure ? (

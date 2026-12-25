@@ -39,7 +39,7 @@ export type Trusted = {
 }
 type Digest = { salt: string; hash: string }
 /** A Director that goes on being reachable: found again under the same id. */
-type Kept = { id: string; rights: Rights; address: string; on: boolean }
+type Kept = { id: string; rights: Rights; address: string; on: boolean; port?: number }
 /**
  * Somebody connected (twice: while the same device was connected already), or a trusted device had
  * the password wrong so many times.
@@ -356,6 +356,13 @@ export function trustStore() {
       return out()
     },
     staying: () => file.stay,
+    /** The port of this address before the restart: the other computers look for it there. */
+    port(address: string) {
+      const known = Object.values(file.shares).filter((s) => s.address === address && s.port)
+      // One that was stopped may still name a port from before.
+      const last = (known.find((s) => s.on) ?? known.at(-1))?.port
+      return Number.isInteger(last) && last! > 1023 && last! < 65536 ? last! : 0
+    },
     kept: (run: string) => (Object.hasOwn(file.shares, run) ? file.shares[run] : undefined),
     /** Remembers a share for the next start; nothing without the switch. */
     async keep(run: string, share?: Kept) {

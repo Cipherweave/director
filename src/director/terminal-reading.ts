@@ -36,6 +36,39 @@ export function resizeHistory(term: Screen, cols: number, rows: number) {
   }
 }
 
+/**
+ * After a new size xterm leaves its scroll bar where it was if nothing is printed any more, and the
+ * next turn of the wheel or page key goes on from that wrong place. A step away and back in the same
+ * moment, never seen, puts the bar to the lines that stand there. While a program holds back its
+ * picture the bar knows only the old length: the step waits until these lines are drawn.
+ */
+export function keepBar(term: Terminal) {
+  let frame = 0
+  let waits = false
+  function step() {
+    const buffer = term.buffer.active
+    waits = term.modes.synchronizedOutputMode
+    if (!waits && buffer.type === 'normal' && buffer.baseY) {
+      const at = buffer.viewportY
+      term.scrollLines(at ? -1 : 1)
+      term.scrollToLine(at)
+    }
+  }
+  const resized = term.onResize(() => {
+    // In the frame of the new size, after xterm knows how long the history is now.
+    frame ||= requestAnimationFrame(() => {
+      frame = 0
+      step()
+    })
+  })
+  const rendered = term.onRender(() => waits && step())
+  return () => {
+    cancelAnimationFrame(frame)
+    resized.dispose()
+    rendered.dispose()
+  }
+}
+
 type Key = Pick<KeyboardEvent, 'key' | 'type'> &
   Partial<Pick<KeyboardEvent, 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'>>
 export function pageHistory(term: Screen, e: Key) {

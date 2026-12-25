@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { SecuritySurface } from '@/components/ui/security-surface'
 import { send } from './client'
 import type { Chat, View } from './shared'
+import { called } from '../shared/agent-map/names'
 export function ChatLinks({
   waiting,
   node,
@@ -20,7 +21,7 @@ export function ChatLinks({
       {waiting && (
         <Button className="question" variant="outline" size="sm" onClick={() => pick(waiting.id)}>
           <MessagesSquare />
-          Open {waiting.name}
+          Open {called(waiting)}
           <ChevronRight />
         </Button>
       )}
@@ -40,7 +41,7 @@ export function ChatLinks({
               Release{' '}
               {view.board.nodes
                 .filter((n) => plan.eligible.includes(n.session!))
-                .map((n) => n.name)
+                .map(called)
                 .join(', ')}
               ? Their chats stay saved.
             </p>

@@ -81,7 +81,7 @@
   overflow: auto;
   padding-block: 18px 50px;
 }
-body:has(.welcome-scroll) #root:before {
+html[data-welcome='in-chat'] #root:before {
   display: none;
 }
 @container chat-pane (max-width: 365px) {

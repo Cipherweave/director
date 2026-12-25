@@ -6,6 +6,7 @@ import tailwind from '@tailwindcss/vite'
 import { resolve } from 'node:path'
 import { writeFileSync, copyFileSync, readFileSync } from 'node:fs'
 import { requireRoom } from './build-room.mjs'
+import { version } from './version.mjs'
 
 requireRoom()
 const dev = process.argv.includes('--dev')
@@ -46,16 +47,13 @@ writeFileSync(
   JSON.stringify({
     main: 'main.cjs',
     name: slug,
-    version: process.argv[4] ?? '1.0.0',
+    version: version,
     description: 'Coordinate Claude Code and Codex in one workspace',
     author: 'Director contributors',
     productName: product
   })
 )
-writeFileSync(
-  resolve(outdir, 'build.json'),
-  JSON.stringify(buildIdentity(process.argv[4] ?? '1.0.0'))
-)
+writeFileSync(resolve(outdir, 'build.json'), JSON.stringify(buildIdentity(version)))
 copyFileSync(resolve(iconsDir, '256x256.png'), resolve(outdir, 'director.png'))
 copyFileSync('LICENSE', resolve(outdir, 'LICENSE'))
 // The items that go out with this version, from `checklist --release NAME`: its first start ticks them.

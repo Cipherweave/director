@@ -270,8 +270,6 @@ export type View = {
   /** The computers that trust this one, and why this one cannot be trusted, if so. */
   computers?: { id: string; name: string; address: string }[]
   keyGap?: string
-  /** Counts up when this window should size its terminals again. */
-  fit?: number
 }
 export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {

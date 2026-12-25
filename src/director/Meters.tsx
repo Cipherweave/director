@@ -68,7 +68,7 @@ export function Gauge({
         </svg>
         <b>
           {value == null ? '…' : Math.round(v)}
-          <i>%</i>
+          {value != null && <i>%</i>}
         </b>
       </div>
       <div className="sys-d">

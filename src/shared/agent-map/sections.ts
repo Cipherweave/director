@@ -1,5 +1,7 @@
+import { called } from './names'
+
 /** The checklist sections below Done: what each is called and which ones show at all. */
-type Owner = { id: string; name: string; parent?: string | null }
+type Owner = { id: string; name: string; label?: string; parent?: string | null }
 type Section<C> = {
   id: string
   name: string
@@ -19,7 +21,7 @@ export function sectionTitle(
     return own
   }
   const alone = siblings.filter((a) => a.manager === owner.id).length === 1
-  return (owner.parent && alone) || !own ? owner.name || own : own
+  return (owner.parent && alone) || !own ? called(owner) || own : own
 }
 
 /**

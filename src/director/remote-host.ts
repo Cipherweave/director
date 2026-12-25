@@ -110,7 +110,7 @@ export function remoteHost(hooks: Hooks, safe?: Safe, relay = () => '') {
     reach = undefined
   }
   const keep = (share: Share, on = true) =>
-    trust.keep(share.run, { id: share.id, rights: share.rights, address, on })
+    trust.keep(share.run, { id: share.id, rights: share.rights, address, on, port: listener?.port })
   function strike(share: Share, c: Conn, what: string) {
     // Through a relay anybody may knock: that never ends the sharing of the others.
     share.strikes += c.caller ? 0 : 1
@@ -225,7 +225,6 @@ export function remoteHost(hooks: Hooks, safe?: Safe, relay = () => '') {
           phone.input = c.input
         }
       }
-      c.sized ||= clean.action === 'size'
       c.busy++
       const value = await hooks
         .run(share.run, clean, c.who, (id, d) => send(c, { t: 'term', id, d }))
@@ -415,7 +414,7 @@ export function remoteHost(hooks: Hooks, safe?: Safe, relay = () => '') {
       connect: (line, share, ip) => connect(line, share, ip, true),
       audit: hooks.audit
     })
-    return openListener(store, to, phones, enter)
+    return openListener(store, to, phones, enter, trust.port(to))
   }
   /** Not used for an hour, or a day old. A phone that only looks may stay. */
   function over(share: Share, c: Conn) {
@@ -522,8 +521,13 @@ export function remoteHost(hooks: Hooks, safe?: Safe, relay = () => '') {
   let started = false
   const everyone = (id: string, job: (c: Conn, share: Share) => void) =>
     shares.forEach((s) => s.conns.forEach((c) => c.device === id && job(c, s)))
-  const tell = (share: Share, c: Conn) =>
-    c.live && send(c, { t: 'rights', rights: rightsOf(share, c) })
+  function tell(share: Share, c: Conn) {
+    if (c.live) {
+      const rights = rightsOf(share, c)
+      hooks.left(c.who, rights)
+      send(c, { t: 'rights', rights })
+    }
+  }
   /** What the person here sets for this computer as a whole, whichever tab is open. */
   async function home(c: Command) {
     const id = c.id ?? ''

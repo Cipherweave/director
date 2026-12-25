@@ -71,14 +71,29 @@ export function controls(
   }
 ) {
   const here = (n: Chat) => !n.archived && !n.retired
-  function rename(n: Chat, name = '') {
+  /** A name nobody else goes by. What the person calls another one counts only for the person. */
+  function free(n: Chat, name: string, seen = false) {
     const next = name.trim()
     if (!next || next.length > 80 || /[\p{Cc}\u2028\u2029]|^you$/iu.test(next)) {
       throw new Error('Enter a name.')
     }
-    if (view.board.nodes.some((x) => x !== n && here(x) && sameName(x.name, next))) {
+    const taken = (x: Chat) => sameName(x.name, next) || (seen && sameName(x.label, next))
+    if (view.board.nodes.some((x) => x !== n && here(x) && taken(x))) {
       throw new Error('Another agent has that name.')
     }
+    return next
+  }
+  /** What the person calls it on the map. Agents keep its name and id. Empty: its own name again. */
+  function label(n: Chat, text: string) {
+    if (!text.trim() || sameName(text, n.name)) {
+      delete n.label
+    } else {
+      n.label = free(n, text, true)
+    }
+    update()
+  }
+  function rename(n: Chat, name = '') {
+    const next = free(n, name)
     const old = n.name
     n.name = next
     // Its own lines in the chat are found by its name, and its section is called like it.
@@ -244,5 +259,5 @@ export function controls(
   function person(n: Chat, verb: 'pause' | 'resume' | 'stop') {
     return act(verb, n, true, (() => '') as unknown as ReturnType<typeof flags>)
   }
-  return { route, rename, pause, end, clients, person }
+  return { route, rename, label, pause, end, clients, person }
 }

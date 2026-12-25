@@ -16,6 +16,16 @@
 .shell-surface .xterm {
   height: 100%;
 }
+/* A smaller window shows the same terminal: all of it, at the bottom. */
+.shell-surface[data-shared] {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+}
+.shell-surface[data-shared] .xterm {
+  flex: none;
+  height: auto;
+}
 .shell-rest {
   justify-items: center;
   text-align: center;
@@ -148,10 +158,10 @@
   color: var(--muted-foreground);
   font-size: var(--text-xs);
 }
-:root:has(.settings-page) .drag {
+:root[data-settings] .drag {
   display: none;
 }
-:root:has(.settings-page) main {
+:root[data-settings] main {
   visibility: hidden;
 }
 .connector-count {

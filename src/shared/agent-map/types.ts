@@ -2,6 +2,8 @@ export type AgentNode = {
   id: string
   parent: string | null
   name: string
+  /** What the person calls it on the map. Agents never see it: they use `name`. */
+  label?: string
   agent: string
   model: string
   context?: number

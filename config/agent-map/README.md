@@ -24,7 +24,7 @@ node config/agent-map/package.mjs director-preview --dir
 node config/agent-map/package.mjs director-build
 ```
 
-On Windows, the installer is `director-build/packages/Director-Setup-x64.exe`. On Linux, the file is `director-build/packages/Director-x64.AppImage`. Set `DIRECTOR_VERSION` before building to override the local default 1.0.0. To compile the installer on Linux with NSIS, pass `--windows-dist /absolute/path/to/extracted/windows/electron` in place of `--dir`. Use the same x64 Electron version as the lockfile. A cross build still needs Windows testing.
+On Windows, the installer is `director-build/packages/Director-Setup-x64.exe`. On Linux, the file is `director-build/packages/Director-x64.AppImage`. The version is the first line of `src/director/whats-new.md`; `DIRECTOR_VERSION` overrides it. To compile the installer on Linux with NSIS, pass `--windows-dist /absolute/path/to/extracted/windows/electron` in place of `--dir`. Use the same x64 Electron version as the lockfile. A cross build still needs Windows testing.
 
 Run these checks with `ORCA_BACKGROUND_LAUNCH=1`. Append `.exe` to the helper path on Windows.
 

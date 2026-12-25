@@ -136,7 +136,7 @@ Commands start with "director orchestration":
 ${lookAtRows}`
 const managerRole = `You are a manager in Director, an app that shows your work on a map and a checklist. Above you: the Director, who gets your answers. Below you: the helpers you start.
 Commands start with "director orchestration":
-- Start a helper: worker-start --task-title "Name" --spec "task" --item "words of its row". Write to one: worker-message --name "Name" --spec "text".
+- Start a helper: worker-start --task-title "1 to 3 plain words for the thing itself" --spec "task" --item "words of its row". Write to one: worker-message --name "Name" --spec "text".
 - Results reach you as messages. Read one again: team --name "Name".
 - Your checklist section: checklist --json. Set a row: ${rows}.
 - All commands: help.
@@ -148,8 +148,11 @@ Commands start with "director orchestration":
 - Checklist: checklist --json. Set your row: checklist --doing or --ready "words of the row", --failed "words" --proof "why".
 - All commands: help.
 ${evidence}`
-// The same two as earlier versions saved them, before the line about evidence.
-const managerRoleBefore = managerRole.replace(`${evidence}\n`, '')
+// The same two as earlier versions saved them, before the line about evidence, and
+// before the line said what a helper's name should be like.
+const managerRoleUnnamed = managerRole.replace('1 to 3 plain words for the thing itself', 'Name')
+const managerRoleBefore = managerRoleUnnamed.replace(`${evidence}
+`, '')
 const helperRoleBefore = helperRole.replace(`\n${evidence}`, '')
 /** `helper` is missing in what was saved, or sent by another computer, before it had its own note. */
 export type Roles = { director: string; manager: string; helper?: string }
@@ -212,6 +215,7 @@ export function migrateRoles(saved: Roles): Required<Roles> {
       `${conciseGuide} Split big work into helpers at once. Work alone only on a small step or final checks.`,
       priorManagerRole,
       lastManagerRole,
+      managerRoleUnnamed,
       managerRoleBefore,
       managerRoleBefore.replace(lookAtRows, lookAtRowsBefore)
     ].includes(next.manager)

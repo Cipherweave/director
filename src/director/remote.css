@@ -112,6 +112,7 @@
 .remote-state .remote-code {
   font-size: 34px;
   letter-spacing: 0.12em;
+  white-space: nowrap;
 }
 .remote-password {
   display: flex;
@@ -143,7 +144,12 @@
   color: var(--destructive);
 }
 .remote-banner .remote-code {
+  flex: none;
+  white-space: nowrap;
   font-size: var(--text-sm);
+}
+.remote-banner .remote-password {
+  align-items: center;
 }
 .remote-banner .remote-password label {
   flex-direction: row;
@@ -174,9 +180,38 @@
 .remote-banner {
   flex: none;
   flex-direction: row;
+  align-items: center;
   padding: 6px 12px;
   border-bottom: 1px solid var(--border);
   font-size: var(--text-xs);
+}
+.remote-going {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.remote-help {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-height: 68px;
+}
+.am-unseen {
+  padding: 12px 16px;
+}
+/* A break takes no room: neither the text nor a terminal under it changes its size. */
+.remote-over {
+  position: relative;
+  z-index: 3;
+  flex: none;
+  height: 0;
+}
+.remote-over > .remote-banner {
+  position: absolute;
+  inset: 0 0 auto;
+  min-height: 32px;
+  background: var(--background);
 }
 /* Where the tab strip is narrow the monitor icon of the tab and its tooltip carry the mark alone. */
 @media (max-width: 1800px) {

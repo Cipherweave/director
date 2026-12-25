@@ -53,6 +53,12 @@ describe('the rule that rows are few', () => {
       'Look at your checklist and bring it up to date each time you start an agent or get a message from below. Rows are few and high level: each says in everyday words what the person gets, no trade or build words. Several agents share one row, each on a part; parts go in its progress line. A new row only for something new the person asked for.'
     )
   })
+  it('a helper is asked for by a short plain name, also in the note an earlier version saved', () => {
+    const now = '--task-title "1 to 3 plain words for the thing itself"'
+    expect(defaultRoles.manager).toContain(now)
+    const manager = defaultRoles.manager.replace(now, '--task-title "Name"')
+    expect(migrateRoles({ ...defaultRoles, manager })).toEqual(defaultRoles)
+  })
   it('reaches chats that are open already: the notes saved by the version before become the new ones', () => {
     const saved = migrateRoles({ ...rolesBefore, helper: defaultRoles.helper })
     expect(saved).toEqual(defaultRoles)
@@ -62,7 +68,10 @@ describe('the rule that rows are few', () => {
     const without = (note: string) => note.replace(/\n?Do not guess:[^\n]*/, '')
     const rolesWithRows = {
       director: defaultRoles.director,
-      manager: without(defaultRoles.manager),
+      manager: without(defaultRoles.manager).replace(
+        '1 to 3 plain words for the thing itself',
+        'Name'
+      ),
       helper: without(defaultRoles.helper)
     }
     expect(rolesWithRows.helper.split('\n').at(-1)).toBe('- All commands: help.')

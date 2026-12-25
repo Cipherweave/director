@@ -46,7 +46,7 @@ function setup() {
   const host = remoteHost({
     changed: () => undefined,
     audit: (line) => audit.push(line),
-    left: (who) => left.push(who),
+    left: (who, rights) => left.push(rights ?? who),
     run: async (_run, c, _who, out) => {
       ran.push(c)
       if (c.action === 'attach') {
@@ -536,7 +536,7 @@ describe('host and guest over TLS', () => {
     await until(() => g.info.state === 'ended')
     expect(g.info.reason).toContain('Sharing was stopped')
     expect(t.host.state('run-1').on).toBe(false)
-    expect(t.left.length).toBe(1)
+    expect(t.left).toEqual(['view', 'full', expect.stringContaining('remote:')])
     await expect(g.send({ action: 'send', id: 'n1', text: 'x' })).rejects.toThrow()
   })
   it('comes back after a dropped connection without a new link', async () => {

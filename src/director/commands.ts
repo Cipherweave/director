@@ -179,6 +179,7 @@ export const help = {
     'Every manager- command also works for a helper, and takes --id instead of --name.',
     'The Director can use them for any agent under it, a manager for its own helpers.',
     'Pause closes the program and keeps its place. Resume goes on where it was. Stop also drops its waiting messages and timer. Remove takes it off the map. The checklist and the saved chat always stay.',
+    'The person sees a helper by its --task-title: 1 to 3 plain words for the thing itself.',
     'A start that must wait starts by itself.',
     '--force yes is needed to stop or remove an agent that is working, and gets one that is stuck to obey.'
   ]

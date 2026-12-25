@@ -79,7 +79,7 @@ function setup(extra: Partial<Chat> = {}, stops = true, saved = () => Promise.re
   )
   const run = async (n: Chat, op: string, line: string) =>
     team.route(n, op, flags((line.match(/"[^"]*"|\S+/g) ?? []).map((x) => x.replaceAll('"', ''))))
-  return { d, m, w, other, view, did, run }
+  return { d, m, w, other, view, did, run, label: team.control.label }
 }
 
 const states: Partial<Chat>[] = [
@@ -277,4 +277,31 @@ it('stop drops everything that waits, also what Claude took and has not read', a
   Object.assign(m, { queued: [q], unread: [{ ...q, prompt: q.text }] })
   await run(d, 'manager-stop', '--name Prices --force yes')
   expect([m.queued, m.unread, m.sent]).toEqual(Array(3).fill(undefined))
+})
+
+it('a name the person gives is only for the map: agents keep the name and id they know', async () => {
+  const { d, m, w, other, view, did, run, label } = setup()
+  label(w, '  Photos ')
+  label(m, 'Shop')
+  expect([w.id, w.name, w.label, m.name, m.label]).toEqual([
+    'Helper one',
+    'Helper one',
+    'Photos',
+    'Prices',
+    'Shop'
+  ])
+  expect([view.board.areas[0].name, m.messages[0].from]).toEqual(['Prices', 'Prices'])
+  await run(d, 'manager-message', '--name Prices --spec Go')
+  expect(did.join()).toContain('Prices Go')
+  // Nobody is called like another one, whichever of its two names that is.
+  expect(() => label(m, 'photos')).toThrow('Another agent has that name.')
+  expect(() => label(m, 'helper ONE')).toThrow('Another agent has that name.')
+  expect(() => label(m, 'x'.repeat(81))).toThrow('Enter a name.')
+  expect(m.label).toBe('Shop')
+  // An agent cannot see that name, so it is never in its way.
+  await run(d, 'manager-rename', '--name Notes --to Shop')
+  expect(other.name).toBe('Shop')
+  label(m, '')
+  label(w, 'Helper one')
+  expect(['label' in m, 'label' in w]).toEqual([false, false])
 })

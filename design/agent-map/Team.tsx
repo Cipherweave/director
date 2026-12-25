@@ -2,6 +2,7 @@ import {useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react'
 import {ChevronRight,ListChecks,Network,Plus} from 'lucide-react'
 import {Button} from '@/components/ui/button'
 import {createPortal} from 'react-dom'
+import {called} from '@/../../shared/agent-map/names'
 import type {AgentBoard,AgentNode,ItemMark,MapArea} from '@/../../shared/agent-map/types'
 import {itemCounts,itemWords} from '@/../../shared/agent-map/layers'
 import {visibleSections} from '@/../../shared/agent-map/sections'
@@ -53,7 +54,7 @@ function Detail({item,x,y,close,openAgent,tell}:{item:TaskItem & {mark:ItemMark}
  <footer>{item.state!=='done'&&<Button variant="ghost" size="sm" onClick={tell}>Tell the Director</Button>}<span style={{flex:1}}/><Button variant="ghost" size="sm" onClick={openAgent}>Open {d.agent}<ChevronRight/></Button></footer>
  </div>,document.body)
 }
-export function Team({terminal,children,empty,board,selected,select,tell,controls,listControls,paused=false,add,remove,recall,detach,rename}:{rename?:(n:AgentNode,name:string)=>void;detach?:(n:AgentNode)=>void;recall?:(n:AgentNode)=>void;terminal?:boolean;children?:ReactNode;empty?:ReactNode;board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:TaskItem)=>void;controls?:ReactNode;listControls?:ReactNode;paused?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
+export function Team({terminal,children,unseen,empty,board,selected,select,tell,controls,listControls,paused=false,add,remove,recall,detach,rename}:{rename?:(n:AgentNode,name:string)=>void;detach?:(n:AgentNode)=>void;recall?:(n:AgentNode)=>void;terminal?:boolean;children?:ReactNode;/** Nothing is known of this board yet, in words: then nothing is counted or called done. */unseen?:string;empty?:ReactNode;board:AgentBoard;selected:string;select:(n:AgentNode)=>void;tell:(item:TaskItem)=>void;controls?:ReactNode;listControls?:ReactNode;paused?:boolean;add?:(m:{name:string;job:string;agent:string;model:string})=>void;remove?:(n:AgentNode)=>void}){
  const [adding,setAdding]=useState<{right:number;top:number}|null>(null)
  const {nodes,areas}=board
  const root=nodes[0]
@@ -68,25 +69,28 @@ export function Team({terminal,children,empty,board,selected,select,tell,control
  const known=useRef<Set<string>|null>(null)
  const ids=checks.map(c=>c.id).join()
  useEffect(()=>{
+ // The first state is no news: it opens no section.
+ if(unseen){known.current=null;return}
  const before=known.current
  known.current=new Set(checks.map(c=>c.id))
  if(!before){return}
  const grew=areas.filter(a=>a.checks.some(c=>!before.has(c.id)))
  if(grew.length){toggle(f=>({...f,...Object.fromEntries(grew.map(a=>[`area:${a.id}`,true]))}))}
- },[ids])
+ },[ids,unseen])
  // In work only while its agent is on it now (the app says so); the drawing's samples say doing.
  const markOf=(c:TaskItem):ItemMark=>c.mark??(c.state==='open'&&c.ready?'ready':c.state)
  const everyone=[...nodes,...(board.finished??[])]
  const shell=useRef<HTMLDivElement>(null)
  useLinks(shell,board)
  return <div ref={shell} className={terminal?"am-team terminal-mode":"am-team"} data-paused={paused}>
- <div inert={terminal} className="am-toolbar"><Network size={16}/><strong>Agent map</strong><small>{nodes.filter(n=>n.agent!=='task').length}</small><span style={{flex:1}}/>
+ <div inert={terminal} className="am-toolbar"><Network size={16}/><strong>Agent map</strong>{!unseen&&<small>{nodes.filter(n=>n.agent!=='task').length}</small>}<span style={{flex:1}}/>
  {waits.length>0&&<Button variant="ghost" size="sm" className="am-wait" onClick={()=>select(waits[0])}>{waits.length} waiting for you</Button>}
  {add&&<Button variant="ghost" size="sm" className="am-add" aria-label="Add a manager" aria-haspopup="dialog" aria-expanded={!!adding} onClick={e=>{const b=e.currentTarget.getBoundingClientRect();setAdding(adding?null:{right:Math.max(8,innerWidth-b.right),top:b.bottom+6})}}><Plus/><span>Manager</span></Button>}{controls}
  {adding&&add&&<AddManager at={adding} close={()=>setAdding(null)} add={add}/>}</div>
- {terminal&&<div className="terminal-note">Showing {root?.name||"Director"}&apos;s team</div>}<div inert={terminal} className="am-scroll scrollbar-sleek">
- <div className="am-tree scrollbar-sleek">{root?<Rows nodes={nodes} finished={board.finished} selected={selected} now={now} select={select} remove={remove} detach={detach} rename={rename} recall={recall}/>:<div className="am-root">{empty??<span className="muted">Your team appears here</span>}</div>}</div>
- <div className="am-list scrollbar-sleek" onWheel={e=>{e.currentTarget.dataset.touched=String(Date.now())}} onPointerDown={e=>{e.currentTarget.dataset.touched=String(Date.now())}}><div className="am-title"><ListChecks size={16}/><strong>Checklist</strong><small>{checks.some(c=>c.state!=='done')?`${checks.filter(c=>c.state!=='done').length} left`:'All done'}</small>{listControls}</div>
+ {terminal&&<div className="terminal-note">Showing {root?called(root):"Director"}&apos;s team</div>}<div inert={terminal} className="am-scroll scrollbar-sleek">
+ <div className="am-tree scrollbar-sleek">{root?<Rows nodes={nodes} finished={board.finished} selected={selected} now={now} select={select} remove={remove} detach={detach} rename={rename} recall={recall}/>:<div className="am-root">{empty??<span className="muted">{unseen??'Your team appears here'}</span>}</div>}</div>
+ <div className="am-list scrollbar-sleek" onWheel={e=>{e.currentTarget.dataset.touched=String(Date.now())}} onPointerDown={e=>{e.currentTarget.dataset.touched=String(Date.now())}}><div className="am-title"><ListChecks size={16}/><strong>Checklist</strong>{!unseen&&<small>{checks.some(c=>c.state!=='done')?`${checks.filter(c=>c.state!=='done').length} left`:'All done'}</small>}{listControls}</div>
+ {unseen&&<div className="am-unseen muted">{unseen}</div>}
  {(()=>{const asked=checks.filter(c=>markOf(c)==='asks');return asked.length>0&&<div className="am-section am-asked" role="group" aria-label="Waits for you">{asked.map((item:TaskItem)=><Task key={item.id} item={item} state="asks" open={seen?.item.id===item.id} onOpen={(item,x,y)=>look(seen?.item.id===item.id?null:{item,x,y})}/>)}</div>})()}
  <Done areas={areas} now={now} shown={seen?.item.id} onOpen={(item,x,y)=>look(seen?.item.id===item.id?null:{item,x,y})}/>
  {visibleSections<TaskItem,Sec>(areas as unknown as Sec[],everyone,nodes).map(({area,title:name,open:all},i)=>{
@@ -99,6 +103,6 @@ export function Team({terminal,children,empty,board,selected,select,tell,control
  <ChevronRight/><span className="am-head"><span className="am-who"><strong>{name}</strong>{((area as {working?:boolean}).working??area.checks.some((c:TaskItem)=>markOf(c)==='doing'))&&<span className="am-box"><Spinner label="Being worked on"/></span>}</span>{counts&&<small key={counts} className="am-tick">{counts}</small>}</span></Button>
  <Fold open={open}>{here.map((item:TaskItem)=><Task key={item.id} item={item} leaving={item.filing} state={markOf(item)} open={seen?.item.id===item.id} onOpen={(item,x,y)=>look(seen?.item.id===item.id?null:{item,x,y})}/>)}</Fold></div>
  })}
- {seen&&(()=>{const item=checks.find(c=>c.id===seen.item.id)??seen.item;return <Detail item={{...item,mark:markOf(item)}} x={seen.x} y={seen.y} close={()=>look(null)} openAgent={()=>{const n=everyone.find(n=>n.name===item.detail?.agent);if(n){select(n);}look(null)}} tell={()=>{tell(item);look(null)}}/>})()}
+ {seen&&(()=>{const item=checks.find(c=>c.id===seen.item.id)??seen.item;return <Detail item={{...item,mark:markOf(item)}} x={seen.x} y={seen.y} close={()=>look(null)} openAgent={()=>{const n=everyone.find(n=>called(n)===item.detail?.agent);if(n){select(n);}look(null)}} tell={()=>{tell(item);look(null)}}/>})()}
  </div></div>{children}</div>
 }

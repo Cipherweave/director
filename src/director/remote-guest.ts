@@ -13,6 +13,10 @@ export type RemoteInfo = {
   state: 'connecting' | 'waiting' | 'password' | 'live' | 'lost' | 'ended'
   /** It was connected before: a break now is a lost connection, not a first try. */
   reached: boolean
+  /** Its state came over this very line. Before that nothing is known of it, or only what was. */
+  fresh?: boolean
+  /** When this try to get there began. */
+  since: number
   reason?: string
   rights: Rights
   latency?: number
@@ -59,9 +63,11 @@ export function remoteGuest(
 ) {
   const info: RemoteInfo = {
     name: '',
-    address: peer.host,
+    // The relay's own address says nothing about the computer behind it.
+    address: peer.relay ? 'the other computer' : peer.host,
     state: 'connecting',
     reached: false,
+    since: Date.now(),
     rights: 'view'
   }
   // Lets the same program back in after a short break: kept in memory only, new at each welcome.
@@ -74,7 +80,9 @@ export function remoteGuest(
   let part = ''
   let view: ReturnType<typeof remoteView>
   let ws: WebSocket | undefined
+  let dialing: ReturnType<typeof tlsConnect> | undefined
   let closed = false,
+    turn = 0,
     tries = 0,
     count = 0,
     heard = 0,
@@ -102,6 +110,11 @@ export function remoteGuest(
   function stop() {
     clearTimeout(answered)
     info.checking = undefined
+    info.fresh = false
+    // What still comes of an earlier try is not for the next one.
+    turn++
+    dialing?.destroy()
+    dialing = undefined
     clearInterval(beat)
     clearTimeout(again)
     ws?.removeAllListeners()
@@ -120,7 +133,7 @@ export function remoteGuest(
       return
     }
     if (info.state === 'live') {
-      broke = Date.now()
+      broke = info.since = Date.now()
     }
     stop()
     info.state = 'lost'
@@ -193,6 +206,9 @@ export function remoteGuest(
       secret = undefined
       tries = 0
       clearTimeout(answered)
+      if (info.state === 'password' || info.state === 'waiting') {
+        info.since = Date.now()
+      }
       Object.assign(info, { state: 'live', reached: true, reason: undefined, code: undefined })
       Object.assign(info, { wrong: undefined, checking: undefined, waitUntil: undefined })
       ticket = typeof m.ticket === 'string' && m.ticket.length <= 200 ? m.ticket : undefined
@@ -259,14 +275,18 @@ export function remoteGuest(
     if (!peer.relay || !peer.room) {
       return through({ host: peer.host, port: peer.port })
     }
+    const mine = turn
     // The relay only passes bytes on: the same TLS connection as always runs inside.
-    relayGuest({ url: relayUrl(peer.relay), room: peer.room }).then((pipe) => {
-      if (closed) {
-        pipe.destroy()
-      } else {
-        through({ socket: pipe })
-      }
-    }, lost)
+    relayGuest({ url: relayUrl(peer.relay), room: peer.room }).then(
+      (pipe) => {
+        if (closed || mine !== turn) {
+          pipe.destroy()
+        } else {
+          through({ socket: pipe })
+        }
+      },
+      () => mine === turn && lost()
+    )
   }
   function through(way: ConnectionOptions) {
     const socket = tlsConnect({
@@ -275,9 +295,11 @@ export function remoteGuest(
       // The certificate is its own authority: it is checked against the link's fingerprint below.
       rejectUnauthorized: false
     })
+    dialing = socket
+    const mine = turn
     let over = false
     const failed = () => {
-      if (!over) {
+      if (!over && mine === turn) {
         over = true
         lost()
       }
@@ -303,7 +325,11 @@ export function remoteGuest(
       })
       sent = 0
       typed = false
-      view = remoteView((v) => on.view(theirView(v)), lost)
+      view = remoteView((v) => {
+        const theirs = theirView(v)
+        info.fresh = true
+        on.view(theirs)
+      }, lost)
       ws.on('message', (data, binary) => {
         const at = performance.now()
         if (at - since > 60000) {
@@ -367,6 +393,24 @@ export function remoteGuest(
           socket.send(frame)
         }
       })
+    },
+    /** The person does not want to wait for the next try, or it had ended. */
+    retry() {
+      const asks = info.state === 'waiting' || info.state === 'password'
+      if (asks || (info.state === 'live' && info.fresh)) {
+        return
+      }
+      // Its ticket is still good: no second password.
+      if (info.state === 'live') {
+        broke = Date.now()
+      }
+      stop()
+      closed = false
+      tries = 0
+      Object.assign(info, { state: 'connecting', reason: undefined, latency: undefined })
+      info.since = Date.now()
+      open()
+      on.changed(false)
     },
     close() {
       closed = true

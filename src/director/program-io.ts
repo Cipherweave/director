@@ -11,7 +11,7 @@ import { root } from './runtime'
 import { writeFile, mkdir } from 'node:fs/promises'
 import { retryFile } from './file-writer'
 import { randomUUID } from 'node:crypto'
-import { terminalGrid } from './terminal-grid'
+import { sizeSign, terminalGrid, withoutSigns } from './terminal-grid'
 import { printedHistory } from './terminal-history'
 import type { programScreen } from './program-screen'
 import type { screenTail } from './screen-tail'
@@ -39,6 +39,7 @@ export function programPort(
     guard.send(initial)
   }
   let output: Out | undefined
+  const printed = withoutSigns()
   ports.set(key, {
     agent: node.id,
     text: tail.text,
@@ -57,7 +58,8 @@ export function programPort(
     }
   })
   return {
-    write(text: string) {
+    write(raw: string) {
+      const text = printed(raw)
       tail.feed(text)
       output?.(text)
     },
@@ -92,6 +94,49 @@ export function watchTerminal(key: string, who: string, out: Out) {
 }
 export function unwatchTerminals(who: string) {
   fans.forEach((fan) => fan.delete(who))
+  grid.leave(who).forEach(([key, size]) => resized(key, size))
+}
+/** One that may only look has no say in the size. An old Director does not say it again later. */
+export function guestSizes(who: string, count: boolean) {
+  grid.counts(who, count).forEach(([key, size]) => resized(key, size))
+}
+/** The program gets its new size, and every window that shows it hears it before the new picture. */
+function resized(key: string, size: [number, number]) {
+  const port = ports.get(key)
+  if (port) {
+    port.send({ action: 'size', id: key, x: size[0], y: size[1] }, () => undefined)
+    fans.get(key)?.forEach((out) => out(sizeSign(size)))
+  }
+}
+/** Terminals that another computer sized just now, and whether it did so again since. */
+const resting = new Map<string, boolean>()
+/** Each new size draws the whole screen anew: however many another computer sends, the last counts. */
+function sizedByGuest(key: string) {
+  const next = grid.current(key)
+  if (resting.has(key) || !next) {
+    return void (next && resting.set(key, true))
+  }
+  resting.set(key, false)
+  resized(key, next)
+  setTimeout(() => {
+    const more = resting.get(key)
+    resting.delete(key)
+    if (more && ports.has(key)) {
+      sizedByGuest(key)
+    }
+  }, 120)
+}
+/** Without a program nobody agrees on a size: the window keeps its own. */
+function size(key: string, c: Command, who?: string) {
+  if (!ports.has(key)) {
+    return 'own'
+  }
+  const next = grid.resize(key, c, who)
+  if (next && who) {
+    sizedByGuest(key)
+  } else if (next) {
+    resized(key, next)
+  }
 }
 /** A guest's command for a terminal of the shared Director: only screens of that Director exist for it. */
 export function remoteTerminal(
@@ -106,7 +151,14 @@ export function remoteTerminal(
     return
   }
   if (c.action === 'attach') {
+    const now = grid.current(screen)
+    if (now) {
+      out(screen, sizeSign(now))
+    }
     return watchTerminal(screen, who, (text) => out(screen, text))
+  }
+  if (c.action === 'size') {
+    return size(screen, c, who)
   }
   if (c.action === 'attachment') {
     const folder = node.folder || e.view.folder
@@ -121,15 +173,12 @@ export function remoteTerminal(
   if (c.action === 'slash' && (!c.text?.startsWith('/') || /[\r\n]/.test(c.text))) {
     throw new Error('Enter one command.')
   }
-  if (c.action === 'size' && ports.has(screen)) {
-    grid.resize(screen, c, false)
-  }
   ports.get(screen)?.send(c, () => undefined)
 }
 export async function terminalCommand(c: Command, win: BrowserWindow, node?: Chat) {
   const port = ports.get(c.id ?? '')
   if (!port) {
-    return
+    return c.action === 'size' ? 'own' : undefined
   }
   const send = (text: string) => toTerminal(c.id!, text)
   if (c.action === 'attach' && c.id) {
@@ -147,8 +196,7 @@ export async function terminalCommand(c: Command, win: BrowserWindow, node?: Cha
     return watchTerminal(c.id, 'window', send)
   }
   if (c.action === 'size' && c.id) {
-    grid.resize(c.id, c, true)
-    return port.send(c, send)
+    return size(c.id, c)
   }
   if (!node || node.screen !== c.id) {
     return

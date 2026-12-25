@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 import { command, message, report } from './client'
 import type { View } from './shared'
+import { called } from '../shared/agent-map/names'
 import {
   facts,
   limit,
@@ -40,9 +41,7 @@ function Report({ view, plan }: { view: View; plan: Plan }) {
   const { large, recording, startup } = suggestions(last)
   const remote = !!view.remote
   const compare = comparison(before, plan.after)
-  const names = view.board.nodes
-    .filter((n) => plan.eligible.includes(n.session!))
-    .map((n) => n.name)
+  const names = view.board.nodes.filter((n) => plan.eligible.includes(n.session!)).map(called)
   async function act(action: string, text?: string) {
     setBusy(true)
     fail('')

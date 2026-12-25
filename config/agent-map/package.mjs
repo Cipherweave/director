@@ -15,6 +15,7 @@ import { build, Platform, Arch } from 'electron-builder'
 import { buildAround, finishPart, requireRoom } from './build-room.mjs'
 import { goEnv } from './go.mjs'
 import { runFolder } from './test-folder.mjs'
+import { version } from './version.mjs'
 
 requireRoom()
 
@@ -29,10 +30,6 @@ if (process.arch !== 'x64' || (!windows && process.platform !== 'linux')) {
 }
 const dest = resolve(process.argv[2])
 const unpacked = process.argv.includes('--dir')
-const version = process.env.DIRECTOR_VERSION ?? '1.0.0'
-if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
-  throw new Error('Use a version like 1.0.0')
-}
 if (existsSync(dest)) {
   throw new Error('Choose a new output folder')
 }

@@ -10,6 +10,7 @@ import {placed,reading,type Cell,type Halves} from '@/../../shared/agent-map/bra
 import type {Place as Spot} from '@/../../shared/agent-map/motion'
 import {useMotion} from './motion-hook'
 import {duration,rowFacts,rowMark,rowTime,stepWords,withTasks,type RowMark} from '@/../../shared/agent-map/layers'
+import {called,taskWord} from '@/../../shared/agent-map/names'
 import {picked} from './press'
 import './branches.css'
 import './finished.css'
@@ -51,7 +52,7 @@ function Row({cell,chosen,now,act,over,recall}:{over:Over;cell:Place;chosen:bool
  const {node,level}=cell,el=useRef<HTMLDivElement>(null)
  const [mode,setMode]=useState<Mode>('')
  const mark=rowMark(node),step=stepWords(node),facts=rowFacts(node),worked=rowTime(node,now)
- const kept=!!node.kept&&!node.closing&&!node.retired
+ const here=!node.closing&&!node.retired,kept=!!node.kept&&here,name=called(node),renames=here&&!!act.rename
  const latest=useRef({node,act});latest.current={node,act}
  // Escape or a click anywhere else puts the row back.
  useEffect(()=>{
@@ -70,22 +71,23 @@ function Row({cell,chosen,now,act,over,recall}:{over:Over;cell:Place;chosen:bool
  const t=setTimeout(go,UNDO)
  return ()=>clearTimeout(t)
  },[mode,mark==='working'])
- const save=(name:string)=>{setMode('');const next=name.trim();if(next&&next!==node.name)act.rename?.(node,next)}
- const more=kept&&(act.remove||act.rename||(act.detach&&node.attached))
+ // Only what it is called here. Nothing typed: the name it was started with again.
+ const save=(text:string)=>{setMode('');const next=text.trim();if(next!==name)act.rename?.(node,next)}
+ const more=renames||(kept&&(act.remove||(act.detach&&node.attached)))
  const button=(text:string,go:()=>void,extra?:string)=><button type="button" className="map-act" data-kind={extra} onClick={e=>{e.stopPropagation();go()}}>{text}</button>
  let right:ReactNode=<><span className="map-time" title={node.stopped??node.waitsFor}>{node.stopped?'Stopped':node.state==='Waiting'?'Queued':mark==='paused'?'Paused':mark==='asks'?'Waiting':mark==='failed'?'Failed':step?step.state:duration(worked)}</span>
- <span className="map-slot">{more&&<button type="button" className="map-more" aria-label={'Actions for '+node.name} onClick={e=>{e.stopPropagation();setMode('actions')}}><MoreHorizontal/></button>}</span></>
- if(mode==='actions')right=<span className="map-acts">{act.rename&&button('Rename',()=>setMode('rename'))}{act.detach&&node.attached&&button('Detach',()=>{setMode('');act.detach!(node)})}{act.remove&&button('Remove',()=>setMode(mark==='working'?'confirm':'undo'))}</span>
+ <span className="map-slot">{more&&<button type="button" className="map-more" aria-label={'Actions for '+name} onClick={e=>{e.stopPropagation();setMode('actions')}}><MoreHorizontal/></button>}</span></>
+ if(mode==='actions')right=<span className="map-acts">{renames&&button('Rename',()=>setMode('rename'))}{kept&&act.detach&&node.attached&&button('Detach',()=>{setMode('');act.detach!(node)})}{kept&&act.remove&&button('Remove',()=>setMode(mark==='working'?'confirm':'undo'))}</span>
  if(mode==='confirm')right=<span className="map-acts">{button('Keep',()=>setMode(''))}{button('Remove',()=>{setMode('');act.remove!(node)},'go')}</span>
  if(mode==='undo')right=<span className="map-acts"><span>Removed</span>{button('Undo',()=>setMode(''))}</span>
  if(recall){right=<span className="map-acts">{button('Give it more work',recall)}</span>}
- return <div ref={el} className="map-row" data-row={cell.leaving?undefined:node.id} data-cell={node.id} inert={cell.leaving} data-state={node.state} data-mark={mark} data-mode={mode||undefined} data-current={chosen} data-level={level} data-leaving={cell.leaving||undefined} style={place(cell)} onMouseEnter={e=>over.enter(node.id,e.currentTarget)} onMouseLeave={over.leave} onClick={e=>{if(!picked(e))act.select(node)}}>
+ return <div ref={el} className="map-row" data-row={cell.leaving?undefined:node.id} data-cell={node.id} inert={cell.leaving} data-state={node.state} data-mark={mark} data-mode={mode||undefined} data-current={chosen} data-level={level} data-leaving={cell.leaving||undefined} style={place(cell)} onMouseEnter={e=>over.enter(node.id,e.currentTarget)} onMouseLeave={over.leave} onClick={e=>{if(!picked(e))act.select(node)}} onDoubleClick={e=>{if(renames&&!mode&&!(e.target as Element).closest('.map-act,.map-more')){e.preventDefault();getSelection()?.removeAllRanges();setMode('rename')}}}>
  <Branch cell={cell}/>
  <span className="map-indent"/>
  <Mark mark={step?.mark??mark} says={node.stopped??(node.state==='Waiting'?'Queued':step?.state)}/>
  <span className="map-logo"><Logo agent={node.agent}/></span>
- {mode==='rename'?<input className="map-rename" aria-label={'New name for '+node.name} defaultValue={node.name} maxLength={60} autoFocus onFocus={e=>e.currentTarget.select()} onClick={e=>e.stopPropagation()} onBlur={e=>save(e.currentTarget.value)} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter')save(e.currentTarget.value)}}/>
- :<button type="button" className="map-open" data-agent={node.id} aria-pressed={chosen} aria-describedby={over.id===node.id?'map-hover':undefined} onFocus={e=>{if(e.currentTarget.matches(':focus-visible'))over.enter(node.id,el.current!)}} onBlur={over.leave} onKeyDown={e=>{if(e.key==='F2'&&kept&&act.rename){e.preventDefault();setMode('rename')}}}><span className="map-name">{node.name}</span>{facts.model&&<span className="map-model">{facts.model}</span>}</button>}
+ {mode==='rename'?<input className="map-rename" aria-label={'New name for '+name} defaultValue={name} placeholder={node.name} maxLength={60} autoFocus onFocus={e=>e.currentTarget.select()} onClick={e=>e.stopPropagation()} onDoubleClick={e=>e.stopPropagation()} onBlur={e=>save(e.currentTarget.value)} onKeyDown={e=>{e.stopPropagation();if(e.key==='Enter')save(e.currentTarget.value)}}/>
+ :<button type="button" className="map-open" data-agent={node.id} aria-pressed={chosen} aria-describedby={over.id===node.id?'map-hover':undefined} onFocus={e=>{if(e.currentTarget.matches(':focus-visible'))over.enter(node.id,el.current!)}} onBlur={over.leave} onKeyDown={e=>{if(e.key==='F2'&&renames){e.preventDefault();setMode('rename')}}}><span className="map-name">{name}</span>{facts.model&&<span className="map-model">{facts.model}</span>}</button>}
  {mode!=='rename'&&right}
  </div>
 }
@@ -97,7 +99,7 @@ function TaskRow({cell,now,over,press}:{cell:Place;now:number;over:Over;press:()
  <span className="map-indent"/>
  <Mark mark="working"/>
  {!more&&<span className="map-logo"><Logo agent="task"/></span>}
- <button type="button" className="map-open" data-agent={node.id} aria-describedby={over.id===node.id?'map-hover':undefined} onFocus={e=>{if(!more&&e.currentTarget.matches(':focus-visible'))over.enter(node.id,el.current!)}} onBlur={over.leave}><span className="map-name">{node.name}</span></button>
+ <button type="button" className="map-open" data-agent={node.id} aria-describedby={over.id===node.id?'map-hover':undefined} onFocus={e=>{if(!more&&e.currentTarget.matches(':focus-visible'))over.enter(node.id,el.current!)}} aria-label={more?undefined:`${taskWord(node)}: ${node.name}`} onBlur={over.leave}><span className="map-name">{more?node.name:taskWord(node)}</span></button>
  {!more&&<><span className="map-time">{duration(worked)}</span><span className="map-slot"/></>}
  </div>
 }
@@ -138,7 +140,7 @@ function FinishedRows({cell,helpers,open,toggle,selected,select,over}:{cell:Plac
    <div className="map-finished-items">
     {helpers.map(n=><div key={n.id} className="map-row" data-mark="done" data-current={selected===n.id} onMouseEnter={e=>over.enter(n.id,e.currentTarget)} onMouseLeave={over.leave} onClick={e=>{if(!picked(e)){select(n)}}}>
      <span className="map-indent"/><Mark mark="done"/><span className="map-logo"><Logo agent={n.agent}/></span>
-     <button type="button" className="map-open" data-agent={n.id} aria-pressed={selected===n.id}><span className="map-name">{n.name}</span></button>
+     <button type="button" className="map-open" data-agent={n.id} aria-pressed={selected===n.id}><span className="map-name">{called(n)}</span></button>
     </div>)}
    </div>
   </div>

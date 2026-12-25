@@ -7,7 +7,7 @@ import type { Command, View } from './shared'
 import type { Entry } from './workspace'
 import { renderView } from './tab-state'
 import { openLink } from './terminal'
-import { remoteTerminal, unwatchTerminals } from './program-io'
+import { guestSizes, remoteTerminal, unwatchTerminals } from './program-io'
 import { audit, failure } from './signals'
 import { openTerminal, toTerminal } from './terminal-feed'
 import { network } from './relay-line'
@@ -45,6 +45,12 @@ type Remote = {
   view?: View
   selected?: string
   screens: Set<string>
+  /** Drawn again from the start as soon as their text comes; until then the last picture stays. */
+  stale: Set<string>
+  /** What fits of its terminals in this window, while it shows them. */
+  sizes: Map<string, Command>
+  /** What of it the other computer knows. It forgets that with the line. */
+  said: Map<string, string>
   /** It was let in there once with the password: only then the tab is there again after a restart. */
   met?: boolean
   /** That computer had never let this one in when the tab was opened. */
@@ -60,7 +66,6 @@ export function remoteDeck(win: BrowserWindow) {
   // A company's network often lets nothing out but through its proxy: the system knows it.
   network.ways = (url) => win.webContents.session.resolveProxy(url)
   let desk: Desk
-  let fit = 0
   let active: string | undefined
   const store = guestStore(safeKey)
   const tabs = new Map<string, Remote>()
@@ -68,12 +73,7 @@ export function remoteDeck(win: BrowserWindow) {
     {
       changed: () => desk.show(),
       audit,
-      left(who, sized) {
-        unwatchTerminals(who)
-        // The terminal follows whoever sized it last: when a guest leaves, this window sizes it again.
-        fit += sized ? 1 : 0
-        desk.show()
-      },
+      left: (who, rights) => (rights ? guestSizes(who, rights === 'full') : unwatchTerminals(who)),
       async run(run, c, who, out) {
         const e = desk.find(run)
         if (!e) {
@@ -118,6 +118,9 @@ export function remoteDeck(win: BrowserWindow) {
       name,
       first: !known(at)?.met,
       screens: new Set(),
+      stale: new Set(),
+      sizes: new Map(),
+      said: new Map(),
       link: remoteGuest(
         peer,
         secret,
@@ -130,7 +133,9 @@ export function remoteDeck(win: BrowserWindow) {
             desk.show()
           },
           // Two tabs may show one Director: a terminal's text comes from the tab that opened it last.
-          term: (screen, text) => tab.screens.has(screen) && toTerminal(screen, text),
+          term: (screen, text) =>
+            tab.screens.has(screen) &&
+            toTerminal(screen, tab.stale.delete(screen) ? `\u001bc${text}` : text),
           changed(live) {
             if (live) {
               // Its word alone does not keep the tab: only a password that was typed here and taken.
@@ -145,7 +150,13 @@ export function remoteDeck(win: BrowserWindow) {
                 }
               }
               // After a break the screens are drawn again from the start, not on top of the old text.
-              tab.screens.forEach((screen) => again(tab, screen))
+              redraw(tab)
+            }
+            if (tab.link.info.state !== 'live') {
+              tab.said.clear()
+            }
+            for (const screen of new Set([...tab.sizes.keys(), ...tab.said.keys()])) {
+              void tellSize(tab, screen)
             }
             desk.show()
           }
@@ -170,15 +181,67 @@ export function remoteDeck(win: BrowserWindow) {
       const other = [...tabs.values()].find((t) => t.view?.screens?.includes(screen))
       if (other) {
         other.screens.add(screen)
-        again(other, screen)
+        const size = picked.sizes.get(screen)
+        if (size) {
+          void resize(other, size)
+        }
+        void again(other, screen)
       }
     }
     active = active === picked.id ? undefined : active
     keep()
   }
+  /** A viewer's window does not size the other computer's terminal, and is not told off for trying. */
+  const maySize = ({ link: { info } }: Remote) => info.state === 'live' && info.rights === 'full'
+  function resize(tab: Remote, c: Command) {
+    if (c.x) {
+      tab.sizes.set(c.id!, c)
+    } else {
+      tab.sizes.delete(c.id!)
+    }
+    return tellSize(tab, c.id!)
+  }
+  /** Only what is new there. The answer is for the terminal in this window (program-io.ts). */
+  async function tellSize(tab: Remote, id: string) {
+    const c = tab.sizes.get(id) ?? { action: 'size', id, x: 0, y: 0 }
+    const size = `${[c.x, c.y]}`
+    if (!maySize(tab) || (tab.said.get(id) ?? '0,0') === size) {
+      return
+    }
+    tab.said.set(id, size)
+    const now = (known: boolean) => {
+      if (tab.said.get(id) !== size) {
+        return
+      }
+      if (!known) {
+        // What the other computer has is not certain: whatever fits then is said again.
+        tab.said.set(id, 'refused')
+      } else if (!c.x) {
+        tab.said.delete(id)
+      }
+    }
+    try {
+      const answer = await tab.link.send(c)
+      now(true)
+      return answer
+    } catch {
+      now(false)
+    }
+  }
+  /** The other computer takes 64 commands at once: many terminals ask for their text in turns. */
+  function redraw(tab: Remote) {
+    const left = [...tab.screens].values()
+    for (let i = 0; i < 16; i++) {
+      void (async () => {
+        for (const screen of left) {
+          await again(tab, screen)
+        }
+      })()
+    }
+  }
   function again(tab: Remote, screen: string) {
-    toTerminal(screen, '\u001bc')
-    void tab.link.send({ action: 'attach', id: screen }).catch(() => undefined)
+    tab.stale.add(screen)
+    return tab.link.send({ action: 'attach', id: screen }).catch(() => undefined)
   }
   for (const saved of store.tabs()) {
     if (saved?.id && saved.peer?.fingerprint) {
@@ -189,19 +252,23 @@ export function remoteDeck(win: BrowserWindow) {
   function describe(t: Remote): Tab & { remote: boolean } {
     const nodes = t.view?.board.nodes.filter((n) => !n.archived) ?? []
     const working = nodes.some((n) => n.state === 'Working' || n.reloading)
+    // What was last seen holds over a short break; after that nobody knows what they do there.
+    const { state, since } = t.link.info
+    const known =
+      state === 'live' ||
+      ((state === 'lost' || state === 'connecting') && Date.now() - since < 15000)
     return {
       id: t.id,
       remote: true,
       folder: t.name || t.peer.host,
       agent: nodes[0]?.agent,
-      state:
-        t.link.info.state !== 'live'
-          ? 'Idle'
-          : nodes.some((n) => n.question || n.state === 'Waiting for you')
-            ? 'Waiting for you'
-            : working
-              ? 'Working'
-              : (nodes[0]?.state ?? 'Idle')
+      state: !known
+        ? 'Idle'
+        : nodes.some((n) => n.question || n.state === 'Waiting for you')
+          ? 'Waiting for you'
+          : working
+            ? 'Working'
+            : (nodes[0]?.state ?? 'Idle')
     }
   }
   /** The view the window gets: this computer's own, or the other computer's when its tab is open. */
@@ -214,7 +281,7 @@ export function remoteDeck(win: BrowserWindow) {
       keyGap: tab && store.gap()
     }
     if (!tab) {
-      return { ...view, ...mine, tabs: list, share, fit }
+      return { ...view, ...mine, tabs: list, share }
     }
     const theirs = tab.view
     const board = theirs?.board ?? { nodes: [], areas: [], run: tab.id }
@@ -296,6 +363,9 @@ export function remoteDeck(win: BrowserWindow) {
       }
       return desk.show()
     }
+    if (c.action === 'remoteRetry') {
+      return tabs.get(c.id ?? '')?.link.retry()
+    }
     if (c.action === 'remoteForget') {
       tabs.forEach((t) => t.peer.fingerprint === c.id && shut(t))
       await store.forget(c.id ?? '')
@@ -324,6 +394,13 @@ export function remoteDeck(win: BrowserWindow) {
       return
     }
     const tab = active ? tabs.get(active) : undefined
+    if (c.action === 'size' && c.id) {
+      // A terminal that leaves the window says so when another tab is already in front.
+      const { id } = c
+      const sized = [...tabs.values()].find((t) => t.sizes.has(id))
+      const at = sized ?? (tab?.view?.screens?.includes(id) ? tab : undefined)
+      return at ? resize(at, { action: 'size', id, x: c.x, y: c.y }) : desk.act(c)
+    }
     if (!tab || HERE.includes(c.action)) {
       if (['new', 'newTerminal', 'openRun'].includes(c.action)) {
         active = undefined
@@ -348,10 +425,6 @@ export function remoteDeck(win: BrowserWindow) {
       tabs.forEach((t) => t.screens.delete(id))
       tab.screens.add(id)
       openTerminal(win, id)
-    }
-    if (c.action === 'size' && tab.link.info.rights !== 'full') {
-      // A viewer's window does not size the other computer's terminal, and is not told off for trying.
-      return
     }
     const { run: _run, ...rest } = c.action === 'attachment' ? await attachment(c) : c
     return tab.link.send(rest)

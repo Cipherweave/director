@@ -9,15 +9,18 @@ import { Switch } from '@/components/ui/switch'
 import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
 import { FolderChoice } from '../../design/agent-map/Tabs'
 import type { View } from './shared'
+import { called } from '../shared/agent-map/names'
 import { RoleSettings } from './RoleSettings'
 import { folderFits, presetFolder, initial, type Preferences, type Preset } from './preferences'
 import { command, send, report } from './client'
 import { PanelText } from './PanelText'
 import { AccountSettings } from './AccountSettings'
 import { TeamSize } from './TeamSize'
+import { useShown } from './useShown'
 import { TrustSettings } from './Trust'
 import { PresetModel } from './TeamModels'
 import license from '../../LICENSE?raw'
+import news from './whats-new.md?raw'
 
 const sections = [
   'Accounts',
@@ -33,6 +36,7 @@ const sections = [
   'About'
 ]
 export function SettingsPage({ view, close }: { view: View; close: () => void }) {
+  useShown('settings', '')
   const [page, select] = useState('Accounts')
   const [release, set] = useState('')
   const s = view.settings ?? initial
@@ -247,7 +251,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                 .filter((n) => !n.archived && !n.helper)
                 .map((n) => (
                   <section key={n.id}>
-                    <strong>{n.name}</strong>
+                    <strong>{called(n)}</strong>
                     <Connectors node={n} />
                   </section>
                 ))}
@@ -258,10 +262,23 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
               <strong>
                 {product} {view.version}
               </strong>
+              <Collapsible defaultOpen>
+                <CollapsibleTrigger className="sign-help">
+                  <ChevronRight size={14} />
+                  What is new
+                </CollapsibleTrigger>
+                <CollapsibleContent>
+                  <ul className="whats-new">
+                    {news.match(/^- .+$/gm)?.map((line) => (
+                      <li key={line}>{line.slice(2)}</li>
+                    ))}
+                  </ul>
+                </CollapsibleContent>
+              </Collapsible>
               <Collapsible>
                 <CollapsibleTrigger className="sign-help">
                   <ChevronRight size={14} />
-                  Built on Orca · Licence
+                  Licence
                 </CollapsibleTrigger>
                 <CollapsibleContent>
                   <pre>{license}</pre>

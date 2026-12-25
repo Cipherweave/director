@@ -2,6 +2,9 @@ import { readBoardFacts } from './board-index'
 import { statusText } from './connectors-data'
 import type { Board, Chat } from './shared'
 import { shortModel, stepWords, stoppedEarly } from '../shared/agent-map/layers'
+import { areaName, called } from '../shared/agent-map/names'
+
+const shownName = (n?: Chat) => n && called(n)
 
 /** Why work on an item is not going on: interrupted, failed, cut off, or waiting for an answer. */
 export function itemStopped(n: Chat) {
@@ -10,19 +13,19 @@ export function itemStopped(n: Chat) {
     return early
   }
   if (n.state === 'Failed' || n.outgoing?.failed) {
-    return `${n.name} failed${n.line ? `: ${n.line}` : ''}`
+    return `${called(n)} failed${n.line ? `: ${n.line}` : ''}`
   }
   if (n.state === 'Connection lost') {
-    return `${n.name} lost its connection`
+    return `${called(n)} lost its connection`
   }
   if (n.state === 'Stopped') {
-    return `${n.name} was stopped`
+    return `${called(n)} was stopped`
   }
   if (n.state === 'Paused' && n.held) {
-    return `${n.name} is paused`
+    return `${called(n)} is paused`
   }
   if (n.state === 'Waiting for you' || n.question) {
-    return `${n.name} waits for an answer in its terminal`
+    return `${called(n)} waits for an answer in its terminal`
   }
 }
 import {
@@ -83,6 +86,7 @@ export function mapBoard(board: Board, now: number) {
       ...board,
       areas: board.areas.map((a) => ({
         ...a,
+        name: areaName(a, board.nodes),
         working: areaAtWork(board, a),
         checks: a.checks.map((c) => {
           const agent = itemOwner(board, a, c) ?? director
@@ -96,9 +100,9 @@ export function mapBoard(board: Board, now: number) {
             fresh: age < 60000,
             mark: itemMark(board, a, c),
             // Finished and not checked yet: who looks at it next.
-            waitsIn: waiter(board, c)?.name,
+            waitsIn: shownName(waiter(board, c)),
             checker: ['ready', 'confirm'].includes(itemMark(board, a, c))
-              ? checker(board, c)?.name
+              ? shownName(checker(board, c))
               : undefined,
             // Begun by an agent that ended in the middle of it.
             stopped: [...givenTo(board, c), ...(c.state === 'doing' && agent ? [agent] : [])]
@@ -107,9 +111,11 @@ export function mapBoard(board: Board, now: number) {
             // Whose item it is while it is worked on: the map lights that agent's row.
             by: workersOf(board, a, c)[0]?.id,
             detail: {
-              agent: agent?.name,
+              agent: shownName(agent),
               // A manager has its section's name, and an item its own in the card's head: nothing is said twice.
-              meta: [...new Set([a.name, agent?.name])].filter(Boolean).join(' · '),
+              meta: [...new Set([areaName(a, board.nodes), shownName(agent)])]
+                .filter(Boolean)
+                .join(' · '),
               what: c.why && c.why !== c.text ? c.why : '',
               done: c.doneWhen && c.doneWhen !== c.text ? c.doneWhen : '',
               now:

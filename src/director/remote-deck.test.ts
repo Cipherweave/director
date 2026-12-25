@@ -49,6 +49,7 @@ vi.mock('./program-io', () => ({ remoteTerminal: vi.fn(), unwatchTerminals: vi.f
 vi.mock('./terminal-feed', () => ({ openTerminal: vi.fn(), toTerminal: vi.fn() }))
 
 import { remoteDeck } from './remote-deck'
+import { toTerminal } from './terminal-feed'
 import { fileWork } from './file-writer'
 
 const link = `director://192.168.1.20:5000/${'a'.repeat(12)}#${'f'.repeat(43)}.${'s'.repeat(22)}`
@@ -164,4 +165,36 @@ it('that a guest types is told to the Director it is connected to, not to the ta
   await made.hooks.run('run-2', { action: 'typing', id: 'n1' }, 'remote:x', () => undefined)
   expect(act).toHaveBeenCalledWith({ action: 'typing', id: 'n1' })
   expect(t.desk.act).not.toHaveBeenCalled()
+})
+it('leaves the last screen of a terminal until its new text is there', async () => {
+  const t = start()
+  await t.deck.act({ action: 'remoteOpen', text: link })
+  const { on, info, send } = made.links.at(-1)
+  await t.deck.act({ action: 'attach', id: 's1' })
+  vi.mocked(toTerminal).mockClear()
+  info.state = 'live'
+  on.changed(true)
+  expect(send).toHaveBeenLastCalledWith({ action: 'attach', id: 's1' })
+  expect(toTerminal).not.toHaveBeenCalled()
+  on.term('s1', 'new text')
+  on.term('s1', ' and more')
+  expect(vi.mocked(toTerminal).mock.calls).toEqual([
+    ['s1', '\u001bcnew text'],
+    ['s1', ' and more']
+  ])
+})
+it('marks a tab as at work over a short break only', async () => {
+  const t = start()
+  await t.deck.act({ action: 'remoteOpen', text: link })
+  const { on, info } = made.links.at(-1)
+  const mark = () => t.view().tabs?.at(-1)?.state
+  Object.assign(info, { state: 'live', since: Date.now() })
+  on.view({ board: { nodes: [{ id: 'n', state: 'Working' }], areas: [], run: 'r' } })
+  expect(mark()).toBe('Working')
+  Object.assign(info, { state: 'lost', since: Date.now() })
+  expect(mark()).toBe('Working')
+  info.since = Date.now() - 16000
+  expect(mark()).toBe('Idle')
+  Object.assign(info, { state: 'password', since: Date.now() })
+  expect(mark()).toBe('Idle')
 })

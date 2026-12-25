@@ -75,7 +75,7 @@ export function controller(
         // The map asked already when it was working.
         return n ? host.team.control.end(n, true) : undefined
       case 'rename':
-        return n ? host.team.control.rename(n, text) : undefined
+        return n ? host.team.control.label(n, text) : undefined
       case 'agentPause':
       case 'agentResume':
       case 'agentStop':

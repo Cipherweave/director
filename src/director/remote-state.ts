@@ -187,6 +187,6 @@ export function disconnected(share: Share, c: Conn, hooks: Hooks) {
   if (c.live) {
     const sent = [...c.kinds].map(([k, n]) => `${k} ${n}`).join(', ')
     hooks.audit(`remote: ${c.name} (${c.device}) disconnected; sent: ${sent || 'nothing'}`)
-    hooks.left(c.who, !!c.sized)
+    hooks.left(c.who)
   }
 }

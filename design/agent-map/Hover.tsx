@@ -3,6 +3,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from 'react'
 import {createPortal} from 'react-dom'
 import type {AgentNode} from '@/../../shared/agent-map/types'
+import {called} from '@/../../shared/agent-map/names'
 import {duration,rowMark,rowTime,stepWords} from '@/../../shared/agent-map/layers'
 
 export type Over={id?:string;enter:(id:string,row:HTMLElement)=>void;leave:()=>void;press:(id:string)=>void}
@@ -40,9 +41,10 @@ export function useHover(nodes:AgentNode[],now:number):{over:Over;panel:ReactNod
  return ()=>{removeEventListener('keydown',key,true);removeEventListener('scroll',away,true);removeEventListener('resize',away);removeEventListener('blur',away)}},[!!at])
  const n=at&&nodes.find(x=>x.id===at.id)
  useEffect(()=>{if(at&&!n)close()},[!!at,!n])
- const by=n?.parent?nodes.find(x=>x.id===n.parent)?.name:undefined
+ const above=n?.parent?nodes.find(x=>x.id===n.parent):undefined,by=above&&called(above)
  return {over:{id:n?at!.id:undefined,enter,leave,press},panel:n?<Panel key="hover" row={at!.row} size={[n.id,command===n.id,!!n.output,n.item].join()} stay={stay} leave={leave}>
- <strong>{n.name}</strong>
+ <strong>{called(n)}</strong>
+ {n.label&&<p><span>Started as</span>{n.name}</p>}
  {n.agent!=='task'&&<p>{says(n)}</p>}
  {n.item&&<p><span>On the checklist</span>{n.item}</p>}
  {n.agent==='task'&&n.output&&<p><span>Last output</span>{n.output}</p>}

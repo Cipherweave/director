@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Spinner } from '../../design/agent-map/Spinner'
 import { Gauge as Meter, RefreshCw, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -8,28 +8,41 @@ import { capacity, capacityNote, percent } from '../shared/agent-map/resources'
 import { OptimizePanel } from './OptimizePanel'
 import { command } from './client'
 import { PanelSize } from './PanelSize'
+import { arriving } from './Remote'
 import { missingReading, type Sample, type View } from './shared'
+/** The last readings of each computer: its tab shows them again at once, and never another one's. */
+const last = new Map<string, { sample: Sample; history: (Point & { diskMBps?: number })[] }>()
 export function Strip({
   view,
+  unseen,
   now,
   optimize,
   onCapacity
 }: {
   now: number
   view: View
+  /** Nothing is known of this computer yet. */
+  unseen?: string
   optimize: () => void
   onCapacity: (reason: string) => void
 }) {
   const [fold, collapse] = useState(localStorage.getItem('fold') === '1')
-  const [sample, show] = useState<Sample>()
-  const [history, plot] = useState<(Point & { diskMBps?: number })[]>([])
+  const which = view.remote ? view.board.run : ''
+  const [sample, show] = useState(last.get(which)?.sample)
+  const [history, plot] = useState(last.get(which)?.history ?? [])
+  const kept = useRef(history)
   const [attempt, refresh] = useState(0)
   const [checking, check] = useState(false)
 
   const [offline, fail] = useState(false)
   // A tab for another computer that is not connected has no readings to lose.
-  const away = !!view.remote && view.remote.state !== 'live'
+  const away = !!view.remote && (view.remote.state !== 'live' || !view.remote.fresh)
+  const coming = !!view.remote && arriving(view.remote)
   useEffect(() => {
+    if (away) {
+      return
+    }
+    fail(false)
     let alive = true,
       busy = false
     let tick: ReturnType<typeof setInterval>
@@ -57,12 +70,15 @@ export function Strip({
         const reason = capacity(v)
         onCapacity(reason.startsWith('Waiting') ? missingReading : reason)
         show(v)
-        plot((prev) =>
-          [
-            ...prev.filter((p) => v.at - p.at < 600000 && p.at < v.at),
-            { at: v.at, cpu: v.cpu, memory: percent(v.memory), gpu: v.gpu, diskMBps: v.diskMBps }
-          ].slice(-300)
-        )
+        kept.current = [
+          ...kept.current.filter((p) => v.at - p.at < 600000 && p.at < v.at),
+          { at: v.at, cpu: v.cpu, memory: percent(v.memory), gpu: v.gpu, diskMBps: v.diskMBps }
+        ].slice(-300)
+        plot(kept.current)
+        last.set(which, { sample: v, history: kept.current })
+        if (last.size > 8) {
+          last.delete(last.keys().next().value!)
+        }
       } catch {
         if (alive) {
           fail(true)
@@ -83,10 +99,11 @@ export function Strip({
       window.removeEventListener('focus', schedule)
       window.removeEventListener('blur', schedule)
     }
-  }, [attempt, onCapacity])
+  }, [attempt, onCapacity, away, which])
   const plan = view.plan
   const delta = sample?.diskDelta
-  const retry = () => refresh((x) => x + 1)
+  // Not connected, or before the first answer, there is nothing to try again.
+  const retry = away || (!sample && !offline) ? undefined : () => refresh((x) => x + 1)
   const chart = (k: keyof Point | 'diskMBps') => history.map((p) => ({ at: p.at, v: p[k] }))
   const format = (n: number) => gb(n).replace('.0 GB', ' GB')
   return (
@@ -113,7 +130,7 @@ export function Strip({
             <div className="sys-note">
               <b>
                 {away
-                  ? 'Not connected'
+                  ? (unseen ?? (coming ? 'Reconnecting…' : 'Not connected'))
                   : offline
                     ? 'Connection lost'
                     : (sample?.summary.split(' · ')[0] ?? 'Reading…')}
@@ -145,7 +162,7 @@ export function Strip({
                 name="CPU"
                 value={sample?.cpu}
                 history={chart('cpu')}
-                extra={`${navigator.hardwareConcurrency} cores`}
+                extra={view.remote ? undefined : `${navigator.hardwareConcurrency} cores`}
                 retry={retry}
               />
               {sample?.gpu != null && (
@@ -201,7 +218,7 @@ export function Strip({
                     // Numbers seconds old need no reading: the press is answered all the same.
                     new Promise((done) => setTimeout(done, 600))
                   ])
-                  retry()
+                  retry?.()
                 } catch {
                   fail(true)
                 } finally {
@@ -220,6 +237,7 @@ export function Strip({
           <PanelSize id="limits" />
         </div>
         <div className="sys-b" hidden={fold}>
+          {!fold && unseen && <div className="muted">{unseen}</div>}
           {!fold && <Limits view={view} limits={sample?.limits ?? []} now={now} />}
         </div>
       </div>

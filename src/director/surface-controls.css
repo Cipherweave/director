@@ -3,6 +3,15 @@
   align-items: center;
   gap: 4px;
 }
+.settings-body .whats-new {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  color: var(--muted-foreground);
+  list-style: disc;
+}
+.settings-body .whats-new li + li {
+  margin-top: 4px;
+}
 .settings-body .sign-help[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
@@ -110,13 +119,14 @@
   --muted-foreground: color-mix(in srgb, var(--foreground) 72%, var(--background));
 }
 .chat > footer {
-  padding-top: 16px;
+  padding-top: 8px;
 }
 .chat .messages article {
   padding-bottom: 0;
 }
 .chat .messages article > :last-child,
-.chat .messages article > :last-child > .answer:last-child {
+.chat .messages article > .part:last-child > :last-child,
+.chat .messages article > .part:last-child > .pair:last-child > :is(.answer, .events) {
   margin-bottom: 0;
 }
 .chat .messages {

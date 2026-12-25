@@ -335,8 +335,8 @@ main {
   white-space: normal;
   overflow-wrap: anywhere;
 }
-body:has(.welcome),
-#root:has(.welcome),
+html[data-welcome] body,
+[data-welcome] #root,
 .welcome {
   max-height: calc(100vh - 80px);
 }

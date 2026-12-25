@@ -33,12 +33,16 @@
   }
 }
 /* --px is one pixel of the screen (Rows.tsx). Everything a mark or a line stands on is a whole number
-   of them, and what has a middle an even one: else a dot is cut unevenly at 125, 150 or 175 %. */
+   of them. A line is --thick, and --mid of it lies before the middle. Where that is not half of it, the
+   true middle lies --odd / 2 further, and every mark is --odd bigger: one middle for line and mark. */
 .map-rows {
   container: map / inline-size;
   --row: calc(2 * round(17px, var(--px, 1px)));
   --step: round(22px, var(--px, 1px));
   --half: round(8px, var(--px, 1px));
+  --thick: max(var(--px, 1px), round(down, 1px, var(--px, 1px)));
+  --mid: round(down, calc(var(--thick) / 2), var(--px, 1px));
+  --odd: calc(var(--thick) - 2 * var(--mid));
   font-size: 13px;
   line-height: 20px;
 }
@@ -99,16 +103,21 @@
   line-height: 16px;
 }
 .map-mark > svg {
+  place-self: start;
   width: 15px !important;
   height: 15px !important;
+  margin: calc(var(--half) + var(--odd, 0px) / 2 - 7.5px);
 }
 /* Every mark is one size. Only its colour, and full or empty, says what it means. */
 .map-mark:not([data-mark='done'])::before {
   content: '';
   --fill: var(--active);
-  --r: round(5px, var(--px, 1px));
+  --out: round(5px, var(--px, 1px));
+  --r: calc(var(--out) + var(--odd, 0px) / 2);
+  place-self: start;
   width: calc(2 * var(--r));
   height: calc(2 * var(--r));
+  margin: calc(var(--half) - var(--out));
   /* A gradient is the same both ways, the browser's rounded box is not. */
   background: radial-gradient(
     circle at center,

@@ -8,7 +8,8 @@ import { FitAddon } from '@xterm/addon-fit'
 import { WebLinksAddon } from '@xterm/addon-web-links'
 import '@xterm/xterm/css/xterm.css'
 import { bridge, send, command, report } from './client'
-import { followReading, pageHistory, resizeHistory } from './terminal-reading'
+import { followReading, keepBar, pageHistory, resizeHistory } from './terminal-reading'
+import { sizedWriter } from './sized-writer'
 import { terminalCopy } from './terminal-copy'
 import { followTheme } from './terminal-theme'
 import { keepPicture } from './LastScreen'
@@ -31,7 +32,6 @@ export function Shell({
   tab,
   active,
   font,
-  fit,
   recent,
   program,
   remote
@@ -42,8 +42,6 @@ export function Shell({
   tab: Tab
   active: boolean
   font: number
-  /** Counts up when another computer stopped sizing this terminal: its size is sent again. */
-  fit?: number
   recent: string[]
 }) {
   const [opening, setOpening] = useState(true)
@@ -84,6 +82,7 @@ export function Shell({
     term.loadAddon(fit)
     term.loadAddon(new WebLinksAddon(open, over))
     term.open(root)
+    const stopBar = keepBar(term)
     const copy = terminalCopy(term, root, () => !!root.offsetParent, remote)
     const menu = (e: MouseEvent) => {
       e.preventDefault()
@@ -136,20 +135,22 @@ export function Shell({
     let stopReading: (() => void) | undefined
     let quiet = true
     const drawn = () => void command({ action: 'drawn', id }).catch(() => undefined)
+    const writer = sizedWriter(term, agree)
     const off = bridge.output((key, text, start) => {
       if (key !== id) {
         return
       }
       if (start) {
-        if (start.size && !root.clientWidth) {
-          term.resize(...start.size)
+        if (start.size) {
+          writer.size(start.size)
         }
         stopReading?.()
         stopReading = followReading(term, start.agent)
       }
       quiet = false
       // Only then comes the next part (terminal-feed.ts): a slow window never collects text.
-      term.write(text, drawn)
+      // Only agents are shown in several windows.
+      writer.write(text, !tab.terminal, drawn)
     })
     // Nothing for ten seconds: an answer that was lost holds up nothing for longer.
     const lost = setInterval(() => {
@@ -164,11 +165,6 @@ export function Shell({
       }
       if (visible || terminalReply(text)) {
         send('input', id, text)
-      }
-    })
-    term.onResize(({ cols, rows }) => {
-      if (root.clientWidth) {
-        void command({ action: 'size', id, x: cols, y: rows }).catch(report)
       }
     })
     const agent = !tab.terminal
@@ -198,16 +194,61 @@ export function Shell({
       }
       return true
     })
+    // Several windows may show one terminal: each says what fits in it, or that it shows nothing now,
+    // and its program's computer answers with the size that holds for all (terminal-grid.ts).
+    let agreed = false
+    let fits: string | undefined
+    let telling: ReturnType<typeof setTimeout> | undefined
     function resize() {
-      if (root?.clientWidth && root.clientHeight) {
-        const size = fit.proposeDimensions()
-        if (size && Number.isFinite(size.cols) && Number.isFinite(size.rows)) {
-          resizeHistory(term, size.cols, size.rows)
-        }
+      const shown = !!root?.clientWidth && !!root.clientHeight && !document.hidden
+      const size = shown ? fit.proposeDimensions() : undefined
+      if (shown && !(size && Number.isFinite(size.cols) && Number.isFinite(size.rows))) {
+        return
       }
+      if (size && !agreed) {
+        resizeHistory(term, size.cols, size.rows)
+      }
+      const { cols: x, rows: y } = size ?? { cols: 0, rows: 0 }
+      const next = `${[x, y]}`
+      if (fits === next) {
+        return
+      }
+      // A window that is dragged has many sizes: the program draws its screen anew for the last one.
+      const dragged = !!x && !!fits && fits !== '0,0'
+      fits = next
+      clearTimeout(telling)
+      const tell = () =>
+        void command<unknown>({ action: 'size', id, x, y })
+          // Its program ended: nobody says a size any more, and this window has its own again.
+          .then((answer) => answer === 'own' && size && writer.then(() => alone(next)))
+          .catch(report)
+      if (dragged) {
+        telling = setTimeout(tell, 120)
+      } else {
+        tell()
+      }
+      place()
+    }
+    function alone(asked: string) {
+      agreed = false
+      const size = fits === asked ? fit.proposeDimensions() : undefined
+      if (size) {
+        resizeHistory(term, size.cols, size.rows)
+      }
+      place()
+    }
+    function agree([cols, rows]: [number, number]) {
+      agreed = true
+      resizeHistory(term, cols, rows)
+      place()
+    }
+    /** As long as it has another size than this window, its last rows stand at the bottom. */
+    function place() {
+      root?.toggleAttribute('data-shared', agreed && fits !== `${[term.cols, term.rows]}`)
     }
     const observer = new ResizeObserver(resize)
     observer.observe(root)
+    document.addEventListener('visibilitychange', resize)
     const colors = followTheme(root, term)
     resize()
     copy.replaying(true)
@@ -223,8 +264,13 @@ export function Shell({
       clearInterval(lost)
       colors.disconnect()
       observer.disconnect()
+      document.removeEventListener('visibilitychange', resize)
+      clearTimeout(telling)
       off()
+      writer.end()
       stopReading?.()
+      stopBar()
+      void command({ action: 'size', id, x: 0, y: 0 }).catch(() => undefined)
       // Nothing more is kept for it: opened again it gets its whole text.
       void command({ action: 'drawn', id, force: true }).catch(() => undefined)
       term.dispose()
@@ -236,16 +282,13 @@ export function Shell({
     const t = instance.current
     if (t && active && !opening) {
       t.options.fontSize = font
-      t.focus()
+      // Whoever gives an agent a name on the map types on there.
+      if (!document.activeElement?.closest('.map-rename')) {
+        t.focus()
+      }
       fitter.current?.()
     }
   }, [active, font, tab.live, opening])
-  useEffect(() => {
-    const t = instance.current
-    if (t && fit) {
-      void command({ action: 'size', id, x: t.cols, y: t.rows }).catch(report)
-    }
-  }, [fit, id])
   return (
     <div className="plain-shell" hidden={!active}>
       {tab.live ? (

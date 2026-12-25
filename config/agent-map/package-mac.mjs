@@ -7,15 +7,12 @@ import { join, resolve } from 'node:path'
 import { build, Platform, Arch } from 'electron-builder'
 import { goEnv } from './go.mjs'
 import { runFolder } from './test-folder.mjs'
+import { version } from './version.mjs'
 
 if (process.platform !== 'darwin') {
   throw new Error('Build the Mac download on a Mac.')
 }
 const dest = resolve(process.argv[2])
-const version = process.env.DIRECTOR_VERSION ?? '1.0.0'
-if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {
-  throw new Error('Use a version like 1.0.0')
-}
 if (existsSync(dest)) {
   throw new Error('Choose a new output folder')
 }
@@ -44,7 +41,10 @@ run(
   }
 )
 const opening = join(projectDir, 'Open Director.txt')
-writeFileSync(opening, 'Drag Director to Applications, then open it.\nDirector is signed only for itself and has not been checked by Apple.\nIf macOS blocks it and you trust this download, try opening Director once, then go to System Settings > Privacy & Security > Open Anyway and confirm Open.\nhttps://support.apple.com/en-us/102445\n')
+writeFileSync(
+  opening,
+  'Drag Director to Applications, then open it.\nDirector is signed only for itself and has not been checked by Apple.\nIf macOS blocks it and you trust this download, try opening Director once, then go to System Settings > Privacy & Security > Open Anyway and confirm Open.\nhttps://support.apple.com/en-us/102445\n'
+)
 const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
 const files = (what) => `A program you run in Director wants to use files in your ${what}.`
 await build({

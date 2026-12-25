@@ -299,6 +299,77 @@ describe('breaks, refusals and restarts', () => {
   })
 })
 
+describe('until the first state is there', () => {
+  const state = (sent: number) => ({
+    t: 'view',
+    from: 0,
+    sent,
+    steps: [[['board'], { nodes: [], areas: [] }]]
+  })
+  it('a connection counts as fresh only with a state of its own', async () => {
+    const h = await home()
+    const g = guest(h.peer)
+    await until(() => h.last('hello'))
+    h.say(welcome('a-ticket'))
+    await until(() => g.info.state === 'live')
+    expect(g.info.fresh).toBeFalsy()
+    h.say(state(1))
+    await until(() => g.info.fresh)
+    // Asked for the password on the same line it has what it had: only changes come after it.
+    h.say({ t: 'password' })
+    await until(() => g.info.state === 'password')
+    h.say(welcome('b-ticket'))
+    await until(() => g.info.state === 'live')
+    expect(g.info.fresh).toBe(true)
+    h.cut()
+    await until(() => h.count('hello') === 2)
+    h.say(welcome())
+    await until(() => g.info.state === 'live')
+    expect(g.info.fresh).toBe(false)
+    h.say(state(1))
+    await until(() => g.info.fresh)
+  })
+  it('tries again at once when asked, on one line only', async () => {
+    const h = await home()
+    const g = guest(h.peer)
+    await until(() => h.last('hello'))
+    h.say(welcome('a-ticket'))
+    await until(() => g.info.state === 'live')
+    const began = g.info.since
+    await new Promise((r) => setTimeout(r, 5))
+    g.retry()
+    g.retry()
+    expect(g.info.state).toBe('connecting')
+    expect(g.info.since).toBeGreaterThan(began)
+    await until(() => h.count('hello') === 2)
+    expect(h.last('hello')).toMatchObject({ ticket: 'a-ticket' })
+    await new Promise((r) => setTimeout(r, 300))
+    expect(h.count('hello')).toBe(2)
+    h.say(welcome())
+    h.say(state(1))
+    await until(() => g.info.fresh)
+    // With all of it there, or while a person is asked, there is nothing to try again.
+    g.retry()
+    expect(g.info.state).toBe('live')
+    h.say({ t: 'password' })
+    await until(() => g.info.state === 'password')
+    g.retry()
+    expect(g.info.state).toBe('password')
+  })
+  it('can be tried again after the other computer ended it', async () => {
+    const h = await home()
+    const g = guest(h.peer)
+    await until(() => h.last('hello'))
+    h.say({ t: 'bye', reason: 'The other computer closed Director.' })
+    await until(() => g.info.state === 'ended')
+    g.retry()
+    await until(() => h.count('hello') === 2)
+    h.say(welcome())
+    await until(() => g.info.state === 'live')
+    expect(g.info.reason).toBeUndefined()
+  })
+})
+
 describe('what this computer keeps', () => {
   const safe: Safe = {
     gap: () => undefined,

@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react'
 
 export function useEntrances() {
   useLayoutEffect(() => {
-    const selector = '.messages article > *, .am-area, .am-task'
+    const selector = '.messages article > :not(.part), .messages .part > *, .am-area, .am-task'
     const seen = new WeakSet<Element>()
     const root = document.querySelector('main')!
     const observer = new MutationObserver((records) => {
@@ -18,7 +18,9 @@ export function useEntrances() {
             : Array.from(added.querySelectorAll(selector))
           for (const row of rows) {
             const pane = row.closest('.messages,.am-list,.am-team')
-            if (records.length > 20 || !pane || seen.has(row) || row.matches('.thinking')) {
+            // An old part drawn later was there all along (Messages.tsx).
+            const old = row.matches('.thinking, .part[data-late] > *')
+            if (records.length > 20 || !pane || seen.has(row) || old) {
               continue
             }
             seen.add(row)

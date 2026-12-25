@@ -12,6 +12,7 @@ import { RemoteGuard } from './RemoteGuard'
 import { Visitors } from './Trust'
 import { Workspace } from './WorkspaceView'
 import { windowState } from './window-changes'
+import { useShown } from './useShown'
 
 import { held } from './mac-keys'
 import './base.css'
@@ -147,6 +148,7 @@ function App() {
       window.removeEventListener('input', clear)
     }
   }, [error])
+  useShown('welcome', view ? undefined : '')
   if (!view) {
     return (
       <>

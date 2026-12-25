@@ -2,6 +2,7 @@ import { ArrowLeft } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Logo } from './Messages'
 import type { Chat } from './shared'
+import { called } from '../shared/agent-map/names'
 
 /** The header of a panel opened from the map: the way back to its parent, then whose chat this is. */
 export function AgentTitle({
@@ -19,15 +20,15 @@ export function AgentTitle({
         variant="ghost"
         size="sm"
         className="agent-back"
-        aria-label={`Back to ${parent.name}`}
-        title={`Back to ${parent.name}`}
+        aria-label={`Back to ${called(parent)}`}
+        title={`Back to ${called(parent)}`}
         onClick={() => open(parent.id)}
       >
         <ArrowLeft />
-        <span>{parent.name}</span>
+        <span>{called(parent)}</span>
       </Button>
       <Logo name={node.agent} />
-      <strong title={node.name}>{node.name}</strong>
+      <strong title={called(node)}>{called(node)}</strong>
     </div>
   )
 }

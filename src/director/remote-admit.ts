@@ -60,7 +60,6 @@ export type Conn = {
   input: Moment
   /** Brings it back without a password after a short break of the line. */
   ticket?: string
-  sized?: boolean
   busy: number
   seen: Moment
   kinds: Map<string, number>
@@ -80,7 +79,8 @@ export type Hooks = {
     who: string,
     out: (id: string, text: string) => void
   ) => Promise<unknown>
-  left: (who: string, sized: boolean) => void
+  /** It is gone, or these are its rights from now on. */
+  left: (who: string, rights?: Rights) => void
   audit: (line: string) => void
 }
 /** A moment, by the clock and by how long this program has run. */
