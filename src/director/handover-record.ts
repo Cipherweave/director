@@ -3,6 +3,7 @@ import { retryFile } from './file-writer'
 import { join } from 'node:path'
 import { providerPath } from './runtime'
 import { buildHandover } from './handover-data'
+import { agentJson } from './quoted'
 import { conversation } from './transcript-turns'
 import { progressText } from './progress-note'
 import { assignments, duties, reloadNote, reloadText, sameWords, type Notes } from './readback'
@@ -60,9 +61,9 @@ export async function record(
     progress: progressText(n)
   })
   await retryFile(() =>
-    writeFile(history, JSON.stringify({ turns, checklist: view.board.areas }), settings)
+    writeFile(history, agentJson({ turns, checklist: view.board.areas }), settings)
   )
-  await retryFile(() => writeFile(file, JSON.stringify({ ...payload, facts, notes }), settings))
+  await retryFile(() => writeFile(file, agentJson({ ...payload, facts, notes }), settings))
   const given = duty(facts)
   return { ...check, unchanged: () => isDeepStrictEqual(given, duty(assignments(view.board, n))) }
 }

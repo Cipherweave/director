@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import { accessSync, constants, chmodSync, existsSync, unlinkSync, lstatSync } from 'node:fs'
 import type { OnDelivery } from './news'
+import { agentJson, untagged } from './quoted'
 import type { Chat, View } from './shared'
 
 export const requestLimit = 256 * 1024
@@ -74,11 +75,11 @@ export function serve(
           })
         })
         .then((result) => {
-          const reply = JSON.stringify({ ok: true, result })
+          const reply = agentJson({ ok: true, result })
           socket.once('finish', () => settle(!!result))
           socket.end(reply)
         })
-        .catch((error) => socket.end(JSON.stringify({ ok: false, error: String(error) })))
+        .catch((error) => socket.end(JSON.stringify({ ok: false, error: untagged(String(error)) })))
     })
   })
   server.listen(path, () => {

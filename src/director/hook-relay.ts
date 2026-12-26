@@ -4,6 +4,7 @@
 // Windows helper, and Windows checked each of those starts: a busy processor while answers stream.
 import type { Writable } from 'node:stream'
 import type { OnDelivery } from './news'
+import { agentJson, untagged } from './quoted'
 
 export type Execute = (
   args: string[],
@@ -43,7 +44,7 @@ export function relayLine(
   }
   const receipts: ((sent: boolean) => void)[] = []
   const answer = (reply: Record<string, unknown>, result?: unknown) =>
-    write(`${JSON.stringify({ reply: { id, ...reply } })}\n`, (ok) => {
+    write(`${agentJson({ reply: { id, ...reply } })}\n`, (ok) => {
       for (const done of receipts.splice(0)) {
         done(ok && !!result)
       }
@@ -60,7 +61,7 @@ export function relayLine(
     })
     .then(
       (result) => answer({ ok: true, result }, result),
-      (error) => answer({ ok: false, error: String(error) })
+      (error) => answer({ ok: false, error: untagged(String(error)) })
     )
   return true
 }

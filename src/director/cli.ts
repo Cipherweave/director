@@ -1,5 +1,6 @@
 import { connect } from 'node:net'
 import { resolve } from 'node:path'
+import { agentJson } from './quoted'
 
 const socket = connect(
   process.env.DIRECTOR_SOCKET || resolve(__dirname, '../../../data/director.sock')
@@ -25,7 +26,7 @@ socket.on('end', () => {
     if (!response.ok) {
       throw new Error(response.error)
     }
-    console.log(JSON.stringify(response.result))
+    console.log(agentJson(response.result))
   } catch (error) {
     console.error(error instanceof Error ? error.message : 'Invalid Director response')
     process.exitCode = 1
