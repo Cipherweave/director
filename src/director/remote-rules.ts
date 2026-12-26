@@ -143,6 +143,31 @@ export function theirView(v: View): View {
   }
   return cleanView(v, theirNode)
 }
+/** So many agents another computer gets: it takes at most AGENTS, and each one costs its line time. */
+const SENT = 5000
+/** Of the archived ones so many leave at once, or each new one would move the whole list. */
+const STEP = 1000
+/**
+ * At the home computer: a board for another one. All that are not archived go, and the newest of the
+ * archived; with each go those it hangs under. Nothing is taken off the board itself.
+ */
+export function newestOf(board: View['board']): View['board'] {
+  const { nodes } = board
+  if (nodes.length <= SENT) {
+    return board
+  }
+  const from = Math.ceil((nodes.length - SENT) / STEP) * STEP
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const kept = new Set<Chat>()
+  nodes.forEach((n, i) => {
+    let next: Chat | undefined = i >= from || !n.archived ? n : undefined
+    while (next && !kept.has(next)) {
+      kept.add(next)
+      next = next.parent ? byId.get(next.parent) : undefined
+    }
+  })
+  return { ...board, nodes: nodes.filter((n) => kept.has(n)) }
+}
 /**
  * What a guest gets of a Director: its board and state as the window shows them. The settings,
  * the other tabs, the recent folders and the app's own paths stay on this computer.

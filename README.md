@@ -141,7 +141,7 @@ In **Settings → About**, choose **Check for a new version** to check GitHub. T
 
 To uninstall, remove Director from **Installed apps** on Windows, delete the AppImage on Linux, or move Director from Applications to the Bin on a Mac. All three leave your saved data in place.
 
-**On Windows, do not uninstall Director to reinstall it.** Run the installer again over it instead; your saved data stays. Up to version 1.3.0, installing again after an uninstall can be refused.
+**On Windows, do not uninstall Director to reinstall it.** Run the installer again over it instead; your saved data stays. Up to version 1.3.1, installing again after an uninstall can be refused.
 
 ## Your data and privacy
 

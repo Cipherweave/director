@@ -17,7 +17,7 @@ import { remoteGuest } from './remote-guest'
 import { guestStore } from './remote-store'
 import * as safeKey from './safe-key'
 import { deviceName } from './remote-state'
-import { cleanView, READS, SCREEN } from './remote-rules'
+import { cleanView, newestOf, READS, SCREEN } from './remote-rules'
 import { parseLink, type Peer } from './remote-wire'
 
 /** What the deck needs of the workspace: its tabs, its queue of commands and a redraw. */
@@ -313,7 +313,10 @@ export function remoteDeck(win: BrowserWindow) {
       if (!e) {
         host.end(run)
       } else {
-        host.publish(run, () => cleanView(renderView(e, [e], run, [], desk.quotas())))
+        host.publish(run, () => {
+          const view = renderView(e, [e], run, [], desk.quotas())
+          return cleanView({ ...view, board: newestOf(view.board) })
+        })
       }
     }
   }
