@@ -2,8 +2,8 @@ import { beforeEach, expect, it, vi } from 'vitest'
 
 const audit = vi.hoisted(() => vi.fn<(line: string) => void>())
 vi.mock('./signals', () => ({ audit }))
-import { runProcess } from '@orca/process-host'
-import { setSpawnObserver } from '@orca/process-host/spawn-observer'
+import { runProcess } from '@director/process-host'
+import { setSpawnObserver } from '@director/process-host/spawn-observer'
 import { slowStarts, watchStarts } from './slow-start'
 
 let lines: string[] = []

@@ -1,4 +1,5 @@
-import { runProcess } from '@orca/process-host'
+import { hiddenLaunch } from './data-root'
+import { runProcess } from '@director/process-host'
 import { randomUUID } from 'node:crypto'
 import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -7,7 +8,7 @@ import type { Program } from './shared'
 
 export const nativeCheck =
   windows &&
-  process.env.ORCA_BACKGROUND_LAUNCH === '1' &&
+  hiddenLaunch() &&
   /director-check=[0-9a-f]{32}$/.test(root) &&
   process.argv.includes('--director-native-check')
 

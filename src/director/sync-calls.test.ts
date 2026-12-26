@@ -125,7 +125,7 @@ async function built(
     write: false,
     platform: 'node',
     target: 'node22',
-    conditions: ['orca-source'],
+    conditions: ['director-source'],
     external: ['electron'],
     format: 'cjs',
     logLevel: 'error'

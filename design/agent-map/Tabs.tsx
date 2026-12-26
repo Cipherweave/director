@@ -1,5 +1,13 @@
 import { useState, useEffect, useRef, type ReactNode } from 'react'
-import { Plus, SquareTerminal, X, Folder, ChevronDown, Ellipsis, MonitorSmartphone } from 'lucide-react'
+import {
+  Plus,
+  SquareTerminal,
+  X,
+  Folder,
+  ChevronDown,
+  Ellipsis,
+  MonitorSmartphone
+} from 'lucide-react'
 import { ClaudeIcon, OpenAIIcon } from '@/components/status-bar/accounts/provider-icons'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 export type Tab = {
@@ -72,10 +80,10 @@ export function Tabs({ tabs, active, pick, close, move, create, connect, menu }:
           const name = t.remote
             ? t.folder
             : t.terminal
-            ? `Terminal${number > 1 ? ` ${number}` : ''}`
-            : t.title
-              ? `Director · ${t.title}`
-              : `Director${number > 1 ? ` ${number}` : ''}`
+              ? `Terminal${number > 1 ? ` ${number}` : ''}`
+              : t.title
+                ? `Director · ${t.title}`
+                : `Director${number > 1 ? ` ${number}` : ''}`
           const title = `${name} · ${t.remote ? 'Remote: runs on another computer' : t.folder} · ${t.attention ? 'Waiting for you in Terminal' : t.reloading ? 'Reloading…' : t.state}`
           return (
             <div

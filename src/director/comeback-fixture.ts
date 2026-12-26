@@ -7,7 +7,7 @@ type Start = {
   stop: () => void
 }
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return { starts: [] as Start[], asked: [] as string[], helper: '', have: ['claude'] }
 })
 export { fake }

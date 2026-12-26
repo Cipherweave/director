@@ -115,7 +115,11 @@ it.each(
     w.read(t0)
     vi.setSystemTime(t0)
     if (handedFirst) handIn(h, 'CAKEOK')
-    else keepAnswer(h, 'CAKEOK', t0)
+    else {
+      keepAnswer(h, 'CAKEOK', t0)
+      // Its turn is over: at work again, this answer would wait for the hand-in.
+      h.state = 'Idle'
+    }
     const first = pendingFor(w.board, w.d, t0 + 7000)!
     expect(first.text).toContain('CAKEOK')
     first.sent(t0 + 7000)

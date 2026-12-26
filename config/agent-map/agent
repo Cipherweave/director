@@ -2,8 +2,8 @@
 set -euo pipefail
 name=${0##*/}
 case "$name" in
-  claude) command_path=${ORCA_MAP_CLAUDE:?Start Director where claude is on PATH} ;;
-  codex) command_path=${ORCA_MAP_CODEX:?Start Director where codex is on PATH} ;;
+  claude) command_path=${DIRECTOR_MAP_CLAUDE:?Start Director where claude is on PATH} ;;
+  codex) command_path=${DIRECTOR_MAP_CODEX:?Start Director where codex is on PATH} ;;
   *) exit 64 ;;
 esac
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
@@ -12,13 +12,13 @@ if [[ ! -x "$DIRECTOR_CLI" || -L "$DIRECTOR_CLI" ]];then
   echo "Director command missing. Reinstall Director." >&2
   exit 1
 fi
-export HOME=${ORCA_MAP_TERMINAL_HOME:?Missing launch terminal}
-export PATH="$base/bin:$ORCA_MAP_TERMINAL_PATH"
+export HOME=${DIRECTOR_MAP_TERMINAL_HOME:?Missing launch terminal}
+export PATH="$base/bin:$DIRECTOR_MAP_TERMINAL_PATH"
 for key in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR CODEX_HOME TMPDIR; do
-  saved="ORCA_MAP_TERMINAL_$key"
+  saved="DIRECTOR_MAP_TERMINAL_$key"
   unset "$key"
   if [[ -n ${!saved:-} ]]; then export "$key=${!saved}"; fi
 done
-for key in ${!ORCA_@}; do unset "$key"; done
-unset DIRECTOR_SIGNALS
+for key in ${!ORCA_@} ${!DIRECTOR_MAP_@}; do unset "$key"; done
+unset DIRECTOR_SIGNALS DIRECTOR_BACKGROUND_LAUNCH
 exec "$command_path" "$@"

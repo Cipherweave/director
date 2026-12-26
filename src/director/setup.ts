@@ -16,7 +16,7 @@ import { migrateRoles } from '../shared/agent-map/roles'
 import { ubuntuShare } from './ubuntu'
 import { ubuntuInstalled } from './first-run'
 import { dev, slug } from './channel'
-import { dataBase } from './data-root'
+import { dataBase, hiddenLaunch } from './data-root'
 import { separateNews } from './news'
 import { noteCutOff } from './cut-off'
 import { separateCutOff } from './cut-off-migration'
@@ -233,8 +233,7 @@ export async function find(view: View) {
   view.ubuntu = await ubuntuInstalled()
   if (
     windows &&
-    (process.env.ORCA_BACKGROUND_LAUNCH === '1' ||
-      process.argv.includes('--director-mouse-check')) &&
+    (hiddenLaunch() || process.argv.includes('--director-mouse-check')) &&
     process.argv.includes('--director-header-check') &&
     /director-check=[0-9a-f]{32}$/.test(root)
   ) {

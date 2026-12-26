@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import * as fs from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, isAbsolute, join, posix, relative, resolve, sep } from 'node:path'
-import { spawnProcess } from '@orca/process-host'
+import { spawnProcess } from '@director/process-host'
 import { findProgram, nodeVersionPaths } from './program-target'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import { runUbuntu } from './ubuntu-calls'
@@ -17,16 +17,16 @@ export const portable = process.env.DIRECTOR_PACKAGED === '1'
 export const windows = process.platform === 'win32'
 export const mac = process.platform === 'darwin'
 const env = process.env
-export const terminalHome = portable ? homedir() : env.ORCA_MAP_TERMINAL_HOME!
+export const terminalHome = portable ? homedir() : env.DIRECTOR_MAP_TERMINAL_HOME!
 export const root = portable
   ? dataRoot({ windows, mac, env, argv: process.argv, home: terminalHome, product, slug })
-  : env.ORCA_MAP_ROOT!
+  : env.DIRECTOR_MAP_ROOT!
 export const bin = portable ? join(__dirname, 'bin') : resolve(root, '../bin')
 export const cli = join(bin, windows ? 'director.exe' : 'director')
 export let socket = windows ? `\\\\.\\pipe\\director-${randomUUID()}` : join(root, 'director.sock')
 const foreign =
   /(?:^|[\\/])(?:\.?orca(?:[ -](?:dev|ide|agent-map))?(?:\.(?:app|exe|cmd|bat))?|wsl-managed-cli)(?:[\\/]|$)/i
-const original = portable ? env.PATH : env.ORCA_MAP_TERMINAL_PATH
+const original = portable ? env.PATH : env.DIRECTOR_MAP_TERMINAL_PATH
 /** What the person's own terminal finds on a Mac, once their shell told it. */
 let told: string[] = []
 function pathEntries() {
@@ -92,13 +92,13 @@ export function initialize() {
       /^(?:ORCA_|DIRECTOR_|NODE_OPTIONS$|NODE_PATH$|ELECTRON_RUN_AS_NODE$|ELECTRON_RENDERER_URL$|WSLENV$)/i.test(
         key
       ) &&
-      key !== 'ORCA_BACKGROUND_LAUNCH'
+      !/^(?:ORCA|DIRECTOR)_BACKGROUND_LAUNCH$/.test(key)
     ) {
       delete env[key]
     }
   }
   env.PATH = pathEntries().join(delimiter)
-  env.ORCA_MAP_ROOT = root
+  env.DIRECTOR_MAP_ROOT = root
   if (mac && !env.LC_ALL) {
     // Terminal sets it. Without it programs garble accents.
     env.LANG ||= 'en_US.UTF-8'
@@ -205,8 +205,8 @@ export async function discover(view: View, wsl = false) {
         if (!fs.existsSync(link)) {
           fs.symlinkSync(join(bin, 'agent'), link)
         }
-        env[`ORCA_MAP_${name.toUpperCase()}`] = target.program
-        env.ORCA_MAP_TERMINAL_PATH = paths.join(delimiter)
+        env[`DIRECTOR_MAP_${name.toUpperCase()}`] = target.program
+        env.DIRECTOR_MAP_TERMINAL_PATH = paths.join(delimiter)
       }
       targets.set(name, target)
     }

@@ -26,13 +26,14 @@ func exclusive(path string) (*os.File, func() bool) {
 		return nil, nil
 	}
 	var info w.ByHandleFileInformation
-	var streams [4096]byte
+	// Windows refuses this list in memory that does not begin at a multiple of eight.
+	var streams [512]uint64
 	var final [32768]uint16
 	n, err := w.GetFinalPathNameByHandle(h, &final[0], uint32(len(final)), 0)
 	if err != nil || n >= uint32(len(final)) || w.UTF16ToString(final[:]) != `\\?\`+path ||
 		w.GetFileInformationByHandle(h, &info) != nil || info.NumberOfLinks != 1 ||
 		info.FileAttributes&(w.FILE_ATTRIBUTE_REPARSE_POINT|w.FILE_ATTRIBUTE_DIRECTORY) != 0 ||
-		w.GetFileInformationByHandleEx(h, w.FileStreamInfo, &streams[0], uint32(len(streams))) != nil ||
+		w.GetFileInformationByHandleEx(h, w.FileStreamInfo, (*byte)(unsafe.Pointer(&streams[0])), uint32(unsafe.Sizeof(streams))) != nil ||
 		*(*uint32)(unsafe.Pointer(&streams[0])) != 0 {
 		w.CloseHandle(h)
 		return nil, nil
@@ -41,6 +42,14 @@ func exclusive(path string) (*os.File, func() bool) {
 		flag := byte(1)
 		return w.SetFileInformationByHandle(h, w.FileDispositionInfo, &flag, 1) == nil
 	}
+}
+
+func note(f *os.File, line []byte) error {
+	if _, err := f.Seek(0, io.SeekEnd); err != nil {
+		return err
+	}
+	_, err := f.Write(line)
+	return err
 }
 
 func hashProgram(path string) string {
@@ -119,8 +128,7 @@ func updateCache(args []string) {
 		}
 		if f, _ := exclusive(history); f != nil {
 			defer f.Close()
-			f.Seek(0, io.SeekEnd)
-			f.Write(append(data, '\n'))
+			note(f, append(data, '\n'))
 		}
 		return
 	}

@@ -18,7 +18,7 @@ want=$(node -p "require('./node_modules/electron/package.json').version")
 test "$(tr -d 'v\r\n' <"$WINDOWS_DIST/version")" = "$want" || { echo "WINDOWS_DIST must hold Electron $want" >&2; exit 1; }
 
 node config/agent-map/build-room.mjs check
-export DIRECTOR_VERSION=$version ORCA_BACKGROUND_LAUNCH=1 CSC_IDENTITY_AUTO_DISCOVERY=false
+export DIRECTOR_VERSION=$version DIRECTOR_BACKGROUND_LAUNCH=1 CSC_IDENTITY_AUTO_DISCOVERY=false
 mkdir -p "$out"
 node config/agent-map/package.mjs "$out/build/windows" --windows-dist "$WINDOWS_DIST"
 node config/agent-map/package.mjs "$out/build/linux"

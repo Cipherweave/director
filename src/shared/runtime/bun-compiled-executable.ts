@@ -24,11 +24,13 @@ export function isBunCompiledExecutable(scriptPath?: string): boolean {
   return isBunVirtualPath(process.argv[1]) || isBunVirtualPath(readBunMain())
 }
 
-declare const __ORCA_BUN_AOT__: boolean | undefined
+declare const __DIRECTOR_BUN_AOT__: boolean | undefined
 
 /** True when running inside a Bun `--compile --aot` native executable (where `BUN_BE_BUN=1` is unavailable). */
 export function isBunAotExecutable(): boolean {
-  return isBunCompiledExecutable() && typeof __ORCA_BUN_AOT__ === 'boolean' && __ORCA_BUN_AOT__
+  return (
+    isBunCompiledExecutable() && typeof __DIRECTOR_BUN_AOT__ === 'boolean' && __DIRECTOR_BUN_AOT__
+  )
 }
 
 /**

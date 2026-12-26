@@ -14,18 +14,36 @@ describe('a structured session at rest is sent what the app has for it', () => {
     const w = world(m, h)
     keepAnswer(h, 'BANANA', t0)
     const say = sent()
-    wakeIdle(view(w), () => false, say, () => {}, t0 + MIN)
+    wakeIdle(
+      view(w),
+      () => false,
+      say,
+      () => {},
+      t0 + MIN
+    )
     expect(say).toHaveBeenCalledTimes(1)
     expect(say.mock.calls[0][0]).toBe(m)
     expect(say.mock.calls[0][1]).toContain('BANANA')
-    wakeIdle(view(w), () => false, say, () => {}, t0 + 2 * MIN)
+    wakeIdle(
+      view(w),
+      () => false,
+      say,
+      () => {},
+      t0 + 2 * MIN
+    )
     expect(say).toHaveBeenCalledTimes(1)
   })
   it('sends the open-task reminder to a helper at rest and clears it', () => {
     const h = chat('h', 'd', { ...idle, reminder: 'Your task is still open' })
     const w = world(h)
     const say = sent()
-    wakeIdle(view(w), () => false, say, () => {}, t0 + MIN)
+    wakeIdle(
+      view(w),
+      () => false,
+      say,
+      () => {},
+      t0 + MIN
+    )
     expect(say).toHaveBeenCalledWith(h, 'Your task is still open', 'Director app')
     expect(h.reminder).toBeUndefined()
   })
@@ -35,7 +53,13 @@ describe('a structured session at rest is sent what the app has for it', () => {
     const c = chat('c', 'd', { ...idle, question: true, reminder: 'x' })
     const w = world(a, b, c)
     const say = sent()
-    wakeIdle(view(w), () => false, say, () => {}, t0 + MIN)
+    wakeIdle(
+      view(w),
+      () => false,
+      say,
+      () => {},
+      t0 + MIN
+    )
     expect(say).not.toHaveBeenCalled()
   })
 })

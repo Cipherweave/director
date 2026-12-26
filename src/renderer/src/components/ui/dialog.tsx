@@ -16,7 +16,6 @@ import { useSuppressInitialFocusRing } from './use-suppress-initial-focus-ring'
 import { handleImeOverlayEscape } from '@/lib/text-input/ime/ime-overlay-escape'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useTranslate } from '@/i18n/use-translate'
 import {
   DialogLayoutContext,
   isUnifiedDialogSize,
@@ -104,11 +103,7 @@ const dialogContentVariants = cva('', {
 })
 
 function DialogContentCloseButton({ variant }: { variant: 'close' | 'minimize' }) {
-  const t = useTranslate()
-  const label =
-    variant === 'minimize'
-      ? t('auto.components.ui.dialog.minimize', 'Minimize')
-      : t('auto.components.ui.dialog.f26c4baeda', 'Close')
+  const label = variant === 'minimize' ? 'Minimize' : 'Close'
   const button = (
     <DialogPrimitive.Close
       data-slot="dialog-close"
@@ -297,12 +292,11 @@ function DialogFooter({
   /** `bar`: a full-width footer strip with a top divider, for edge-to-edge dialogs (p-0). */
   variant?: 'default' | 'bar'
 }) {
-  const t = useTranslate()
   const { unified } = useDialogLayout()
   const closeButton = showCloseButton && (
     <DialogPrimitive.Close asChild>
       <Button variant="outline" size={unified ? 'sm' : 'default'}>
-        {t('auto.components.ui.dialog.f26c4baeda', 'Close')}
+        Close
       </Button>
     </DialogPrimitive.Close>
   )

@@ -1,3 +1,4 @@
+import { hiddenLaunch } from './data-root'
 import { product } from './channel'
 import { BrowserWindow, screen, nativeTheme } from 'electron'
 import { join } from 'node:path'
@@ -34,7 +35,7 @@ export function desktop(view: View) {
     // Use the default size on first launch.
   }
   const bounds = fitWindow(preferred, area)
-  const hidden = process.env.ORCA_BACKGROUND_LAUNCH === '1'
+  const hidden = hiddenLaunch()
   const dark = view.theme === 'dark' || (view.theme !== 'light' && nativeTheme.shouldUseDarkColors)
   const win = new BrowserWindow({
     ...bounds,

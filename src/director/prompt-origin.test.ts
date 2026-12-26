@@ -8,7 +8,7 @@ import type { Chat } from './shared'
 
 let promptOrigin: typeof Origin.promptOrigin
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ promptOrigin } = await import('./prompt-origin'))
 })
 const sid = '0f0f0f0f-0000-4000-8000-000000000000'
@@ -38,7 +38,7 @@ describe('a prompt that just went in', () => {
     mkdirSync(projects, { recursive: true })
     file = join(projects, `${sid}.jsonl`)
     writeFileSync(file, '')
-    vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', join(dir, '.claude'))
+    vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', join(dir, '.claude'))
     vi.stubEnv('CLAUDE_CONFIG_DIR', join(dir, '.claude'))
     node = { agent: 'claude' } as Chat
     seen = []
@@ -59,6 +59,12 @@ describe('a prompt that just went in', () => {
     appendFileSync(file, peer)
     await decided()
     expect(seen).toEqual([{ woken: true }])
+  })
+  it('from another agent is remembered as words it was spoken to with', async () => {
+    await hear('Go on')
+    expect(node.addressed).toBeUndefined()
+    await hear(CROSS)
+    expect(node.addressed).toBe(true)
   })
   it('typed in Terminal shows, also the very words of such a message', async () => {
     await hear(CROSS)

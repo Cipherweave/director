@@ -1,6 +1,9 @@
 import type { usageScreen } from './usage-screen'
 import { terminalDialog } from './terminal-dialog'
 
+/** So long a new size waits for the message being typed. */
+const maxSizeWaitMs = 10000
+
 type Screen = ReturnType<typeof usageScreen>
 
 function promptBox(screen: string, expected: string) {
@@ -86,6 +89,14 @@ export function codexSubmission(
     | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
   let settle: ReturnType<typeof setTimeout> | undefined
+  /** A new size that came while a message was being typed. */
+  let waiting: { take: () => void; timer: ReturnType<typeof setTimeout> } | undefined
+  function takeSize() {
+    const size = waiting
+    waiting = undefined
+    clearTimeout(size?.timer)
+    size?.take()
+  }
   function resize(cols: number, rows: number) {
     parser.resize(cols, rows)
     write({ cols, rows })
@@ -101,6 +112,7 @@ export function codexSubmission(
     clearTimeout(settle)
     restore()
     draft = undefined
+    takeSize()
   }
   function fail(reason: string, invalid = true, touched = false) {
     if (!draft) {
@@ -114,10 +126,11 @@ export function codexSubmission(
     clearTimeout(timeout)
     clearTimeout(settle)
     draft.failed = true
-    if (touched) {
+    if (touched || waiting) {
       restore()
     }
     report('unsent', reason)
+    takeSize()
   }
   function arm() {
     report('sending', 'awaiting UserPromptSubmit')
@@ -283,6 +296,22 @@ export function codexSubmission(
     inspect,
     clear,
     fail,
+    /**
+     * A new size makes the program draw its box anew, and what was typed could not be proven any
+     * more: it waits until the message is in or given up, the last one counts. Not for long.
+     */
+    resized(take: () => void) {
+      if (!draft || draft.failed) {
+        // The size from before a long message must not come back over this one.
+        if (draft) {
+          draft.size = undefined
+        }
+        take()
+        return
+      }
+      const timer = waiting?.timer ?? setTimeout(() => fail('terminal resized'), maxSizeWaitMs)
+      waiting = { take, timer }
+    },
     /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
     failed: () => (draft?.failed ? { ours: ours(), sent: draft.entered } : undefined),
     active: () => !!draft,

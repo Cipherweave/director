@@ -20,9 +20,11 @@ describe('dataRoot', () => {
   })
 
   it('never gives a hidden launch on Windows the person own data folder', () => {
-    const first = place({ ORCA_BACKGROUND_LAUNCH: '1' })
+    const first = place({ DIRECTOR_BACKGROUND_LAUNCH: '1' })
     const second = place({}, ['--director-mouse-check'])
-    for (const root of [first, second]) {
+    // A check that still uses the name from before version 1.4.0.
+    const third = place({ ORCA_BACKGROUND_LAUNCH: '1' })
+    for (const root of [first, second, third]) {
       expect(root).not.toBe(own)
       expect(root.startsWith(own)).toBe(true)
       expect(root).toMatch(/director-check=[0-9a-f]{32}$/)
@@ -32,7 +34,7 @@ describe('dataRoot', () => {
 
   it('keeps the check folder a hidden launch names', () => {
     const check = `--director-check=${'a'.repeat(32)}`
-    expect(place({ ORCA_BACKGROUND_LAUNCH: '1' }, ['x', check])).toBe(join(own, check.slice(2)))
+    expect(place({ DIRECTOR_BACKGROUND_LAUNCH: '1' }, ['x', check])).toBe(join(own, check.slice(2)))
   })
 
   it('keeps the data of a Mac where Mac apps keep theirs', () => {
@@ -43,7 +45,7 @@ describe('dataRoot', () => {
   })
 
   it('leaves Linux test copies in their own home', () => {
-    expect(place({ ORCA_BACKGROUND_LAUNCH: '1' }, [], false)).toBe(
+    expect(place({ DIRECTOR_BACKGROUND_LAUNCH: '1' }, [], false)).toBe(
       join('/home/a', '.local/share', 'director-appimage', 'data')
     )
   })

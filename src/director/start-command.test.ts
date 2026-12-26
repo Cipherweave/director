@@ -50,7 +50,7 @@ const settings = (names: string[], extra: object = {}) =>
 const codexHooks = (names: string[]) =>
   names.flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${RUN}"}]}]`])
 // Beside the data folder, which is the one of this test run.
-const HOST = resolve(process.env.ORCA_MAP_ROOT!, '../bin/shell-host')
+const HOST = resolve(process.env.DIRECTOR_MAP_ROOT!, '../bin/shell-host')
 const TOOL = [
   '--mcp-config',
   JSON.stringify({

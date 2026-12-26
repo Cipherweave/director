@@ -1,6 +1,6 @@
 // Starting a program holds the whole app until the system has made it: normally some milliseconds, on
 // an overloaded computer many seconds. Then the log says which program it was, and nothing else of it.
-import { setSpawnObserver } from '@orca/process-host/spawn-observer'
+import { setSpawnObserver } from '@director/process-host/spawn-observer'
 import { audit } from './signals'
 
 const SLOW = 1000

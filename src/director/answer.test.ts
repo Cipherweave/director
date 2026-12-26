@@ -60,7 +60,7 @@ describe('what is kept', () => {
   it('the last words of the turn, and who asked; the newest wins', () => {
     const n = chat({ messages: [from('Director'), from('Computer', 'One.')] })
     keepAnswer(n, undefined, 5)
-    expect(n.result).toEqual({ text: 'One.', at: 5, by: 'Director' })
+    expect(n.result).toEqual({ text: 'One.', at: 5, by: 'Director', alone: true })
     n.messages.push(from('You'))
     keepAnswer(n, 'Two.', 6)
     expect(n.result).toEqual({ text: 'Two.', at: 6, by: 'You' })
@@ -118,7 +118,7 @@ describe('an agent from before', () => {
   afterEach(() => vi.unstubAllEnvs())
   it('its last answer is read from its own transcript, past steps and side conversations', async () => {
     const home = mkdtempSync(join(tmpdir(), 'answer-'))
-    vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', home)
+    vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', home)
     const path = join(home, 'projects', 'x', 's.jsonl')
     mkdirSync(join(home, 'projects', 'x'), { recursive: true })
     writeFileSync(

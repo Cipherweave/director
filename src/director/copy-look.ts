@@ -2,7 +2,7 @@
 // does a link from elsewhere lead into it or through it, and does a program use it. Only a clear
 // "free" counts. What could not be read, a look that took too long, a missing tool: all are a doubt.
 import { posix } from 'node:path'
-import { runProcess } from '@orca/process-host'
+import { runProcess } from '@director/process-host'
 import { quotePosixShell as q } from '../shared/shell/launch/shell-argument-quoting'
 
 const LOOK_MS = 120_000

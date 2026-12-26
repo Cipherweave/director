@@ -12,15 +12,15 @@ import {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
-import type * as ProcessHost from '@orca/process-host'
+import type * as ProcessHost from '@director/process-host'
 import type * as UbuntuCalls from './ubuntu-calls'
 
 const count = vi.hoisted(() => ({ loops: 0, direct: 0 }))
 vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-copies-ubuntu-test/data'
-  process.env.ORCA_MAP_TERMINAL_HOME ??= '/tmp/director-copies-ubuntu-test'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-copies-ubuntu-test/data'
+  process.env.DIRECTOR_MAP_TERMINAL_HOME ??= '/tmp/director-copies-ubuntu-test'
 })
-vi.mock('@orca/process-host', async (actual) => {
+vi.mock('@director/process-host', async (actual) => {
   const real = await actual<typeof ProcessHost>()
   return {
     ...real,

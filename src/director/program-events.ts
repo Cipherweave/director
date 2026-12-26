@@ -55,7 +55,7 @@ export { register, signal } from './hook-channel'
 export function basePath(claude: boolean, guest: boolean) {
   const variable = claude ? 'CLAUDE_CONFIG_DIR' : 'CODEX_HOME'
   const home = guest ? ubuntuShare(guestHome() ?? '/home') : terminalHome
-  const override = !guest && process.env[portable ? variable : `ORCA_MAP_TERMINAL_${variable}`]
+  const override = !guest && process.env[portable ? variable : `DIRECTOR_MAP_TERMINAL_${variable}`]
   return join(
     override || join(home, claude ? '.claude' : '.codex'),
     claude ? 'projects' : 'sessions'

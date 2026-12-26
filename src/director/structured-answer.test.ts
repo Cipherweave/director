@@ -5,7 +5,10 @@ import type { Chat } from './shared'
 
 it('keeps the completed Claude result for the helper’s parent', () => {
   const helper = {
-    id: 'helper', name: 'Helper', agent: 'claude', parent: 'manager',
+    id: 'helper',
+    name: 'Helper',
+    agent: 'claude',
+    parent: 'manager',
     messages: [{ from: 'Manager', text: 'Do the work', at: 1 }]
   } as Chat
   claudeFrame(

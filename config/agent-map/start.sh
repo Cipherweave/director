@@ -3,7 +3,7 @@ set -euo pipefail
 umask 077
 base=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 for key in ${!ORCA_@} ${!DIRECTOR_@}; do
-  if [[ $key != ORCA_BACKGROUND_LAUNCH && $key != DIRECTOR_SIGNALS ]];then unset "$key";fi
+  if [[ $key != DIRECTOR_BACKGROUND_LAUNCH && $key != ORCA_BACKGROUND_LAUNCH && $key != DIRECTOR_SIGNALS ]];then unset "$key";fi
 done
 IFS=: read -ra dirs <<<"$PATH"
 clean=
@@ -16,10 +16,10 @@ for dir in "${dirs[@]}"; do
   clean="${clean:+$clean:}$dir"
 done
 export PATH="${clean:-/usr/bin:/bin}"
-export ORCA_MAP_ROOT="$base/data"
-export ORCA_MAP_TERMINAL_HOME="$HOME" ORCA_MAP_TERMINAL_PATH="$PATH"
+export DIRECTOR_MAP_ROOT="$base/data"
+export DIRECTOR_MAP_TERMINAL_HOME="$HOME" DIRECTOR_MAP_TERMINAL_PATH="$PATH"
 for key in XDG_CONFIG_HOME XDG_CACHE_HOME XDG_DATA_HOME XDG_STATE_HOME CLAUDE_CONFIG_DIR CODEX_HOME TMPDIR;do
-  if [[ -n ${!key:-} ]];then export "ORCA_MAP_TERMINAL_$key=${!key}";fi
+  if [[ -n ${!key:-} ]];then export "DIRECTOR_MAP_TERMINAL_$key=${!key}";fi
   unset "$key"
 done
 export HOME="$base/data/home" TMPDIR="$base/data/tmp"
@@ -27,7 +27,7 @@ export XDG_CONFIG_HOME="$HOME/.config" XDG_CACHE_HOME="$HOME/.cache" XDG_DATA_HO
 mkdir -p "$HOME" "$TMPDIR" "$base/data/programs" "$base/data/director"
 for name in claude codex;do
   if binary=$(type -P "$name") && [[ $binary = /* ]]; then
-    export "ORCA_MAP_${name^^}=$binary"
+    export "DIRECTOR_MAP_${name^^}=$binary"
     ln -sfn "$base/bin/agent" "$base/data/programs/$name"
   fi
 done

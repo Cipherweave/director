@@ -62,7 +62,7 @@ Object.assign(env, {
   XDG_RUNTIME_DIR: home,
   // On Windows a hidden launch gets a random check folder: run as the person would, in this
   // runner's own throwaway profile, so the installer's relaunch opens the same saved data.
-  ...(windows ? {} : { ORCA_BACKGROUND_LAUNCH: '1' }),
+  ...(windows ? {} : { DIRECTOR_BACKGROUND_LAUNCH: '1' }),
   ELECTRON_NO_ATTACH_CONSOLE: '1',
   APP_DEMO_HOME: home
 })

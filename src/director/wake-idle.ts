@@ -55,7 +55,8 @@ export function pendingFor(board: Board, n: Chat, now: number) {
   const reminded = fits(reminder)
   const resent = fits(missed && [HEAD, ...missed.lines].join('\n'))
   const told = fits(news.text)
-  const noted = fits(note?.wakes ? note.text : undefined)
+  // Whatever woke it takes along all that waits.
+  const noted = fits(note?.text)
   const all = [reminded, resent, told, noted].filter(Boolean).join('\n\n')
   return {
     text: cost(all) > MOST ? all.slice(0, all.length - (cost(all) - MOST)) : all,

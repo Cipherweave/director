@@ -3,7 +3,7 @@
 import { beforeEach, expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return {
     typed: [] as string[],
     opened: [] as string[],

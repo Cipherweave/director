@@ -12,7 +12,7 @@ import {
 } from './runtime'
 import { isAbsolute, join } from 'node:path'
 import { realpathSync } from 'node:fs'
-import { spawnProcess } from '@orca/process-host'
+import { spawnProcess } from '@director/process-host'
 import type { Entry } from './workspace'
 import type { Command } from './shared'
 
@@ -151,7 +151,7 @@ export function openShell(folder: string, choice: string) {
       'CLAUDE_CONFIG_DIR',
       'CODEX_HOME'
     ]) {
-      const saved = env[`ORCA_MAP_TERMINAL_${k}`]
+      const saved = env[`DIRECTOR_MAP_TERMINAL_${k}`]
       if (saved && !foreign.test(saved)) {
         clean[k] = saved
       } else {

@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 env:
-  ORCA_BACKGROUND_LAUNCH: '1'
+  DIRECTOR_BACKGROUND_LAUNCH: '1'
   CSC_IDENTITY_AUTO_DISCOVERY: 'false'
 
 jobs:

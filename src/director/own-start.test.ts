@@ -28,7 +28,7 @@ describe('started from a terminal window', () => {
     for (const other of [
       { attached: () => false },
       { platform: 'linux' },
-      { env: { ORCA_BACKGROUND_LAUNCH: '1' } },
+      { env: { DIRECTOR_BACKGROUND_LAUNCH: '1' } },
       { args: ['--remote-debugging-port=9222'] }
     ]) {
       const run = runs(7)

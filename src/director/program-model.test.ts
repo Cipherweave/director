@@ -3,7 +3,7 @@ import type * as Events from './program-events'
 
 let replyModel: typeof Events.replyModel
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ replyModel } = await import('./program-events'))
 })
 

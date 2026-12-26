@@ -28,7 +28,7 @@ export function world() {
   const dir = mkdtempSync(join(process.env.DIRECTOR_TEST_ROOT ?? tmpdir(), 'real-'))
   const [home, config, run] = ['home', 'config', 'run'].map((name) => join(dir, name))
   ;[home, config, run].forEach((path) => mkdirSync(path, { mode: 0o700 }))
-  process.env.CLAUDE_CONFIG_DIR = process.env.ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR = config
+  process.env.CLAUDE_CONFIG_DIR = process.env.DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR = config
   const asks: Ask[] = []
   const held: { ms: number; hook: string }[] = []
   // The longest time this process stood still, and how much of it was its own work.

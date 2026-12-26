@@ -2,7 +2,7 @@
 // not to a new wsl.exe each: on Windows each of those brings conhost.exe and wslhost.exe, and the
 // antivirus checks every one of those launches.
 import { join } from 'node:path'
-import { runProcess, spawnProcess } from '@orca/process-host'
+import { runProcess, spawnProcess } from '@director/process-host'
 import {
   WSL_COMMAND_LOOP_ARGV0,
   WSL_COMMAND_LOOP_SCRIPT

@@ -16,7 +16,7 @@ const iconsDir = dev ? 'config/agent-map/icons-dev' : 'config/agent-map/icons'
 const outdir = resolve(process.argv[2], 'runtime/resources/app')
 const graph = await bundle({
   metafile: true,
-  conditions: ['orca-source'],
+  conditions: ['director-source'],
   define: {
     'process.env.DIRECTOR_DEV': JSON.stringify(dev ? '1' : '0'),
     'process.env.DIRECTOR_PACKAGED': JSON.stringify(process.argv[3] === '--portable' ? '1' : '0')
@@ -32,7 +32,7 @@ const graph = await bundle({
 // The page a phone gets when this computer lets one in (remote-phone.ts).
 const phone = await bundle({
   metafile: true,
-  conditions: ['orca-source'],
+  conditions: ['director-source'],
   define: { 'process.env.NODE_ENV': '"production"' },
   entryPoints: ['src/director/phone/phone.tsx', 'src/director/phone/phone.css'],
   outdir: resolve(outdir, 'phone'),
@@ -104,7 +104,7 @@ await build({
           .sort()
         if (
           files.some((p) =>
-            /src\/(cli|main\/(startup|agent-hooks|claude-accounts|rate-limits|updater|cli|orca-profiles))\//.test(
+            /src\/(cli|main\/(startup|agent-hooks|claude-accounts|rate-limits|updater|cli))\//.test(
               p
             )
           )

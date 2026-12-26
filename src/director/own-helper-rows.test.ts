@@ -16,7 +16,7 @@ vi.mock('electron', () => ({ app: { getVersion: () => '0' }, safeStorage: {} }))
 let nativeEvents: typeof Native.nativeEvents
 let rest: typeof Setup.rest
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ nativeEvents } = await import('./native'))
   ;({ rest } = await import('./setup'))
 })

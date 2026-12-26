@@ -83,6 +83,8 @@ export type Chat = AgentNode & {
     tried?: string
     in?: Place
   }[]
+  /** Since its last answer an agent wrote to it by its program's own way, which names nobody. */
+  addressed?: boolean
   /** Messages of other agents on their way into it, until its own chat shows them as read. */
   sent?: Sent[]
   reported?: { model?: string; effort?: string }
@@ -97,6 +99,10 @@ export type Chat = AgentNode & {
     seen?: string[]
     finishedAt?: number
     finishedSeen?: string[]
+    /** Nobody spoke to it since its answer before: it went on by itself. */
+    alone?: true
+    /** Words were on their way to it as it ended: the next answer is the one to them. */
+    crossed?: true
   }
   /** The answers before that one, oldest first: a newer answer takes none away from a parent. */
   answers?: NonNullable<Chat['result']>[]

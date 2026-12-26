@@ -1,6 +1,10 @@
 import type { ItemMark, MapArea, MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
 
+/** It gave an answer that waits for a turn of the one above, who has not read it yet. */
+const waited = (n: Chat, parent: string) =>
+  [...(n.answers ?? []), n.result].some((a) => a?.alone && a.text && !a.seen?.includes(parent))
+
 export class BoardIndex {
   readonly now = Date.now()
   readonly aliveById = new Map<string, Chat>()
@@ -43,7 +47,9 @@ export class BoardIndex {
           (!!n.result.handed &&
             n.result.finishedAt !== undefined &&
             !n.result.seen?.includes(n.parent) &&
-            !n.result.finishedSeen?.includes(n.parent))) &&
+            !n.result.finishedSeen?.includes(n.parent)) ||
+          // So does one whose answer still waited (team-note.ts).
+          waited(n, n.parent)) &&
         !n.helper &&
         !n.observed
       ) {

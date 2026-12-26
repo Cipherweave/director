@@ -8,6 +8,7 @@ import { backwards } from './records'
 import type { Event } from './frame'
 import type { Chat } from './shared'
 
+const APP = 'Director app'
 const MOST = 40000
 const SHORT = 160
 const ENOUGH = 40
@@ -66,6 +67,28 @@ export const questions = (text: string) =>
     .map((s) => s.replace(/[\ue000-\ue002]/g, back))
 
 /**
+ * Words of an answer that may say it is blocked, failed or needs someone. They are only looked for
+ * to wake sooner, never to wait: one too many costs a wake ("nothing failed"), one too few minutes.
+ */
+const STEMS =
+  'block|fail|stop|halt|refus|reject|den(?:y|ied|ies|ial)|forb[ia]d|brok|break|crash|abort|cancel|interrupt|kill|stuck|stall|hang|hung|error|exception|conflict|expir|warn|careful|danger|risk|problem|trouble|need|require|missing|wrong|decision|decide|choose|approv|permission'
+const NOT = "(?: not|n['’]t)"
+const WHOLE = [
+  'unable|impossible|cannot|can not|no longer|not (?:ok|okay|able|possible|allowed|permitted|working)',
+  `(?:ca|could|wo|would)${NOT}|(?:will|does|did|do|is|are|was|were|has|have)${NOT} (?:work|pass|start|open|run|respond|answer|load|connect|build|finish|complete|succeed|arrive|reach)(?:s|ed|ing)?`,
+  '(?:is|are|was|were|went|goes) (?:down|full|red|lost)|limit|r[au]n(?:s|ning)? out|time[ds]? ?out|exit(?:ed)?(?: with)?(?: code)? [1-9]\\d*',
+  'on hold|g[ia]ven? up|gives? up|please|let me know'
+].join('|')
+const TROUBLED = new RegExp(
+  `(?<![\\p{L}\\p{N}])(?:(?:${STEMS})|(?:${WHOLE})(?![\\p{L}\\p{N}]))`,
+  'iu'
+)
+/** Waiting for someone; a name begins with a capital. "Waiting for the test" is only work. */
+const FOR_SOMEONE =
+  /(?<!\p{L})[Ww]ait(?:s|ed|ing)? (?:for|on) (?:\p{Lu}|(?:you|your|the (?:owner|user|person|manager))(?!\p{L}))/u
+export const troubled = (text: string) => TROUBLED.test(text) || FOR_SOMEONE.test(text)
+
+/**
  * Who it has worked for since its last answer. The person only when nobody else asked: a word of
  * theirs in the middle of a task leaves it the task of the one who gave it.
  */
@@ -75,8 +98,25 @@ export function asker(n: Chat) {
   return (since.find((m) => m.from !== PERSON) ?? since[0] ?? all.at(-1))?.from
 }
 
+/** How the turn that ends now came about, for what its parent is woken for (team-note.ts). */
+function origin(n: Chat): Pick<NonNullable<Chat['result']>, 'alone' | 'crossed'> {
+  const before = n.result
+  const since = n.messages.filter(
+    (m) => !m.note && !m.speed && (!before || (m.at ?? Infinity) >= before.at)
+  )
+  const words = since.filter((m) => !m.tool && ![n.name, APP].includes(m.from))
+  // The first answer of a helper is about its task; that of a manager is a reply to its order.
+  // Who wrote past the app is not known: to a helper it may be its parent, to a manager its helpers do.
+  const alone =
+    !before?.crossed && words.length <= (before || n.kept ? 0 : 1) && (!!n.kept || !n.addressed)
+  const waiting = n.sent?.length || n.queued?.length || n.outgoing || n.unread?.length
+  return { ...(alone && { alone }), ...(waiting && { crossed: true }) }
+}
+
 /** The last words of the turn that has just ended, however that turn began. */
 export function keepAnswer(n: Chat, answer?: string, now = Date.now()) {
+  const came = origin(n)
+  n.addressed = undefined
   const text =
     answer?.trim() || n.messages.findLast((m) => m.from === n.name && !m.tool)?.text.trim() || ''
   const kept = text.slice(0, MOST)
@@ -95,7 +135,7 @@ export function keepAnswer(n: Chat, answer?: string, now = Date.now()) {
     return
   }
   setAside(n)
-  n.result = { text: kept, at: now, by: asker(n) }
+  n.result = { text: kept, at: now, by: asker(n), ...came }
 }
 /** Both ways a turn ends: with the program's own last words, or as a plain "done". */
 export function turnAnswer(n: Chat, e: Event) {

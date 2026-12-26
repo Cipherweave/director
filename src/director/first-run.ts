@@ -1,4 +1,4 @@
-import { runProcess } from '@orca/process-host'
+import { runProcess } from '@director/process-host'
 import { join } from 'node:path'
 import { guestHome, terminalHome, windows } from './runtime'
 import type { Program, View } from './shared'

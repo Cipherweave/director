@@ -230,7 +230,7 @@ await build({
   outfile: entry,
   bundle: true,
   platform: 'node',
-  conditions: ['orca-source'],
+  conditions: ['director-source'],
   external: ['electron'],
   logLevel: 'error'
 })
@@ -242,10 +242,10 @@ const child = spawn(
     env: {
       ...process.env,
       ELECTRON_RUN_AS_NODE: '',
-      ORCA_BACKGROUND_LAUNCH: '1',
-      ORCA_MAP_ROOT: join(evidence, 'data'),
-      ORCA_MAP_TERMINAL_HOME: evidence,
-      ORCA_MAP_TERMINAL_PATH: '/usr/bin:/bin',
+      DIRECTOR_BACKGROUND_LAUNCH: '1',
+      DIRECTOR_MAP_ROOT: join(evidence, 'data'),
+      DIRECTOR_MAP_TERMINAL_HOME: evidence,
+      DIRECTOR_MAP_TERMINAL_PATH: '/usr/bin:/bin',
       HOME: evidence
     }
   }

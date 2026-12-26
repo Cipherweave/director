@@ -26,6 +26,24 @@ RequestExecutionLevel user
   owned:
 !macroend
 
+; What no list of this version knows: the names of the display files change with every version. Only the
+; files right in the folder, and never through a link that somebody put there (0x400).
+!macro RemoveOldFiles
+  Delete "$INSTDIR\app\resources\app\release.json"
+  System::Call 'kernel32::GetFileAttributesW(w "$INSTDIR\app\resources\app\ui\assets") i .r5'
+  IntOp $5 $5 & 0x400
+  ${If} $5 = 0
+    Delete "$INSTDIR\app\resources\app\ui\assets\*.*"
+    RMDir "$INSTDIR\app\resources\app\ui\assets"
+  ${EndIf}
+!macroend
+
+!macro Mark
+  FileOpen $0 "$INSTDIR\app\.director-install" w
+  FileWrite $0 "${MARKER}"
+  FileClose $0
+!macroend
+
 !macro Shortcut
   StrCpy $3 ""
   StrCpy $4 "unknown"
@@ -91,6 +109,12 @@ FunctionEnd
 Section
   SetShellVarContext current
   IfFileExists "$INSTDIR\Uninstall.exe" check
+  ; Earlier uninstallers left files they did not know, and no marker. The list of updates is only ours.
+  IfFileExists "$INSTDIR\app\${PRODUCT}.exe" check
+  IfFileExists "$INSTDIR\.director-updates" 0 look
+  !insertmacro RemoveOldFiles
+  Goto install
+  look:
   IfFileExists "$INSTDIR\app\*.*" check install
   check:
   !insertmacro CheckOwner
@@ -105,16 +129,16 @@ Section
   Abort
   update:
   StrCpy $Updating "1"
+  !insertmacro RemoveOldFiles
   install:
   SetOutPath "$INSTDIR\app"
+  ; Before the files: an install that broke off can be run again.
+  !insertmacro Mark
   ClearErrors
   File /r "${OUT}\win-unpacked\*.*"
   IfErrors 0 +3
   MessageBox MB_OK "${PRODUCT} could not finish installing. Run the installer again." /SD IDOK
   Abort
-  FileOpen $0 "$INSTDIR\app\.director-install" w
-  FileWrite $0 "${MARKER}"
-  FileClose $0
   ExecWait '"$INSTDIR\app\resources\app\bin\director.exe" --host updates record "${VERSION}" "$EXEPATH"' $0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfFileExists "$SMPROGRAMS\${PRODUCT}.lnk" 0 shortcut
@@ -142,9 +166,14 @@ Section "Uninstall"
   ClearErrors
   Delete "$INSTDIR\app\${PRODUCT}.exe"
   IfErrors busy
+  !insertmacro RemoveOldFiles
   !include "${OUT}\remove-files.nsh"
   Delete "$INSTDIR\app\.director-install"
   RMDir "$INSTDIR\app"
+  ; A file that is not ours stays, and the folder with it: it must still be known at the next install.
+  ${If} ${FileExists} "$INSTDIR\app\*.*"
+    !insertmacro Mark
+  ${EndIf}
   StrCmp $3 "$INSTDIR\app\${PRODUCT}.exe" 0 keep
   StrCmp $4 "" 0 keep
   Delete "$SMPROGRAMS\${PRODUCT}.lnk"

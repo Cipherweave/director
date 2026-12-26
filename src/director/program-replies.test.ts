@@ -7,7 +7,7 @@ import type { Chat } from './shared'
 
 let pieces: typeof Replies.pieces, replies: typeof Replies.replies
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ pieces, replies } = await import('./program-replies'))
 })
 
@@ -49,7 +49,7 @@ describe('the sentences between steps', () => {
     mkdirSync(projects, { recursive: true })
     const file = join(projects, `${sid}.jsonl`)
     writeFileSync(file, `${user('old')}\n${said([text('Old answer.')])}\n`)
-    vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', join(dir, '.claude'))
+    vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', join(dir, '.claude'))
     vi.stubEnv('CLAUDE_CONFIG_DIR', join(dir, '.claude'))
     const node = { agent: 'claude', transcriptCursor: undefined } as unknown as Chat
     const r = replies(node, dir)

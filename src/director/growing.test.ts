@@ -14,7 +14,7 @@ import type { Chat } from './shared'
 
 let output: typeof Stream.output, reflect: typeof Stream.reflect
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ output, reflect } = await import('./stream'))
 })
 

@@ -27,9 +27,10 @@ export function recordProgress(
   if (input.blocker === null) {
     p.blockers = []
   } else if (input.blocker?.trim()) {
-    p.blockers = [...p.blockers.filter((b) => b !== clip(input.blocker!)), clip(input.blocker)].slice(
-      -KEEP_BLOCKERS
-    )
+    p.blockers = [
+      ...p.blockers.filter((b) => b !== clip(input.blocker!)),
+      clip(input.blocker)
+    ].slice(-KEEP_BLOCKERS)
   }
   p.at = Date.now()
   n.progress = p

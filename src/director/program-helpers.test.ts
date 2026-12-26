@@ -5,7 +5,7 @@ import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return { child: undefined as unknown, token: '' }
 })
 vi.mock('./runtime', async (original) => ({

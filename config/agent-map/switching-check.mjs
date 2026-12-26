@@ -65,7 +65,7 @@ await build({
   outfile: entry,
   bundle: true,
   platform: 'node',
-  conditions: ['orca-source'],
+  conditions: ['director-source'],
   external: ['electron']
 })
 const child = spawn(join(root, 'node_modules/electron/dist/electron'), ['--no-sandbox', entry], {
@@ -73,10 +73,10 @@ const child = spawn(join(root, 'node_modules/electron/dist/electron'), ['--no-sa
   env: {
     ...process.env,
     ELECTRON_RUN_AS_NODE: '',
-    ORCA_BACKGROUND_LAUNCH: '1',
-    ORCA_MAP_ROOT: join(out, 'data'),
-    ORCA_MAP_TERMINAL_HOME: out,
-    ORCA_MAP_TERMINAL_PATH: '/usr/bin:/bin'
+    DIRECTOR_BACKGROUND_LAUNCH: '1',
+    DIRECTOR_MAP_ROOT: join(out, 'data'),
+    DIRECTOR_MAP_TERMINAL_HOME: out,
+    DIRECTOR_MAP_TERMINAL_PATH: '/usr/bin:/bin'
   }
 })
 process.exitCode = await new Promise((done) => child.on('exit', (code) => done(code ?? 1)))

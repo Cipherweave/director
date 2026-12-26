@@ -1,12 +1,12 @@
 {
-  "name": "@orca-cloud/director-relay",
+  "name": "@director/relay",
   "private": true,
   "version": "0.0.0",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev --port 8788 --ip 127.0.0.1",
     "start": "tsx src/main.ts",
-    "typecheck": "node ../../scripts/typecheck.mjs -p tsconfig.json"
+    "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": { "ws": "^8.23.2" },
   "devDependencies": {

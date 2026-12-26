@@ -3,7 +3,7 @@ import type * as Turns from './transcript-turns'
 
 let turnsIn: typeof Turns.turnsIn
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ turnsIn } = await import('./transcript-turns'))
 })
 const row = (type: string, content: unknown, extra: object = {}) =>

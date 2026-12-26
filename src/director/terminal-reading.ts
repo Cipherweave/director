@@ -1,7 +1,24 @@
-import type { Terminal } from '@xterm/xterm'
+import type { IMarker, Terminal } from '@xterm/xterm'
 import type { Terminal as Headless } from '@xterm/headless'
 
 type Screen = Terminal | Headless
+
+/**
+ * The line being read that could not be reached yet: while a program holds back its picture xterm
+ * scrolls only as far as the old length. `off` is how far it stood from there: it changes as soon as
+ * the person scrolls, and then their place counts.
+ */
+const unreached = new WeakMap<Screen, { marker: IMarker; off: number }>()
+function takeUnreached(term: Screen) {
+  const at = unreached.get(term)
+  unreached.delete(term)
+  if (at && !at.marker.isDisposed) {
+    if (at.marker.line - term.buffer.normal.viewportY === at.off) {
+      return at.marker
+    }
+    at.marker.dispose()
+  }
+}
 
 export function resizeHistory(term: Screen, cols: number, rows: number) {
   if (term.cols === cols && term.rows === rows) {
@@ -15,12 +32,16 @@ export function resizeHistory(term: Screen, cols: number, rows: number) {
       term.options.scrollback = needed
     }
   }
-  const reading = term.buffer.active.type === 'normal' && buffer.viewportY < buffer.baseY
+  const normal = term.buffer.active.type === 'normal'
+  const reading = normal && buffer.viewportY < buffer.baseY
   let line = buffer.viewportY
   while (reading && line > 0 && buffer.getLine(line)?.isWrapped) {
     line--
   }
-  const marker = reading ? term.registerMarker(line - buffer.baseY - buffer.cursorY) : undefined
+  const marker =
+    (normal && takeUnreached(term)) ||
+    (reading ? term.registerMarker(line - buffer.baseY - buffer.cursorY) : undefined)
+  let later = false
   try {
     term.resize(cols, rows)
     if (marker && !marker.isDisposed) {
@@ -30,9 +51,15 @@ export function resizeHistory(term: Screen, cols: number, rows: number) {
       if (buffer.viewportY !== target) {
         term.scrollToLine(target)
       }
+      later = buffer.viewportY !== target && term.modes.synchronizedOutputMode
+      if (later) {
+        unreached.set(term, { marker, off: marker.line - buffer.viewportY })
+      }
     }
   } finally {
-    marker?.dispose()
+    if (!later) {
+      marker?.dispose()
+    }
   }
 }
 
@@ -40,16 +67,20 @@ export function resizeHistory(term: Screen, cols: number, rows: number) {
  * After a new size xterm leaves its scroll bar where it was if nothing is printed any more, and the
  * next turn of the wheel or page key goes on from that wrong place. A step away and back in the same
  * moment, never seen, puts the bar to the lines that stand there. While a program holds back its
- * picture the bar knows only the old length: the step waits until these lines are drawn.
+ * picture the bar knows only the old length: the step waits until these lines are drawn, and then
+ * goes to the line that was being read.
  */
 export function keepBar(term: Terminal) {
   let frame = 0
   let waits = false
   function step() {
     const buffer = term.buffer.active
-    waits = term.modes.synchronizedOutputMode
-    if (!waits && buffer.type === 'normal' && buffer.baseY) {
-      const at = buffer.viewportY
+    const normal = buffer.type === 'normal'
+    waits = term.modes.synchronizedOutputMode || (!normal && unreached.has(term))
+    if (!waits && normal && buffer.baseY) {
+      const marker = takeUnreached(term)
+      const at = marker ? Math.min(marker.line, buffer.baseY) : buffer.viewportY
+      marker?.dispose()
       term.scrollLines(at ? -1 : 1)
       term.scrollToLine(at)
     }

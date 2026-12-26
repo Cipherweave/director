@@ -13,6 +13,10 @@ type Place = {
   slug: string
 }
 
+/** A check or a test copy, never seen. The second name is from before version 1.4.0. */
+export const hiddenLaunch = (env: NodeJS.ProcessEnv = process.env) =>
+  env.DIRECTOR_BACKGROUND_LAUNCH === '1' || env.ORCA_BACKGROUND_LAUNCH === '1'
+
 /** The folder in which the data folder of each channel is. */
 export function dataBase({ windows, mac, env, home }: Omit<Place, 'argv' | 'product' | 'slug'>) {
   return windows
@@ -31,7 +35,7 @@ export function dataRoot({ windows, mac, env, argv, home, product, slug }: Place
     windows || mac ? product : `${slug}-appimage`,
     'data'
   )
-  const hidden = env.ORCA_BACKGROUND_LAUNCH === '1' || argv.includes('--director-mouse-check')
+  const hidden = hiddenLaunch(env) || argv.includes('--director-mouse-check')
   if (!windows || !hidden) {
     return own
   }

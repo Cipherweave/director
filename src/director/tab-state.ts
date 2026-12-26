@@ -1,3 +1,4 @@
+import { hiddenLaunch } from './data-root'
 import { windowBoard } from './window-view'
 import { product } from './channel'
 import { root } from './runtime'
@@ -56,7 +57,7 @@ export function notify(list: Entry[], settings: Preferences, notices: Map<string
     }
   }
   for (const body of new Set(events)) {
-    if (process.env.ORCA_BACKGROUND_LAUNCH !== '1' && Notification.isSupported()) {
+    if (!hiddenLaunch() && Notification.isSupported()) {
       new Notification({ title: product, body }).show()
     }
   }

@@ -427,7 +427,7 @@ it('the list of a board saved by step 1 is still read', () => {
 
 it('sends nothing again when the saved chat has another form', async () => {
   const id = '11111111-2222-4333-8444-555555555555'
-  vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
   await mkdir(join(folder, 'projects'))
   const path = join(folder, 'projects', `${id}.jsonl`)
   const m = manager('m', { state: 'Idle', end: t0 + MIN, conversation: id, agent: 'claude' })
@@ -448,7 +448,7 @@ it('sends nothing again when the saved chat has another form', async () => {
 
 it('a message a busy program never took goes back, however much tool output came after it', async () => {
   const id = '11111111-2222-4333-8444-666666666666'
-  vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
   await mkdir(join(folder, 'projects'))
   const path = join(folder, 'projects', `${id}.jsonl`)
   const m = manager('m', { state: 'Idle', end: t0 + MIN, conversation: id, agent: 'claude' })

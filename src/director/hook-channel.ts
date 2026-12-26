@@ -2,13 +2,7 @@ import type { OnDelivery } from './news'
 import type { Hook } from './program-events'
 import type { Waited } from './waiter'
 export const DENY = Symbol('reload')
-type HookResult =
-  | string
-  | void
-  | typeof DENY
-  | { deny: string }
-  | { allow: true }
-  | Waited
+type HookResult = string | void | typeof DENY | { deny: string } | { allow: true } | Waited
 const channels = new Map<string, (f: Hook) => Promise<HookResult>>()
 export function register(token: string, read: (f: Hook) => Promise<HookResult>) {
   let pending: Promise<HookResult> = Promise.resolve()

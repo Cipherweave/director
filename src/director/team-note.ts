@@ -2,7 +2,7 @@ import { readBoardFacts, boardIndex } from './board-index'
 // What a parent is told about its team: one note with every change since it last read one, the
 // results first. It is made from the record on the board as a turn of the parent begins, so
 // nothing depends on an agent sending anything. The same rows decide when a parent is woken.
-import { asker, beginning, questions } from './answer'
+import { asker, beginning, questions, troubled } from './answer'
 import { PERSON } from './handover-data'
 import { rowLine } from './item-given'
 import { quoted, untagged } from './quoted'
@@ -13,6 +13,11 @@ import type { Board, Chat } from './shared'
 const LINES = 12
 /** A question is often answered at once: only one that stays is worth waking someone. */
 const QUESTION = 20000
+/**
+ * How long an answer told while work goes on waits for a turn that comes anyway: the owner decided
+ * on three minutes. A helper may tell of a finished part without handing it in, so no longer there.
+ */
+export const WAIT = 3 * 60000
 const ASKED = 100
 const CLI = 'director orchestration team'
 export const HEAD =
@@ -123,8 +128,6 @@ const finished = (board: Board, c: Chat, now: number) =>
     now - (c.result?.at ?? now) >= SETTLE &&
     !running({ board }, c))
 
-/** Closed by itself after it handed in: its result must not go with its row. */
-
 const named = (c: Chat, under?: Chat) =>
   `${untagged(c.name)}${under ? ` (under ${untagged(under.name)})` : ''}`
 
@@ -139,12 +142,64 @@ function wordsOf(c: Chat, text: string, alone: boolean) {
 }
 
 /**
- * Every answer wakes its parent once it has stood a few seconds, whatever still runs under the
+ * An answer wakes its parent once it has stood a few seconds, whatever still runs under the
  * child. What the person asked it for in its own chat is between the two.
  */
 const openTask = (c: Chat) => !!c.parent && c.task?.state === 'open'
 const wakesWith = (answer: NonNullable<Chat['result']>, now: number, c?: Chat) =>
   (answer.by !== PERSON || (!!c && openTask(c))) && !!answer.text && now - answer.at >= SETTLE
+
+/** It is at work, or something of it runs that brings it back to work. */
+const goesOn = (board: Board, c: Chat) => {
+  const state = truth(board, c)
+  return (
+    !c.archived &&
+    !TROUBLE.has(state) &&
+    state !== 'paused' &&
+    (state === 'working' || running({ board }, c))
+  )
+}
+
+/** A command that stands by itself is there for the reader to run. */
+const COMMAND = /^[ \t]*(?:```|~~~|`[^`\n]+`[ \t]*$)/m
+const LETTER = /[\p{L}\p{N}]/u
+/** `name` as a word of its own; it may hold any signs. */
+function names(text: string, name: string) {
+  for (let i = text.indexOf(name); name && i >= 0; i = text.indexOf(name, i + 1)) {
+    if (!LETTER.test(text[i - 1] ?? '') && !LETTER.test(text[i + name.length] ?? '')) {
+      return true
+    }
+  }
+  return false
+}
+/** It asks, is in trouble, hands over a command or names one above it: it may need something. */
+function needs(board: Board, c: Chat, text: string) {
+  if (troubled(text) || COMMAND.test(text) || questions(text).length) {
+    return true
+  }
+  const { byId } = boardIndex(board)
+  let above = byId.get(c.parent ?? '')
+  for (let i = 0; above && i < 16; i++) {
+    if (names(text, above.name)) {
+      return true
+    }
+    above = byId.get(above.parent ?? '')
+  }
+  return false
+}
+
+/**
+ * An answer nobody asked for with words, while work of the one who gave it goes on, waits for a turn
+ * that comes anyway: each from its own time, so the oldest one waiting brings them all. The moment
+ * nothing of it runs any more it waits no longer. Any doubt wakes.
+ */
+const waits = (board: Board, c: Chat, a: NonNullable<Chat['result']>, now: number) =>
+  now - a.at < WAIT &&
+  !!a.alone &&
+  !a.handed &&
+  (!!c.kept || (isHelper(c) && c.task?.state === 'open')) &&
+  goesOn(board, c) &&
+  !needs(board, c, a.text)
 
 /**
  * `worker-done` comes in the middle of a turn: told then, its closing words are a second note.
@@ -162,7 +217,7 @@ const closing = (n: Chat, c: Chat, now: number) =>
   (!c.event || !!c.event.seen?.includes(n.id))
 
 /** Its answers before the newest one that this parent has not read, each a line of its own. */
-function earlier(n: Chat, c: Chat, now: number, under?: Chat): Row[] {
+function earlier(board: Board, n: Chat, c: Chat, now: number, under?: Chat): Row[] {
   const told = (n.owed ?? []).flatMap((o) => o.marks?.rows ?? [])
   return (c.answers ?? []).flatMap((a) => {
     const words = !a.seen?.includes(n.id) && !told.some((m) => m.id === c.id && m.result === a.at)
@@ -179,7 +234,7 @@ function earlier(n: Chat, c: Chat, now: number, under?: Chat): Row[] {
         node: c,
         key,
         rank: 0 as const,
-        wakes: completion || wakesWith(a, now),
+        wakes: completion || (wakesWith(a, now) && !waits(board, c, a, now)),
         text: (alone: boolean) =>
           words
             ? `- ${[`${named(c, under)} ${a.handed ? 'finished' : 'answered'} ${ago(a.at, now)}:`, ...wordsOf(c, a.text, alone)].filter(Boolean).join(' ')}`
@@ -221,7 +276,10 @@ function rowOf(board: Board, n: Chat, c: Chat, now: number, under?: Chat): Row |
   const over = finished(board, c, now)
   // One that said nothing is news when it is through.
   const news =
-    !!result && (result.by !== PERSON || openTask(c)) && (over || wakesWith(result, now, c))
+    !!result &&
+    (result.by !== PERSON || openTask(c)) &&
+    (over || wakesWith(result, now, c)) &&
+    !waits(board, c, result, now)
   const name = named(c, under)
   const words = (alone: boolean) => (result ? wordsOf(c, result.text, alone) : [])
   function text(alone: boolean) {
@@ -244,7 +302,8 @@ function rowOf(board: Board, n: Chat, c: Chat, now: number, under?: Chat): Row |
     }
     if (result) {
       const task = isHelper(c) && over && state === 'at prompt' && 'Its task is not handed in.'
-      const verb = over ? 'finished' : 'answered'
+      // Stopped by hand it is over, but its work is not done.
+      const verb = over && (c.state !== 'Stopped' || result.handed) ? 'finished' : 'answered'
       return [
         `${name} ${verb} ${ago(result.at, now)}:`,
         ...words(alone),
@@ -298,7 +357,7 @@ export function rows(board: Board, n: Chat, now: number) {
       if (closing(n, c, now)) {
         return
       }
-      found.push(...earlier(n, c, now, under))
+      found.push(...earlier(board, n, c, now, under))
       const row = rowOf(board, n, c, now, under)
       if (row) {
         found.push(row)
@@ -346,7 +405,9 @@ export function teamNote(board: Board, n: Chat, now: number) {
     if (!list.length) {
       return
     }
-    const shown = list.slice(0, LINES)
+    // What wakes has a place before all that only waits.
+    const first = new Set([...list].sort((a, b) => +b.wakes - +a.wakes).slice(0, LINES))
+    const shown = list.filter((r) => first.has(r))
     const more = list.length - shown.length
     const results = shown.filter((r) => r.rank === 0)
     const marks: Marks = { rows: shown.map((r) => r.mark) }

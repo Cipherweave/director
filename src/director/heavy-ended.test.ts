@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return { asked: [] as string[], log: [] as string[], starts: 0, refuse: '' }
 })
 vi.mock('./signals', () => ({
@@ -234,7 +234,7 @@ describe('the end of a heavy step nobody waited for', () => {
   })
   it('after a kill the saved chat of the agent is looked at', async () => {
     const folder = mkdtempSync(join(tmpdir(), 'ends-'))
-    vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
+    vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', folder)
     mkdirSync(join(folder, 'projects'))
     const nodes = team()
     for (const [i, content] of [`Before.\n${TEXT}`, 'Something else'].entries()) {

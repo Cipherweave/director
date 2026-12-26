@@ -7,7 +7,7 @@ import type { Turns } from './hooks'
 
 type Start = { id: string; resume?: string; receive: (e: object) => void; turns: Turns }
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return { starts: [] as Start[], answers: [] as boolean[], tries: 0 }
 })
 vi.mock('./signals', () => ({

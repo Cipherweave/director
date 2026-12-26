@@ -109,3 +109,84 @@ it('keeps the lines being read, and stops with the terminal', async () => {
   term.dispose()
   await drawn()
 })
+
+const HOLD = '\u001b[?2026h'
+const FREE = '\u001b[?2026l'
+async function readingAt(line: number) {
+  const t = await terminal()
+  const write = (text: string) => new Promise<void>((done) => t.term.write(text, done))
+  t.term.scrollToLine(line)
+  await drawn()
+  const top = () => t.buffer.getLine(t.buffer.viewportY)!.translateToString(true).split(' ')[0]
+  expect(top()).toBe(`${line}`)
+  return { ...t, write, top }
+}
+const sizes: Record<string, [number, number][]> = {
+  narrower: [[40, 20]],
+  'much narrower': [[20, 20]],
+  wider: [[120, 20]],
+  higher: [[80, 35]],
+  lower: [[80, 8]],
+  'narrower and lower': [[40, 8]],
+  'narrower twice': [
+    [50, 20],
+    [30, 12]
+  ],
+  'narrower and back': [
+    [40, 20],
+    [80, 20]
+  ]
+}
+for (const [name, steps] of Object.entries(sizes)) {
+  for (const held of [true, false]) {
+    it(`keeps the line being read: ${name}, ${held ? 'picture held back' : 'nothing held back'}`, async () => {
+      const { term, write, top, page, buffer, stop } = await readingAt(228)
+      if (held) {
+        await write(HOLD)
+      }
+      for (const [cols, rows] of steps) {
+        resizeHistory(term, cols, rows)
+        await drawn()
+      }
+      await write(`${held ? FREE : ''}\r\nmore`)
+      await drawn()
+      expect(top()).toBe('228')
+      // The bar stands there too: a page key goes on from this line.
+      const at = buffer.viewportY
+      await page('PageUp')
+      expect(buffer.viewportY).toBe(at - (term.rows - 1))
+      stop()
+      term.dispose()
+    })
+  }
+}
+it('goes where the person went while the picture was held back, not back to the old line', async () => {
+  const { term, write, buffer } = await readingAt(228)
+  await write(HOLD)
+  resizeHistory(term, 40, 20)
+  term.scrollToLine(30)
+  await write(FREE)
+  await drawn()
+  expect(buffer.viewportY).toBe(30)
+})
+it('leaves a full screen program alone', async () => {
+  const { term, write } = await readingAt(228)
+  await write(`${HOLD}\u001b[?1049h`)
+  resizeHistory(term, 40, 20)
+  await write(`\u001b[Hfull${FREE}`)
+  await drawn()
+  expect(term.buffer.active.type).toBe('alternate')
+  expect(term.buffer.active.viewportY).toBe(0)
+  expect(term.buffer.active.getLine(0)?.translateToString(true)).toBe('full')
+})
+it('keeps the line when a full screen program opens after the new size, still held back', async () => {
+  const { term, write, top } = await readingAt(228)
+  await write(HOLD)
+  resizeHistory(term, 40, 20)
+  await write(`\u001b[?1049hfull${FREE}`)
+  await drawn()
+  expect(term.buffer.active.viewportY).toBe(0)
+  await write('\u001b[?1049l')
+  await drawn()
+  expect(top()).toBe('228')
+})

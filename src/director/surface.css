@@ -17,6 +17,22 @@
   scrollbar-gutter: stable;
   scroll-padding-bottom: 16px;
 }
+/* Beside a text that does not fill the page the bar's room is kept at both sides: it stands above the box. */
+@container chat-pane (min-width: calc(48rem + 20px)) {
+  :root:not([data-size='Large']) .chat .messages {
+    scrollbar-gutter: stable both-edges;
+  }
+}
+@container chat-pane (min-width: calc(43.2rem + 20px)) {
+  :root[data-size='Small'] .chat .messages {
+    scrollbar-gutter: stable both-edges;
+  }
+}
+@container chat-pane (min-width: calc(52.8rem + 20px)) {
+  :root[data-size='Large'] .chat .messages {
+    scrollbar-gutter: stable both-edges;
+  }
+}
 /* A short chat stands at the box, as the end of a long one does. */
 .chat .messages[data-box] {
   display: flex;

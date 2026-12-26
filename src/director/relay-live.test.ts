@@ -170,7 +170,8 @@ describe.skipIf(!process.env.RELAY_TRIAL)('the relay itself, wherever it runs', 
   }, 70000)
   it('refuses a room nobody is in, a page, and nonsense', async () => {
     const http =
-      (process.env.RELAY_TRIAL!.startsWith('127.') ? 'http://' : 'https://') + process.env.RELAY_TRIAL
+      (process.env.RELAY_TRIAL!.startsWith('127.') ? 'http://' : 'https://') +
+      process.env.RELAY_TRIAL
     expect((await fetch(http)).status).toBe(404)
     await expect(
       relayGuest({ url: relayUrl(process.env.RELAY_TRIAL!), room: 'r'.repeat(43) })

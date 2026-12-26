@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { runProcess } from '@orca/process-host'
+import { runProcess } from '@director/process-host'
 import type { Usage } from '../../shared/agent-map/resources'
 let lastIO: { bytes: number; at: number } | undefined
 export async function localDiskRate() {
@@ -44,7 +44,8 @@ export async function diskChange(disk: Usage | undefined, at: number) {
   if (!disk) {
     return
   }
-  const path = process.env.ORCA_MAP_ROOT && join(process.env.ORCA_MAP_ROOT, 'disk-history.json')
+  const path =
+    process.env.DIRECTOR_MAP_ROOT && join(process.env.DIRECTOR_MAP_ROOT, 'disk-history.json')
   if (!diskHistory) {
     diskHistory = []
     if (path) {

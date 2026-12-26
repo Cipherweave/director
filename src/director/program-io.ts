@@ -17,9 +17,12 @@ import type { programScreen } from './program-screen'
 import type { screenTail } from './screen-tail'
 
 const grid = terminalGrid()
-type Send = (c: Command, send: (data: string) => void) => void
+type Send = (c: Command, send: (data: string) => void, sized?: () => void) => void
+type Size = [cols: number, rows: number]
 type Port = {
   agent: string
+  /** The size the program has: a new one may still wait for a message being typed. */
+  size?: Size
   send: Send
   text: () => string
   redraw: () => void
@@ -33,7 +36,7 @@ export function programPort(
   node: Chat
 ) {
   const prior = node.reloading && node.screen ? ports.get(node.screen) : undefined
-  const size = node.screen && grid.current(node.screen)
+  const size = node.screen && ports.get(node.screen)?.size
   const initial = grid.start(key, !!node.parent || !!node.screen)
   if (initial) {
     guard.send(initial)
@@ -42,18 +45,19 @@ export function programPort(
   const printed = withoutSigns()
   ports.set(key, {
     agent: node.id,
+    size: grid.current(key),
     text: tail.text,
     redraw: guard.redraw,
     history:
       prior?.agent === node.id && size
         ? printedHistory(prior.text(), size, prior.history)
         : undefined,
-    send(c, send) {
+    send(c, send, sized) {
       if (c.action === 'attach') {
         output = send
         tail.open(send, guard.redraw)
       } else {
-        guard.send(c)
+        guard.send(c, sized)
       }
     }
   })
@@ -101,12 +105,16 @@ export function guestSizes(who: string, count: boolean) {
   grid.counts(who, count).forEach(([key, size]) => resized(key, size))
 }
 /** The program gets its new size, and every window that shows it hears it before the new picture. */
-function resized(key: string, size: [number, number]) {
+function resized(key: string, size: Size) {
   const port = ports.get(key)
-  if (port) {
-    port.send({ action: 'size', id: key, x: size[0], y: size[1] }, () => undefined)
-    fans.get(key)?.forEach((out) => out(sizeSign(size)))
-  }
+  port?.send(
+    { action: 'size', id: key, x: size[0], y: size[1] },
+    () => undefined,
+    () => {
+      port.size = size
+      fans.get(key)?.forEach((out) => out(sizeSign(size)))
+    }
+  )
 }
 /** Terminals that another computer sized just now, and whether it did so again since. */
 const resting = new Map<string, boolean>()
@@ -151,7 +159,7 @@ export function remoteTerminal(
     return
   }
   if (c.action === 'attach') {
-    const now = grid.current(screen)
+    const now = ports.get(screen)?.size
     if (now) {
       out(screen, sizeSign(now))
     }
@@ -187,7 +195,7 @@ export async function terminalCommand(c: Command, win: BrowserWindow, node?: Cha
     if (!waits() || ports.get(c.id) !== port || win.isDestroyed()) {
       return
     }
-    const size = grid.current(c.id)
+    const { size } = port
     const prefix = history ? history + '\r\n'.repeat(size?.[1] ?? 24) : ''
     const as = { agent: port.agent, size }
     // After a cut it begins with the same history again.

@@ -5,7 +5,7 @@ import type * as Stream from './stream'
 let makeChat: typeof Workers.makeChat
 let reflect: typeof Stream.reflect
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ makeChat } = await import('./workers'))
   ;({ reflect } = await import('./stream'))
 })

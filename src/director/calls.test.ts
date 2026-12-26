@@ -35,7 +35,13 @@ it('a sub agent that hands over its report is finished, also when its end is nev
 describe('a command whose timeout or flock has nothing after it', () => {
   // "sudo timeout" once stepped back to the start and looped forever, freezing the app.
   it('names it without hanging', () => {
-    for (const command of ['sudo timeout', 'nice flock', 'env timeout -k', 'timeout', 'sudo timeout 5']) {
+    for (const command of [
+      'sudo timeout',
+      'nice flock',
+      'env timeout -k',
+      'timeout',
+      'sudo timeout 5'
+    ]) {
       expect(() => plainName(command)).not.toThrow()
     }
     expect(plainName('sudo timeout 20 ./seeds.sh')).toBe('Run seeds.sh')

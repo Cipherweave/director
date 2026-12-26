@@ -13,9 +13,9 @@ let dir: string
 let subPage: typeof Sub.subPage
 beforeAll(async () => {
   home = mkdtempSync(join(tmpdir(), 'sub-page-'))
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
-  vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', join(home, '.claude'))
-  vi.stubEnv('ORCA_MAP_TERMINAL_CODEX_HOME', join(home, '.codex'))
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', join(home, '.claude'))
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CODEX_HOME', join(home, '.codex'))
   vi.stubEnv('CLAUDE_CONFIG_DIR', join(home, '.claude'))
   vi.stubEnv('CODEX_HOME', join(home, '.codex'))
   dir = join(home, '.claude/projects/demo')

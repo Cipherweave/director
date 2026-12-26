@@ -705,17 +705,25 @@ export function programScreen(
         }
       })
     },
-    send(c: Command) {
+    /** `sized` is called once the program has its new size: it may have to wait for a message. */
+    send(c: Command, sized?: () => void) {
       if (closed) {
         return
       }
       const size = newSize(c)
       if (size) {
-        if (agent === 'codex' && outbound.active() && `${parser.size()}` !== `${size}`) {
-          outbound.fail('terminal resized')
+        const take = () => {
+          if (!closed) {
+            parser.resize(...size)
+            write({ cols: size[0], rows: size[1] })
+            sized?.()
+          }
         }
-        parser.resize(...size)
-        write({ cols: size[0], rows: size[1] })
+        if ('resized' in outbound) {
+          outbound.resized(take)
+        } else {
+          take()
+        }
         check()
       }
       if (c.action === 'slash' && c.text) {

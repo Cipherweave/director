@@ -69,7 +69,12 @@ describe('no chat is reloaded by itself', () => {
     const helper = node('h', 'd', { ready: true, interactive: true, health })
     const view = { board: { nodes: [node('d', null), helper], areas: [] } } as unknown as View
     const reload = vi.fn()
-    const gate = reloadGate(view, reload, () => false, () => undefined)
+    const gate = reloadGate(
+      view,
+      reload,
+      () => false,
+      () => undefined
+    )
     return { helper, gate, reload }
   }
   it('leaves an idle chat alone after compactions, failures and reopened rows', () => {

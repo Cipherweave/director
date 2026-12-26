@@ -1,4 +1,4 @@
-import { runProcess } from '@orca/process-host'
+import { runProcess } from '@director/process-host'
 import { recorder, helperDiagnostic } from './signals'
 import { inspectNative } from './native-launch'
 import { inspectDisplay } from './message-display'

@@ -126,22 +126,29 @@ const isArea = (a: View['board']['areas'][number]) =>
   typeof a?.id === 'string' &&
   typeof a.name === 'string' &&
   Array.isArray(a.checks) &&
-  a.checks.every((c) => [c?.id, c?.text, c?.state].every(isText))
+  a.checks.every((c) => [c?.id, c?.text, c?.state, c?.waits ?? ''].every(isText))
 const isText = (v: unknown) => typeof v === 'string'
 /** At the guest: of what the other computer sent only what a view may have, whoever sent it. */
 const AGENTS = 20000
 export function theirView(v: View): View {
-  const { nodes, areas, finished = [] } = v.board
-  const lists = [nodes, areas, finished, v.screens ?? [], v.available ?? []]
+  const { areas, finished = [] } = v.board
+  const lists = [v.board.nodes, areas, finished, v.screens ?? [], v.available ?? []]
   if (!lists.every(Array.isArray) || !areas.every(isArea) || !(v.screens ?? []).every(isText)) {
     throw new Error('Not a view.')
   }
+  // A home computer of 1.3.0 or older sends every agent there ever was: here too the newest do.
+  const large = v.board.nodes.length + finished.length > AGENTS
+  if (large && !v.board.nodes.every((n) => isText(n?.id) && isText(n.name))) {
+    throw new Error('Not a view.')
+  }
+  const board = large ? newestOf(v.board) : v.board
+  const { nodes } = board
   // The map follows each agent by its id, and a board of ours names nobody twice.
   const twice = (list: { id: string }[]) => new Set(list.map((n) => n?.id)).size < list.length
   if (nodes.length + finished.length > AGENTS || twice(nodes) || twice(finished)) {
     throw new Error('Not a board.')
   }
-  return cleanView(v, theirNode)
+  return cleanView({ ...v, board }, theirNode)
 }
 /** So many agents another computer gets: it takes at most AGENTS, and each one costs its line time. */
 const SENT = 5000
@@ -149,7 +156,7 @@ const SENT = 5000
 const STEP = 1000
 /**
  * At the home computer: a board for another one. All that are not archived go, and the newest of the
- * archived; with each go those it hangs under. Nothing is taken off the board itself.
+ * archived; with each go those it hangs under. So do the few old ones the checklist speaks of. Nothing is taken off the board itself.
  */
 export function newestOf(board: View['board']): View['board'] {
   const { nodes } = board
@@ -159,8 +166,20 @@ export function newestOf(board: View['board']): View['board'] {
   const from = Math.ceil((nodes.length - SENT) / STEP) * STEP
   const byId = new Map(nodes.map((n) => [n.id, n]))
   const kept = new Set<Chat>()
+  // Whom a section belongs to, and whom an open row waits for by name (wait-for.ts): else the other
+  // computer takes that name for a person who is asked.
+  const byName = new Map(nodes.map((n) => [n.name.trim().toLowerCase(), n]))
+  const named = new Set<Chat | undefined>()
+  for (const area of board.areas) {
+    named.add(byId.get(area.manager ?? ''))
+    for (const c of area.checks) {
+      if (c.state !== 'done' && c.waits?.includes(':')) {
+        named.add(byName.get(c.waits.split(':', 1)[0].trim().toLowerCase()))
+      }
+    }
+  }
   nodes.forEach((n, i) => {
-    let next: Chat | undefined = i >= from || !n.archived ? n : undefined
+    let next: Chat | undefined = i >= from || !n.archived || named.has(n) ? n : undefined
     while (next && !kept.has(next)) {
       kept.add(next)
       next = next.parent ? byId.get(next.parent) : undefined

@@ -19,8 +19,8 @@ let reflect: typeof Stream.reflect
 let sessionHooks: typeof Hooks.sessionHooks
 let signal: typeof Events.signal
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-map-truth/data'
-  process.env.ORCA_MAP_TERMINAL_HOME ??= '/tmp/director-map-truth/home'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-map-truth/data'
+  process.env.DIRECTOR_MAP_TERMINAL_HOME ??= '/tmp/director-map-truth/home'
   ;({ makeChat } = await import('./workers'))
   ;({ nativeEvents } = await import('./native'))
   ;({ reflect } = await import('./stream'))

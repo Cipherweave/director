@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { runProcess } from '@orca/process-host'
+import { runProcess } from '@director/process-host'
 import { readWindowsProcessIdentityTable } from '../main/windows/windows-process-table'
 import { lastProcessIndex } from '../main/memory/map-computer'
 import { readExecutableNames, enumerateHostProcesses } from '../main/memory/host-process-index'

@@ -15,7 +15,7 @@ it('permits only the Director tool for Claude team commands', () => {
   expect(JSON.parse(args[start + 1])).toEqual({
     mcpServers: {
       director_session: {
-        command: resolve(process.env.ORCA_MAP_ROOT!, '../bin/shell-host'),
+        command: resolve(process.env.DIRECTOR_MAP_ROOT!, '../bin/shell-host'),
         args: ['--director-mcp']
       }
     }

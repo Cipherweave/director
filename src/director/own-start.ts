@@ -1,6 +1,7 @@
 // Started from a terminal window on Windows, the app hangs on that window: closing it ends the
 // app at once, with every agent, and nothing is told to the app first. So it starts itself once
 // more, free of the terminal, and the first one leaves.
+import { hiddenLaunch } from './data-root'
 import { spawn } from 'node:child_process'
 import { isatty } from 'node:tty'
 
@@ -22,8 +23,7 @@ const here = (): Start => ({
 
 /** A debugger or an automatic check follows the process it started: that one must stay. */
 const followed = (s: Start) =>
-  s.env.ORCA_BACKGROUND_LAUNCH === '1' ||
-  s.args.some((a) => /^--(?:inspect|remote-debugging)/.test(a))
+  hiddenLaunch(s.env) || s.args.some((a) => /^--(?:inspect|remote-debugging)/.test(a))
 
 export function hangsOnTerminal(s: Start = here()) {
   return s.platform === 'win32' && !s.env[FREE] && !followed(s) && s.attached()

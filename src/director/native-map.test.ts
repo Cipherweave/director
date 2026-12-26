@@ -11,7 +11,7 @@ const hook = (h: Partial<Hook>) =>
 let nativeEvents: typeof Native.nativeEvents
 let makeChat: typeof Workers.makeChat
 beforeAll(async () => {
-  process.env.ORCA_MAP_ROOT ??= '/tmp/director-test/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-test/data'
   ;({ nativeEvents } = await import('./native'))
   ;({ makeChat } = await import('./workers'))
 })

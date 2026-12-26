@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { spawnProcess } from '@orca/process-host'
+import { spawnProcess } from '@director/process-host'
 import type { Program } from './shared'
 
 export function launchStaged(
@@ -11,7 +11,7 @@ export function launchStaged(
   socket?: string
 ) {
   const env = process.env
-  const root = env.ORCA_MAP_ROOT!
+  const root = env.DIRECTOR_MAP_ROOT!
   const bin = join(root, '../bin')
   const file = join(root, 'programs', agent)
   const spec =
@@ -24,7 +24,7 @@ export function launchStaged(
               program: '/usr/bin/script',
               args: [
                 '-qefc',
-                'stty rows 90 cols 150; exec "$ORCA_MAP_ROOT/programs/claude"',
+                'stty rows 90 cols 150; exec "$DIRECTOR_MAP_ROOT/programs/claude"',
                 '/dev/null'
               ]
             }

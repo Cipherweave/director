@@ -1,8 +1,8 @@
-import { runProcess } from '@orca/process-host'
+import { runProcess } from '@director/process-host'
 import {
   windowsPowerShellPath,
   windowsSystem32Binary
-} from '@orca/process-host/windows-system-binary'
+} from '@director/process-host/windows-system-binary'
 import os from 'node:os'
 import { performance } from 'node:perf_hooks'
 import { POWERSHELL_UTF8_OUTPUT_PREAMBLE } from '../../shared/shell/launch/powershell-command-encoding'

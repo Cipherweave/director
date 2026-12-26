@@ -1,6 +1,6 @@
 import { constants } from 'node:fs'
 import { open, type FileHandle } from 'node:fs/promises'
-import { readApprovalsReviewer } from '../shared/agent-hook-listener/providers/codex/codex-subagent-reviewer'
+import { readApprovalsReviewer } from './approvals-reviewer'
 import { TRANSCRIPT_LINE_MAX_BYTES } from '../shared/agent-hook-listener/providers/codex/codex-rollout-jsonl-format'
 import { transcriptPath, type Hook } from './program-events'
 import type { Chat } from './shared'

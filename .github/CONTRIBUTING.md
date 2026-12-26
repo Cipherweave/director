@@ -13,7 +13,7 @@ Director’s own code is in `src/director`, `src/shared/agent-map` and `config/a
 [Building Director](../config/agent-map/README.md) says what you need and how to build and check the app. These two checks are quick:
 
 ```sh
-npm run tc:director
+npm run typecheck
 pnpm exec vitest run --config config/agent-map/vitest.config.mjs
 ```
 

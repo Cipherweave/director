@@ -1,6 +1,6 @@
 // Git where the folder is: for one inside Ubuntu, the git of Ubuntu, in its open shell.
-import { runProcess } from '@orca/process-host'
-import { resolveWindowsPathExecutableIfPresent } from '@orca/process-host/windows-path-executable'
+import { runProcess } from '@director/process-host'
+import { resolveWindowsPathExecutableIfPresent } from '@director/process-host/windows-path-executable'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import { quotePosixShell } from '../shared/shell/launch/shell-argument-quoting'
 import { hostPath } from './claims'

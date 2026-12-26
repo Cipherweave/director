@@ -7,7 +7,7 @@ import type { Chat } from './shared'
 
 it('uses the newest completed context for the exact turn even after a large tool result', async () => {
   const home = await mkdtemp(join(tmpdir(), 'director-review-'))
-  vi.stubEnv('ORCA_MAP_TERMINAL_CODEX_HOME', home)
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CODEX_HOME', home)
   vi.stubEnv('CODEX_HOME', home)
   const session = 'd0707b94-7545-4f23-94d3-81cf3a1e22a6'
   const path = join(home, 'sessions', `rollout-fixture-${session}.jsonl`)

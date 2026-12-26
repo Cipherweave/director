@@ -45,7 +45,13 @@ export function Mark({ state, item }: { state: ItemMark; item: MapCheck }) {
           data-asks={state === 'asks'}
           data-done={state === 'done'}
         >
-          {state === 'done' ? <Check strokeWidth={2.5} /> : state === 'failed' ? <X strokeWidth={2.5} /> : state === 'asks' && '?'}
+          {state === 'done' ? (
+            <Check strokeWidth={2.5} />
+          ) : state === 'failed' ? (
+            <X strokeWidth={2.5} />
+          ) : (
+            state === 'asks' && '?'
+          )}
         </span>
       )}
     </span>

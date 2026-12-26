@@ -29,7 +29,7 @@ const env = {
 }
 // The workflow sets this for every job. With it a Windows app keeps its data in a new check folder,
 // and its debugging port is not found: run as the person would, in this runner's throwaway profile.
-delete env.ORCA_BACKGROUND_LAUNCH
+delete env.DIRECTOR_BACKGROUND_LAUNCH
 const lines = []
 const note = (text) => {
   console.log(text)

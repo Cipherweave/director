@@ -4,7 +4,7 @@ umask 077
 cd "$(dirname "${BASH_SOURCE[0]}")"
 root=$(mktemp -d)
 trap 'rm -rf "$root"' EXIT
-export HOME="$root" ORCA_BACKGROUND_LAUNCH=1
+export HOME="$root" DIRECTOR_BACKGROUND_LAUNCH=1
 mkdir -p "$root/bin" "$root/data/programs" "$root/other"
 cp agent "$root/bin/"
 if test -f director; then cp director "$root/bin/"; fi
@@ -21,7 +21,7 @@ if "$DIRECTOR_CLI" orchestration resources 2>"$HOME/error";then exit 9;fi
 grep -qi 'Director is not running' "$HOME/error"
 PROVIDER
 chmod 700 "$root/other/"*
-export ORCA_MAP_ROOT="$root/data" ORCA_MAP_TERMINAL_HOME="$HOME" ORCA_MAP_TERMINAL_PATH="$root/other:/usr/bin:/bin" ORCA_MAP_CLAUDE="$root/other/claude" ORCA_CLI_BIN_DIR="$root/other"
+export DIRECTOR_MAP_ROOT="$root/data" DIRECTOR_MAP_TERMINAL_HOME="$HOME" DIRECTOR_MAP_TERMINAL_PATH="$root/other:/usr/bin:/bin" DIRECTOR_MAP_CLAUDE="$root/other/claude" DIRECTOR_CLI_BIN_DIR="$root/other"
 "$root/data/programs/claude" || { echo "isolation failed, installed calls $(wc -l <"$root/calls")";exit 1; }
 test ! -e "$root/calls"
 mv "$root/bin/director" "$root/bin/absent"
@@ -35,7 +35,7 @@ cp "$root/other/orca-ide" "$root/old-bin/"
 cat >"$root/runtime/director-desktop" <<'DESKTOP'
 #!/bin/bash
 set -eu
-exec "$ORCA_MAP_ROOT/programs/claude"
+exec "$DIRECTOR_MAP_ROOT/programs/claude"
 DESKTOP
 cat >"$root/normal/claude" <<'PROGRAM'
 #!/bin/bash

@@ -11,7 +11,7 @@ Object.assign(process.env, goEnv())
 export default {
   root,
   resolve: { alias: { '@': resolve(root, 'src/renderer/src') } },
-  ssr: { resolve: { conditions: ['orca-source', 'node', 'import', 'module', 'default'] } },
+  ssr: { resolve: { conditions: ['director-source', 'node', 'import', 'module', 'default'] } },
   test: {
     environment: 'node',
     include: [
@@ -29,6 +29,6 @@ export default {
     hookTimeout: 30000,
     // Else in node_modules, one more set for each work copy, and nothing ever empties it.
     fsModuleCachePath: resolve(made, 'modules'),
-    env: { ORCA_MAP_ROOT: made, ORCA_BACKGROUND_LAUNCH: '1' }
+    env: { DIRECTOR_MAP_ROOT: made, DIRECTOR_BACKGROUND_LAUNCH: '1' }
   }
 }

@@ -6,9 +6,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // runtime.ts reads its folders when it loads.
 vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT = '/tmp/director-guest-exec-test/data'
+  process.env.DIRECTOR_MAP_ROOT = '/tmp/director-guest-exec-test/data'
   process.env.SystemRoot ??= '/windows'
-  process.env.ORCA_MAP_TERMINAL_HOME ??= '/tmp/director-guest-exec-test'
+  process.env.DIRECTOR_MAP_TERMINAL_HOME ??= '/tmp/director-guest-exec-test'
 })
 import {
   WSL_COMMAND_LOOP_ARGV0,
@@ -99,7 +99,10 @@ describe('one Ubuntu shell for many calls', () => {
         writeFileSync(gate, '')
         await calls
         await vi.waitFor(
-          () => expect(spawned.filter((c) => c.exitCode === null && c.signalCode === null)).toHaveLength(1),
+          () =>
+            expect(
+              spawned.filter((c) => c.exitCode === null && c.signalCode === null)
+            ).toHaveLength(1),
           { timeout: 5000 }
         )
         expect((await shell.run('echo again', { timeoutMs: 10_000 }))?.stdout).toBe('again\n')
@@ -295,7 +298,7 @@ describe('what runs in the shell', () => {
       expect(argv).toEqual([helper, '--host', 'probe', 'guest', 'discover'])
       expect(env).toContain('DIRECTOR_FOLDER=/home/me/it is\n')
       expect(env).not.toContain('DIRECTOR_CALLER')
-      expect(env).toContain(`DIRECTOR_DATA=${mapped}${process.env.ORCA_MAP_ROOT}\n`)
+      expect(env).toContain(`DIRECTOR_DATA=${mapped}${process.env.DIRECTOR_MAP_ROOT}\n`)
       expect(env).toContain(`DIRECTOR_GUEST=${helper}\n`)
       expect(env).toMatch(/^DIRECTOR_WINDOWS=.*\/director$/m)
       expect(env).toMatch(/^DIRECTOR_SOCKET=.+$/m)

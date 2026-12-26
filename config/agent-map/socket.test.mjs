@@ -10,7 +10,7 @@ import { testFolder } from './test-folder.mjs'
 const base = testFolder('director-auth-')
 const root = join(base, 'data')
 mkdirSync(root, { mode: 0o700 })
-process.env.ORCA_MAP_ROOT = root
+process.env.DIRECTOR_MAP_ROOT = root
 const require = createRequire(import.meta.url)
 // The window parts are not used here.
 const none = join(base, 'electron.cjs')

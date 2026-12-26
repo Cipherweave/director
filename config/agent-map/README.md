@@ -26,7 +26,7 @@ node config/agent-map/package.mjs director-build
 
 On Windows, the installer is `director-build/packages/Director-Setup-x64.exe`. On Linux, the file is `director-build/packages/Director-x64.AppImage`. The version is the first line of `src/director/whats-new.md`; `DIRECTOR_VERSION` overrides it. To compile the installer on Linux with NSIS, pass `--windows-dist /absolute/path/to/extracted/windows/electron` in place of `--dir`. Use the same x64 Electron version as the lockfile. A cross build still needs Windows testing.
 
-Run these checks with `ORCA_BACKGROUND_LAUNCH=1`. Append `.exe` to the helper path on Windows.
+Run these checks with `DIRECTOR_BACKGROUND_LAUNCH=1`. Append `.exe` to the helper path on Windows.
 
 ```sh
 node config/agent-map/tree.test.mjs director-build/runtime/resources/app/bin/director
@@ -76,4 +76,4 @@ The signed and notarised path has never been run. Check it with Gatekeeper on a 
 
 The data is in `~/Library/Application Support/Director/data`. macOS gives an orphan process to the system, never to the program that started it, so the helper follows a session's processes itself: see `host/family_darwin.go`.
 
-Type check Director work with `npm run tc:director`: it checks only the Director part. The whole project (`npm run tc`) needs more memory than a heavy step gets.
+Check the types with `npm run typecheck`.

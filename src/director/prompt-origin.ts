@@ -111,6 +111,9 @@ export function promptOrigin(
       const mine = node.agent !== 'claude' || (entered() && ours(node, f))
       const o = mine ? node.outgoing : undefined
       // Claude's own queue showed them before this hook came: they stand in Chat already.
+      if (!another && !mine && /<cross-session-message\s/.test(prompt ?? '')) {
+        node.addressed = true
+      }
       const late = node.unread?.find((u) => u.early && isTyped(prompt ?? '', u))
       if (another || (late && !mine)) {
         Object.assign(late ?? {}, { early: undefined })

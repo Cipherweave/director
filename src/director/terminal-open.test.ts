@@ -14,7 +14,7 @@ type Guest = {
   }
 }
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return {
     history: undefined as Promise<string> | undefined,
     guests: [] as unknown[],
@@ -80,7 +80,7 @@ const settle = () => new Promise((done) => setTimeout(done))
 function loadedAgain(key: string) {
   let ready = (_: string) => {}
   fake.history = new Promise((done) => (ready = done))
-  const guard = { send() {}, redraw() {} } as never
+  const guard = { send: (c: Command, sized?: () => void) => c.x && sized?.(), redraw() {} } as never
   const node = { id: key, parent: 'd', messages: [] } as unknown as Chat
   programPort(`${key}-old`, guard, screenTail(), node)
   void terminalCommand({ action: 'size', id: `${key}-old`, x: 80, y: 2 }, win, node)
@@ -276,7 +276,8 @@ it('tells the other computer that its terminal left the window, also from anothe
 })
 it('gives a program and every window that shows it the size that fits all, one that left counts no more', async () => {
   const got: Command[] = []
-  const guard = { send: (c: Command) => got.push(c), redraw() {} } as never
+  const send = (c: Command, sized?: () => void) => (got.push(c), sized?.())
+  const guard = { send, redraw() {} } as never
   const node = { id: 'm', screen: 'm', messages: [] } as unknown as Chat
   const port = programPort('m', guard, screenTail(), node)
   const entry = { view: { board: { nodes: [node] } } } as never
@@ -311,7 +312,8 @@ it('keeps the size when a window that is behind gets the text anew', () => {
 /** An agent's program, and a window on another computer that shows it. */
 function shared(key: string) {
   const got: Command[] = []
-  const guard = { send: (c: Command) => got.push(c), redraw() {} } as never
+  const send = (c: Command, sized?: () => void) => (got.push(c), sized?.())
+  const guard = { send, redraw() {} } as never
   const node = { id: key, screen: key, messages: [] } as unknown as Chat
   const port = programPort(key, guard, screenTail(), node)
   const entry = { view: { board: { nodes: [node] } } } as never

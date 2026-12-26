@@ -8,7 +8,7 @@ import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const fake = vi.hoisted(() => {
-  process.env.ORCA_MAP_ROOT ??= '/demo/data'
+  process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return { child: undefined as unknown, token: '' }
 })
 vi.mock('./runtime', async (original) => ({
@@ -38,9 +38,9 @@ const session = '0f0f0f0f-0000-4000-8000-000000000001'
 const real = setTimeout
 const pause = (ms: number) => new Promise((done) => real(done, ms))
 beforeEach(() => {
-  const home = mkdtempSync(join(process.env.ORCA_MAP_ROOT ?? tmpdir(), 'words-'))
+  const home = mkdtempSync(join(process.env.DIRECTOR_MAP_ROOT ?? tmpdir(), 'words-'))
   vi.stubEnv('CLAUDE_CONFIG_DIR', home)
-  vi.stubEnv('ORCA_MAP_TERMINAL_CLAUDE_CONFIG_DIR', home)
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CLAUDE_CONFIG_DIR', home)
   vi.useFakeTimers({
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date']
   })

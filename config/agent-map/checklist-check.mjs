@@ -112,7 +112,7 @@ const env = {
   HOME: home,
   TMPDIR: work,
   XDG_RUNTIME_DIR: home,
-  ORCA_BACKGROUND_LAUNCH: '1',
+  DIRECTOR_BACKGROUND_LAUNCH: '1',
   APP_DEMO_HOME: home,
   CHECK_PROOF: proof
 }

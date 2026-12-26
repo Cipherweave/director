@@ -2,7 +2,7 @@
 // there, not in a new wsl.exe each. On Windows every wsl.exe brings conhost.exe and wslhost.exe,
 // and the antivirus checks each of those launches: with helpers waiting that is many
 // processes a second and much processor time for nothing. The shell is the
-// command loop Orca already uses for its own WSL probes (wsl-command-loop.ts): each command runs
+// command loop the app already uses for its own WSL probes (wsl-command-loop.ts): each command runs
 // in its own session with stdin closed, and its output, error text and exit code come back framed.
 // A loop that cannot start leaves the calls on their own wsl.exe, as before, and says so once.
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'

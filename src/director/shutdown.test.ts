@@ -25,7 +25,7 @@ vi.mock(import('./setup'), async (original) => ({
 }))
 vi.mock(import('./runtime'), async (original) => ({
   ...(await original()),
-  root: process.env.ORCA_MAP_ROOT
+  root: process.env.DIRECTOR_MAP_ROOT
 }))
 vi.mock('electron', () => ({}))
 
@@ -40,10 +40,15 @@ it('closes every workspace when the final save runs out of space', () => {
     roles: defaults,
     theme: 'system'
   })
-  const desk = workspace({ ...tab('one'), others: [tab('two')] }, join(tmpdir(), `director-shutdown-${process.pid}`), {} as BrowserWindow, {
-    decorate: (view) => view,
-    publish: () => {}
-  })
+  const desk = workspace(
+    { ...tab('one'), others: [tab('two')] },
+    join(tmpdir(), `director-shutdown-${process.pid}`),
+    {} as BrowserWindow,
+    {
+      decorate: (view) => view,
+      publish: () => {}
+    }
+  )
   desk.stop()
   expect(stop).toHaveBeenCalledTimes(2)
   expect(release).toHaveBeenCalledOnce()

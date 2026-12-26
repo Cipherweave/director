@@ -9,7 +9,7 @@ const dir = testFolder('Director Dev usage ')
 const portable = process.argv[2] === '--portable'
 const win = process.platform === 'win32'
 const require = createRequire(import.meta.url)
-process.env.ORCA_MAP_ROOT = dir
+process.env.DIRECTOR_MAP_ROOT = dir
 const program = join(dir, 'programs')
 mkdirSync(program)
 if (portable) {
@@ -28,7 +28,7 @@ if (portable) {
 
 await build({
   bundle: true,
-  conditions: ['orca-source'],
+  conditions: ['director-source'],
   define: { 'process.env.DIRECTOR_PACKAGED': JSON.stringify(portable ? '1' : '0') },
   platform: 'node',
   stdin: {
@@ -58,7 +58,7 @@ const {
     fake,
     `const fs=require('node:fs')
  const assert=require('node:assert/strict')
- if(${portable}&&(Object.keys(process.env).some(k=>/^ORCA_/i.test(k))||!process.env.DIRECTOR_CLI))process.exit(19)
+ if(${portable}&&(Object.keys(process.env).some(k=>/^(ORCA_|DIRECTOR_MAP_)/i.test(k))||!process.env.DIRECTOR_CLI))process.exit(19)
  if(process.argv[2]==='--session-id'){
    assert.ok(process.stdin.isTTY)
    for (const arg of process.argv.slice(2)) console.log(arg)
