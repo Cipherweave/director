@@ -1,5 +1,6 @@
 import { startedFree } from './own-start'
 import { watchStarts } from './slow-start'
+import { jobs } from './job-marks'
 import { watchStalls } from './stall-watch'
 import { audit, configureSignals, failure } from './signals'
 import { watchWindow } from './window-watch'
@@ -63,7 +64,7 @@ async function start() {
   }
   Menu.setApplicationMenu(process.platform === 'darwin' ? macMenu() : null)
   watchStarts()
-  const stalls = watchStalls(join(root, 'signals.log'))
+  const stalls = watchStalls(join(root, 'signals.log'), { jobs })
   const state = join(root, 'director.json')
   const saved = openSaved(state)
   const view: View = saved ?? {

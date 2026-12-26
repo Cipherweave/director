@@ -2,6 +2,7 @@
 // All of it stands on the row itself, so a restart of the app forgets nothing.
 import { checkStart, CapacityError, releaseSlot } from './capacity'
 import { teamOf } from './preferences'
+import { untagged } from './quoted'
 import { add, type Chat, type View } from './shared'
 
 /** Every open project: one computer and one set of files for all of them. */
@@ -19,7 +20,7 @@ export function toTask(n: Chat, text: string, from: string) {
   if (!n.task?.waits || !n.task.wish) {
     return false
   }
-  n.task.wish.spec += `\n\n${text}`
+  n.task.wish.spec += `\n\n${from === 'You' ? text : untagged(text)}`
   add(n, text, from)
   return true
 }

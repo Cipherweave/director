@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { choiceOf } from './model-choices'
 import { teamWatch } from './team-watch'
 import { track } from './worktime'
@@ -141,8 +142,10 @@ function countBackground(list: Entry[]) {
 }
 /** What the window shows next: work time and each Manager's background commands. */
 export function refreshNodes(list: Entry[], now = Date.now()) {
-  list.forEach((e) => track(e.view.board.nodes, now))
-  countBackground(list)
+  return job('work times', () => {
+    list.forEach((e) => track(e.view.board.nodes, now))
+    countBackground(list)
+  })
 }
 
 /** The saved state on disk; a write that fails is written down and tried again. */

@@ -8,9 +8,12 @@ import { Worker } from 'node:worker_threads'
 const text = Buffer.from(new SharedArrayBuffer(600))
 const call = new Int32Array(new SharedArrayBuffer(12)) // [bytes of text, 1 while inside, version]
 /** [start of the noted call, longest one: ms, its end, bytes of its words, processor time of the
- *  main thread at the last beat (-1: the system does not say)] */
-const times = new Float64Array(new SharedArrayBuffer(40))
+ *  main thread at the last beat (-1: the system does not say), the beat before what `made` tells] */
+const times = new Float64Array(new SharedArrayBuffer(48))
 const longest = Buffer.from(new SharedArrayBuffer(80))
+/** What the last standstill was made of (job-marks.ts), and how many bytes that is. */
+const made = Buffer.from(new SharedArrayBuffer(600))
+const size = new Int32Array(new SharedArrayBuffer(4))
 /** A shorter call explains no standstill: only one this long is kept. */
 const LONG = 50
 let ticked = 0
@@ -175,6 +178,7 @@ const { cpus, freemem } = require('node:os')
 const beat = new BigInt64Array(d.beat)
 d.text = Buffer.from(d.text.buffer)
 d.longest = Buffer.from(d.longest.buffer)
+d.made = Buffer.from(d.made.buffer)
 ${STEADY}
 const session = new Session()
 session.connectToMainThread()
@@ -285,7 +289,9 @@ setInterval(() => {
     }
   } else if (since) {
     const ms = seen - since - d.every
-    write('stall: main process blocked ' + Math.round(ms) + ' ms in ' + (where || 'work outside JavaScript') + spent(seen, true) + extra())
+    // Of this one: when this thread looks late, another one may have ended since.
+    write('stall: main process blocked ' + Math.round(ms) + ' ms in ' + (where || 'work outside JavaScript') + spent(seen, true) +
+      ' | made of: ' + (d.times[5] === since ? d.made.subarray(0, Atomics.load(d.size, 0)).toString() : 'not known') + extra())
     pending = false
     session.post('Debugger.disable')
     since = 0
@@ -293,13 +299,25 @@ setInterval(() => {
 }, 100)
 `
 
+/** What the main thread did since the last call, in fixed words (job-marks.ts). */
+type Jobs = { of: (total: number) => string; forget: () => void }
 /** Writes every block of the main thread longer than `limit` ms into `log`: start, while it lasts, end. */
-export function watchStalls(log: string, { limit = 1000, every = 100 } = {}) {
+export function watchStalls(
+  log: string,
+  { limit = 1000, every = 100, jobs }: { limit?: number; every?: number; jobs?: Jobs } = {}
+) {
   const beat = new BigInt64Array(new SharedArrayBuffer(8))
   const tick = () => {
     // Before the beat: who sees the beat also sees this.
     const used = process.threadCpuUsage?.()
     times[4] = used ? (used.user + used.system) / 1000 : -1
+    const gone = Date.now() - ticked - every
+    if (gone > limit / 2) {
+      times[5] = ticked
+      Atomics.store(size, 0, made.write(jobs?.of(gone) ?? 'not known'))
+    } else {
+      jobs?.forget()
+    }
     Atomics.store(beat, 0, BigInt((ticked = Date.now())))
   }
   tick()
@@ -318,6 +336,8 @@ export function watchStalls(log: string, { limit = 1000, every = 100 } = {}) {
       ubuntu,
       times,
       longest,
+      made,
+      size,
       kinds: KIND_OF
     }
   })

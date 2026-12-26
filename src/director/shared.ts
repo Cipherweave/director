@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { isSettled } from './settled'
 import type { StepEnd } from '../main/memory/heavy-steps'
 import type { Owed } from './receipts'
@@ -362,7 +363,7 @@ const asSaved = (n: Chat) =>
   // Only older versions had it.
   !('reading' in n)
 export function saveBoard(board: Board) {
-  return {
+  return job('saving', () => ({
     ...board,
     nodes: board.nodes.map((n) => {
       if (asSaved(n)) {
@@ -424,7 +425,7 @@ export function saveBoard(board: Board) {
         )
       }
     })
-  }
+  }))
 }
 export function add(n: Chat, text: string, from = n.name) {
   n.messages.push({ text, from, at: Date.now(), ...(from === 'You' && { typed: true }) })

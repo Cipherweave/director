@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { nativeEvents, releaseChildren } from './native'
 import { endPartial, reflect, output, settle, properties } from './stream'
 import { automaticLimits } from './quota'
@@ -18,7 +19,7 @@ import { doubtful } from './typed-before'
 import { keep, newMark, wordsOf, type By } from './inbox'
 import { typable } from './terminal-dialog'
 import { queueNews } from './news'
-import { quoted } from './quoted'
+import { quoted, untagged } from './quoted'
 import { toTask } from './starts'
 import { reopen, turnEnded } from './task'
 import { afterEnd, notices } from './notices'
@@ -74,6 +75,9 @@ export function sessions(
   const probes = new Set<string>()
   const preflight = (ms?: number) => checkRuntime(view, probes, ms)
   function receive(n: Chat, e: Event) {
+    job('program event', () => heard(n, e))
+  }
+  function heard(n: Chat, e: Event) {
     if (duringReload(n, e, swaps, preparing, view, update)) {
       return
     }
@@ -186,8 +190,12 @@ export function sessions(
     reopen(n, from)
     // Only the person's own words may be a command. An agent's say who sends them.
     const words = !n.interactive
-      ? text
-      : (q?.words ??
+      ? from === 'You'
+        ? text
+        : untagged(text)
+      : // Another agent's message, as an older version may have kept it. A waiting start's words have
+        // no sender with them: they can hold what the person added, and stay as they were.
+        ((by && q?.words ? untagged(q.words) : q?.words) ??
         typable(by ? wordsOf({ ...by, text }) : from === 'You' ? text : plainWords(text, from)))
     if (session) {
       session.ask(

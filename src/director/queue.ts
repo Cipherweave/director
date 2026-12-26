@@ -1,7 +1,7 @@
 // What cannot go in now waits here, oldest first. Claude in a terminal takes everything at once, also
 // while it works, and decides itself when it reads it: only a question or a closed chat makes it
 // wait. In Codex a message waits for the idle prompt, or goes in after a step (hand-in.ts).
-import { quoted } from './quoted'
+import { quoted, untagged } from './quoted'
 import { typable } from './terminal-dialog'
 import type { By } from './inbox'
 import type { Chat, Stored } from './shared'
@@ -30,10 +30,11 @@ export const notSent = (text: string, n?: Chat, phone?: boolean) =>
 
 /**
  * What stands at a prompt when the words are not the person's own: they never begin with the sign
- * of a command or of a shell line. Looked at as they are typed: a key taken out bares the sign.
+ * of a command or of a shell line, and never pass for a message of the person. Looked at as they
+ * are typed: a key taken out bares the sign.
  */
 export function plainWords(text: string, from: string) {
-  const words = typable(text)
+  const words = untagged(typable(text))
   return /^\s*[!/#]/.test(words) ? `From ${quoted(from)}:\n${words}` : words
 }
 

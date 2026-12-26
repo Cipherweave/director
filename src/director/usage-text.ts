@@ -1,7 +1,10 @@
+import { job } from './job-marks'
 import { resetTime } from './usage-screen'
 
 /** What `claude -p "/usage"` prints: `Current week (Fable): 60% used · resets Dec 10, 9am (America/Chicago)`. */
-export function parseUsageText(text: string, now = Date.now()) {
+export const parseUsageText = (text: string, now = Date.now()) =>
+  job('usage text', () => windowsIn(text, now))
+function windowsIn(text: string, now: number) {
   const windows = []
   for (const line of text.split(/\r?\n/)) {
     const m = line

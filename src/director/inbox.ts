@@ -46,7 +46,7 @@ export function headOf(from: Chat, to: Chat) {
 export const newMark = () => randomBytes(4).toString('hex')
 const marked = (text: string, s: { id: string }) => text.includes(`(message ${s.id})`)
 export const wordsOf = (s: Pick<Sent, 'head' | 'text'> & { id?: string }) =>
-  `${s.head} (message ${s.id}):\n${s.text}`
+  `${s.head} (message ${s.id}):\n${untagged(s.text)}`
 
 const attribute = (text: string) =>
   text
@@ -57,7 +57,7 @@ const attribute = (text: string) =>
     .replace(/>/g, '&gt;')
 /** With the sender's name, which Claude shows its person. No text can close the tag itself. */
 export const inTag = (name: string, text: string) =>
-  `<cross-session-message from-name="${attribute(name)}">\n${text.replace(/<(?=\/?cross-session-message)/gi, '‹')}\n</cross-session-message>`
+  `<cross-session-message from-name="${attribute(name)}">\n${untagged(text)}\n</cross-session-message>`
 const inside = (s: Sent) => inTag(s.from, wordsOf(s))
 
 const note = (from: string, what: string) => `Message from ${from} ${what}`

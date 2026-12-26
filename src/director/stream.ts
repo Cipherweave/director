@@ -1,3 +1,4 @@
+import { typable } from './terminal-dialog'
 import { observeHealth } from './health'
 import { step } from './activity'
 import { turnAnswer } from './answer'
@@ -26,7 +27,8 @@ export function reflect(view: View, n: Chat, e: Event) {
     const sent =
       draft &&
       (n.agent === 'codex'
-        ? e.user === (draft.words ?? draft.text)
+        ? // A tab, a line end of Windows or a space around it is not typed (program-screen.ts).
+          [draft.words ?? draft.text].some((w) => e.user === w || e.user === typable(w.trim()))
         : !e.own && isTyped(e.user, draft))
     const text = sent ? draft.text : n.agent === 'claude' ? unpasted(e.user) : e.user
     if (n.kept) {

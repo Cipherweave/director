@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { readBoardFacts, boardIndex } from './board-index'
 // What a parent is told about its team: one note with every change since it last read one, the
 // results first. It is made from the record on the board as a turn of the parent begins, so
@@ -404,6 +405,9 @@ export function rows(board: Board, n: Chat, now: number) {
 
 /** The note, and what to call once the parent has it. */
 export function teamNote(board: Board, n: Chat, now: number) {
+  return job('team note', () => noteOf(board, n, now))
+}
+function noteOf(board: Board, n: Chat, now: number) {
   return readBoardFacts(board, () => {
     const list = rows(board, n, now)
     if (!list.length) {
@@ -418,17 +422,20 @@ export function teamNote(board: Board, n: Chat, now: number) {
     return {
       /** Something in it is news worth waking an idle parent for. */
       wakes: shown.some((r) => r.wakes),
-      text: [
-        HEAD,
-        ...shown.flatMap((r, i) => {
-          // The rows of who it is about, once, under its last message.
-          const last = !shown.slice(i + 1).some((x) => x.node === r.node)
-          const rows = last && rowLine(board, r.node)
-          return [r.text(results.length < 2), ...(rows ? [`  ${rows}`] : [])]
-        }),
-        ...(results.length > 1 ? [`Full answer of one: ${CLI} --name "NAME"`] : []),
-        ...(more ? [`- and ${more} more: ${CLI} --json`] : [])
-      ].join('\n'),
+      // All of it: names, states and what one says it does are agents' words too.
+      text: untagged(
+        [
+          HEAD,
+          ...shown.flatMap((r, i) => {
+            // The rows of who it is about, once, under its last message.
+            const last = !shown.slice(i + 1).some((x) => x.node === r.node)
+            const rows = last && rowLine(board, r.node)
+            return [r.text(results.length < 2), ...(rows ? [`  ${rows}`] : [])]
+          }),
+          ...(results.length > 1 ? [`Full answer of one: ${CLI} --name "NAME"`] : []),
+          ...(more ? [`- and ${more} more: ${CLI} --json`] : [])
+        ].join('\n')
+      ),
       marks,
       /** For a note the chat is known to have. */
       read: () => markRead(board, n, marks)

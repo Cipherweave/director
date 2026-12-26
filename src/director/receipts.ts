@@ -6,6 +6,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
 import { readBoardFacts } from './board-index'
+import { untagged } from './quoted'
 import { markRead, rows, type Marks } from './team-note'
 import { isParent } from './wake-idle'
 import type { Board, Chat } from './shared'
@@ -59,7 +60,8 @@ export function again(n: Chat) {
     return
   }
   return {
-    lines: due.flatMap((o) => o.lines),
+    // Kept by an older version they may still be as the agent wrote them.
+    lines: due.flatMap((o) => o.lines.map(untagged)),
     sent(now = Date.now()) {
       for (const o of due) {
         Object.assign(o, { due: undefined, sent: now, tries: o.tries + 1 })
@@ -124,7 +126,12 @@ export async function shownIn(path: string, owed: Owed[]) {
       readable = true
       owed.forEach((o, i) => {
         if (row.at >= o.at - SLACK) {
-          left[i].forEach((l) => row.text.includes(l) && left[i].delete(l))
+          left[i].forEach((l) => {
+            // One kept by an older version went in without what could pass for a block.
+            if (row.text.includes(l) || row.text.includes(untagged(l))) {
+              left[i].delete(l)
+            }
+          })
         }
       })
     }

@@ -1,3 +1,4 @@
+import { untagged } from './quoted'
 import type { Board, Chat } from './shared'
 import type { Event } from './frame'
 import { readBoardFacts } from './board-index'
@@ -149,7 +150,7 @@ export function assignments(board: Board, n: Chat) {
 const MOST = 14000
 /** One value is one line: it can neither look like a heading nor like a program's own tag. */
 const flat = (text: string) =>
-  text
+  untagged(text)
     .replace(/[\s\p{Cc}]+/gu, ' ')
     .replaceAll('<', '‹')
     .replaceAll('>', '›')

@@ -2,6 +2,7 @@
 // what changed since (director.json.changes). The first line of the small file is the fingerprint
 // of the very store it belongs to. So a crash in between, or an older version that wrote the store
 // without knowing the small file, makes it void: it is never put on top of another store.
+import { job } from './job-marks'
 import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { open, rm, stat } from 'node:fs/promises'
@@ -198,15 +199,17 @@ export function journal(
   }
   /** Takes over the state of this moment; what is new in it waits in `owing`. */
   function take(now: Dict, all = false) {
-    // Should this fail half way, the steps so far are lost: only a whole save is right then.
-    const before = store
-    store = undefined
-    const steps = changes(kept, now, pass?.next(all || !before))
-    if (steps.length) {
-      owing += `${JSON.stringify(steps)}\n`
-      real ||= !steps.every(isClock)
-    }
-    store = before
+    return job('saving', () => {
+      // Should this fail half way, the steps so far are lost: only a whole save is right then.
+      const before = store
+      store = undefined
+      const steps = changes(kept, now, pass?.next(all || !before))
+      if (steps.length) {
+        owing += `${JSON.stringify(steps)}\n`
+        real ||= !steps.every(isClock)
+      }
+      store = before
+    })
   }
   return {
     /** The state of this moment, as `end` is to write it. */

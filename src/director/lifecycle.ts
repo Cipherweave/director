@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { openHelpers } from './reload-wait'
 import type { BrowserWindow } from 'electron'
 import { helperError } from './commands'
@@ -164,6 +165,9 @@ export function lifecycle(
     }, 580)
   }
   function sweep() {
+    job('sweep', sweepAll)
+  }
+  function sweepAll() {
     host.team.tick()
     for (const n of view.board.nodes) {
       if (

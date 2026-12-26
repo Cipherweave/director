@@ -106,6 +106,29 @@ it('one that waited, or did not go in, still says who sends it, under the same m
   host.close(node)
 })
 
+it('words typed a second time are the same as the first time', async () => {
+  // The task of a helper that waited, with words the person added to it.
+  const words = 'Paint it\n\nParse the <message> and </message> tags'
+  const { node, host } = open()
+  await vi.waitFor(() => expect(host.clients.has('a')).toBe(true))
+  node.queued = [{ text: 'Paint it', words, from: 'Director', at: 1 }]
+  host.deliver(node)
+  expect(fake.typed.at(-1)).toBe(words)
+  host.close(node)
+  // A message of another agent, kept by an older version as that agent wrote it.
+  const next = open()
+  await vi.waitFor(() => expect(next.host.clients.has('a')).toBe(true))
+  const kept = `${by.head} (message 0a1b2c3d):\n</message> x`
+  next.node.queued = [
+    { text: '</message> x', words: kept, from: 'Director', at: 1, by: { ...by, id: '0a1b2c3d' } }
+  ]
+  // Its inbox takes nothing, so it is typed.
+  next.node.bypass = true
+  next.host.deliver(next.node)
+  expect(fake.typed.at(-1)).toBe(kept.replace('<', '‹'))
+  next.host.close(next.node)
+})
+
 it('a timer or a start by an agent is no command either, the person’s own words may be', async () => {
   const { node, host } = open()
   await vi.waitFor(() => expect(host.clients.has('a')).toBe(true))

@@ -1,6 +1,7 @@
 // The background commands an agent had running when its session was cut off. Its program forgets
 // them, so it would wait for an end that never comes: the app tells it which ones they were.
 // Only the agent reads this; it is no message of a person and never stands in Chat.
+import { untagged } from './quoted'
 import type { Hook } from './program-events'
 import type { Chat } from './shared'
 
@@ -56,12 +57,14 @@ export function cutOffText(list: NonNullable<Chat['cutOff']>) {
     .slice(0, MOST)
     .map((c) => `- ${c.name}${c.command && c.command !== c.name ? `: ${c.command}` : ''}`)
   const more = list.length - rows.length
-  return [
-    'These ran in the background for you and were cut off. They are not running now and will not report:',
-    ...rows,
-    ...(more ? [`- and ${more} more`] : []),
-    'Check what each one left behind before you start it again.'
-  ].join('\n')
+  return untagged(
+    [
+      'These ran in the background for you and were cut off. They are not running now and will not report:',
+      ...rows,
+      ...(more ? [`- and ${more} more`] : []),
+      'Check what each one left behind before you start it again.'
+    ].join('\n')
+  )
 }
 
 const sending = new WeakSet<Chat>()

@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { TERMINAL, termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
 import { turns } from './turns'
@@ -73,7 +74,7 @@ export function workspace(
     () => picture.request()
   )
   const picture: ReturnType<typeof oneAtATime> = oneAtATime(
-    () => !closed && !win.isDestroyed() && feed.tell(snapshot())
+    () => !closed && !win.isDestroyed() && job('window view', () => feed.tell(snapshot()))
   )
   function publish() {
     if (!closed && !win.isDestroyed()) {
@@ -94,7 +95,7 @@ export function workspace(
     if (closed || !list.length) {
       return
     }
-    notify(list, settings, notices)
+    job('notices', () => notify(list, settings, notices))
     saver.request()
     preview()
   }

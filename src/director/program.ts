@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { lifetime } from './program-lifetime'
 import { DENY, register } from './hook-channel'
 import { relayedHook } from './hook-relay'
@@ -133,11 +134,13 @@ export function program(
     if (closed) {
       return
     }
-    report.feed(chunk)
-    guard.feed(chunk)
-    const text = decoder.write(chunk)
-    port.write(text)
-    uncover(text)
+    job('program output', () => {
+      report.feed(chunk)
+      guard.feed(chunk)
+      const text = decoder.write(chunk)
+      port.write(text)
+      uncover(text)
+    })
   })
   const seen = programObserver(node, folder, receive, () => closed)
   const subRoom = subagentRoom(node, folder, () => turns?.settings?.())

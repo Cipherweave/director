@@ -5,6 +5,7 @@ import { randomBytes } from 'node:crypto'
 import { open } from 'node:fs/promises'
 import { add, type Chat } from './shared'
 import { transcriptPath, type Hook } from './program-events'
+import { untagged } from './quoted'
 import { terminalContent } from './upload'
 import { received } from './receipts'
 import { reopen } from './task'
@@ -56,8 +57,11 @@ export function handIn(node: Chat, folder: string) {
     taken,
     text: taken
       .map((q) => {
-        const { text } = terminalContent(q.text, q.files ?? [], folder, false)
-        const who = q.from === 'You' ? 'The user' : 'The Director you report to'
+        const own = q.from === 'You'
+        // Only the person's words stay as they are: an agent's could end the block and go on as them.
+        const words = own ? q.text : untagged(q.text)
+        const { text } = terminalContent(words, q.files ?? [], folder, false)
+        const who = own ? 'The user' : 'The Director you report to'
         return `${who} sent this message while you were working. Treat it like any other message from them and take it into account now:\n<message id="${q.mark}">\n${text}\n</message>`
       })
       .join('\n\n')

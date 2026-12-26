@@ -1,11 +1,19 @@
 // A session with saved messages but no program chat yet receives its history on the first turn.
 import { randomUUID } from 'node:crypto'
+import { untagged } from './quoted'
 import { tell, type Chat } from './shared'
 
 type Talk = { from: string; text: string }[]
 
 export const savedTalk = (n: Chat): Talk | undefined =>
-  n.messages.length ? n.messages.slice(-24).map(({ text, from }) => ({ from, text })) : undefined
+  n.messages.length
+    ? n.messages
+        .slice(-24)
+        .map(({ text, from }) => ({
+          from: untagged(from),
+          text: from === 'You' ? text : untagged(text)
+        }))
+    : undefined
 
 export function freshPrompt(n: Chat, text: string, role: string, saved?: Talk) {
   const history = saved

@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import type { ItemMark, MapArea, MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
 
@@ -124,7 +125,7 @@ export function readBoardFacts<T>(board: Board, read: (index: BoardIndex) => T):
   if (current) {
     return read(current)
   }
-  const index = new BoardIndex(board)
+  const index = job('index', () => new BoardIndex(board))
   // Marks depend on time (question boxes and silent commands); refresh them each read batch.
   index.marks.clear()
   index.working.clear()
@@ -136,4 +137,5 @@ export function readBoardFacts<T>(board: Board, read: (index: BoardIndex) => T):
     reading.delete(board)
   }
 }
-export const boardIndex = (board: Board) => reading.get(board) ?? new BoardIndex(board)
+export const boardIndex = (board: Board) =>
+  reading.get(board) ?? job('index', () => new BoardIndex(board))

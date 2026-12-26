@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
+import { job, jobs } from './job-marks'
 import { bare, safe, STEADY, watchStalls } from './stall-watch'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
@@ -41,6 +42,61 @@ it('writes when a block starts and, when it ends, the function that blocked the 
     expect(least).toBeLessThanOrEqual(Math.min(now, before))
   }
 }, 10000)
+
+it('says all the jobs a standstill was made of, each with its own time, and what was none of them', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'stall-'))
+  const log = join(dir, 'signals.log')
+  // By the clock the jobs are measured with: the other one counts whole milliseconds only, and a
+  // block by it can be up to one shorter.
+  const block = (ms: number) => {
+    const end = performance.now() + ms
+    while (performance.now() < end) {}
+  }
+  const stop = watchStalls(log, { jobs })
+  await wait(300)
+  // Before it, and in a short one: neither belongs to the next.
+  setTimeout(() => job('early', () => block(150)), 0)
+  setTimeout(() => job('short', () => block(700)), 300)
+  await wait(1600)
+  // One after the other, without a pause for anything else; one job inside another counts once.
+  setTimeout(() => job('saving', () => block(600)), 0)
+  setTimeout(
+    () =>
+      job('tick', () => {
+        block(200)
+        job('index', () => block(300))
+      }),
+    0
+  )
+  setTimeout(() => {
+    expect(() =>
+      job('tick', () => {
+        throw new Error('as it is')
+      })
+    ).toThrow('as it is')
+    block(250)
+  }, 0)
+  await wait(2200)
+  stop()
+  const ends = readFileSync(log, 'utf8')
+    .split('\n')
+    .filter((l) => / blocked \d+ ms in /.test(l))
+  expect(ends).toHaveLength(1)
+  const [, made] = ends[0].match(/ \| made of: ([^|]*) \| /)!
+  const ms = Object.fromEntries(
+    made.split(', ').map((p) => [p.replace(/ \d+ ms$/, ''), +p.match(/(\d+) ms$/)![1]])
+  )
+  expect(Object.keys(ms).toSorted()).toEqual(['index', 'other', 'saving', 'tick'])
+  for (const [name, least] of [
+    ['saving', 600],
+    ['index', 300],
+    ['tick', 200],
+    ['other', 100]
+  ] as const) {
+    expect(ms[name], name).toBeGreaterThanOrEqual(least)
+    expect(ms[name], name).toBeLessThan(least + 250)
+  }
+}, 15000)
 
 it('has the freeze in the log while it lasts, so an app ended from outside during it still left it', async () => {
   dir = mkdtempSync(join(tmpdir(), 'stall-'))

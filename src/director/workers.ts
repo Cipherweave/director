@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { programOf } from './program-options'
 import { attachManager, shortModel } from '../shared/agent-map/layers'
 import { closers } from './worker-close'
@@ -286,6 +287,9 @@ export function workers(
     return seen ? !!seen.gone.length : undefined
   }
   function tick() {
+    job('tick', look)
+  }
+  function look() {
     if (!slept(Date.now()) && showSteps(view.board.nodes, Date.now())) {
       update()
     }

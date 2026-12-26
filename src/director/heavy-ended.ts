@@ -1,5 +1,6 @@
 // A heavy step ended and nobody waited for it: the agent that started it hears that once, as an
 // ordinary message, when it rests. Whoever does not hear it stands in signals.log with the reason.
+import { untagged } from './quoted'
 import { newEnds, takeEnd, type StepEnd } from '../main/memory/heavy-steps'
 import { handedIn, isHelper } from './task'
 import { rests } from './wake-idle'
@@ -48,7 +49,10 @@ function clock(at: number, now: number) {
   return `${time}${day}`.replace(/\s/g, ' ')
 }
 export const endText = (e: StepEnd, now: number) =>
-  `The heavy step "${e.name}" has ended at ${clock(e.at, now)}: ${e.passed ? 'passed' : 'failed'}.${e.log ? ` Log: "${e.log}"` : ''}`
+  // As it is typed: the same line is looked for in its chat after a restart.
+  untagged(
+    `The heavy step "${e.name}" has ended at ${clock(e.at, now)}: ${e.passed ? 'passed' : 'failed'}.${e.log ? ` Log: "${e.log}"` : ''}`
+  )
 
 /** When it joined the queue: its id is that moment in nanoseconds (Place in heavy_queue.go). */
 const joined = (e: StepEnd) => Number(e.id) / 1e6

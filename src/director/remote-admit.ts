@@ -1,3 +1,4 @@
+import { job } from './job-marks'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { Trust } from './remote-trust'
 import type { Rights } from './remote-rules'
@@ -406,9 +407,11 @@ export function publishView(share: Share | undefined, view: () => View, open: Ma
     return
   }
   share.stale = false
-  share.view = view()
-  share.conns.forEach((c) => tellView(share, c))
-  share.conns.forEach((c) => sendPhone(share, c))
+  job('laptop view', () => {
+    share.view = view()
+    share.conns.forEach((c) => tellView(share, c))
+    share.conns.forEach((c) => sendPhone(share, c))
+  })
   share.timer = setTimeout(() => {
     share.timer = undefined
     if (share.stale && open.has(share.id)) {
