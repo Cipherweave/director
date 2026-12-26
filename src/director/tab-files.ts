@@ -8,7 +8,7 @@ import { setAgentProcessChatReader } from '../main/memory/agent-process-registry
 import { discover, internalFolder } from './runtime'
 import type { Entry } from './workspace'
 import { folderFits, presetFolder, type Preferences } from './preferences'
-import type { View, Command } from './shared'
+import type { Chat, View, Command } from './shared'
 import { stateData, read } from './runs'
 import { journal } from './state-journal'
 import { stateSaver } from './state-saver'
@@ -118,10 +118,24 @@ export async function saveBeforeClose(save: () => void | Promise<void>) {
 
 function countBackground(list: Entry[]) {
   for (const e of list) {
+    // Who is under whom is looked up once for all: a board can have tens of thousands of agents.
+    const under = new Map<string | null, Chat[]>()
+    const kept: Chat[] = []
     for (const n of e.view.board.nodes) {
       if (n.kept) {
-        n.background = e.host.team.count(n)
+        kept.push(n)
       }
+      if (!n.archived) {
+        const list = under.get(n.parent)
+        if (list) {
+          list.push(n)
+        } else {
+          under.set(n.parent, [n])
+        }
+      }
+    }
+    for (const n of kept) {
+      n.background = e.host.team.count(n, under.get(n.id) ?? [])
     }
   }
 }
@@ -132,11 +146,14 @@ export function refreshNodes(list: Entry[], now = Date.now()) {
 }
 
 /** The saved state on disk; a write that fails is written down and tried again. */
-export const stateFile = (path: string, state: () => object) =>
-  stateSaver(journal(path, state, { failed: (error) => failure('whole-store', error) }), {
-    gap: 4000,
-    failed: (error) => failure('save', error)
+export const stateFile = (path: string, state: () => object) => {
+  const disk = journal(path, state, {
+    failed: (error) => failure('whole-store', error),
+    later: () => saver.request()
   })
+  const saver = stateSaver(disk, { gap: 4000, failed: (error) => failure('save', error) })
+  return saver
+}
 
 /** The whole saved state: what goes to disk. */
 export function stateOf(

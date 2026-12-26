@@ -1,3 +1,4 @@
+import { isSettled } from './settled'
 import type { StepEnd } from '../main/memory/heavy-steps'
 import type { Owed } from './receipts'
 import type { By, Sent } from './inbox'
@@ -316,7 +317,8 @@ export type Command = {
 }
 export type Sample = Resources & { diskChange?: string; miss: Record<string, number> }
 /** A message on its way in as its program ends waits for the next one: never lost. */
-export const backInQueue = ({ outgoing: o, ...n }: Chat) => {
+export const backInQueue = (n: Chat) => {
+  const o = n.outgoing
   if (!o) {
     return n.queued
   }
@@ -324,10 +326,48 @@ export const backInQueue = ({ outgoing: o, ...n }: Chat) => {
   const { failed: _, at = Date.now(), ...sent } = o
   return [{ ...sent, at, ...(tried && { tried: o.words ?? o.text }) }, ...(n.queued ?? [])]
 }
+/** What belongs to a session that runs, and never to the saved state. */
+const LIVE = [
+  'pending',
+  'slot',
+  'startSide',
+  'reloadWhenFree',
+  'reloadTries',
+  'reloading',
+  'workingSince',
+  'queued',
+  'outgoing',
+  'first',
+  'deferred',
+  'writing',
+  'coming',
+  'covered',
+  'screen',
+  'mapUnavailable',
+  'terminalIssue',
+  'nativeCheck',
+  'ready',
+  'step',
+  'typedAt',
+  'askedAt',
+  'newsSince',
+  'connectors'
+] as const satisfies (keyof Chat)[]
+/** Over and put away, and nothing in it but what is saved: it goes to disk as it is. */
+const asSaved = (n: Chat) =>
+  isSettled(n) &&
+  !n.messages.length &&
+  n.worked !== undefined &&
+  LIVE.every((key) => n[key] === undefined) &&
+  // Only older versions had it.
+  !('reading' in n)
 export function saveBoard(board: Board) {
   return {
     ...board,
     nodes: board.nodes.map((n) => {
+      if (asSaved(n)) {
+        return n
+      }
       const deferred = unsentStart(n)
       return {
         ...n,

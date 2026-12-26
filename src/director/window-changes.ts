@@ -1,6 +1,7 @@
 // The window has the whole view once; after that only what changed goes to it. The same for a
 // connected computer (remote-view.ts).
 import { apply, changes, type Step } from './state-changes'
+import { passOver } from './settled'
 import type { View } from './shared'
 
 type Dict = Record<string, unknown>
@@ -8,13 +9,14 @@ type Dict = Record<string, unknown>
 export type Update = { from: number; sent: number; steps: Step[] }
 
 /** The main process: it knows what the window has. */
-export function windowFeed(send: (update: Update) => void) {
+export function windowFeed(send: (update: Update) => void, later?: () => void) {
+  const pass = later && passOver(later)
   let shown: Dict = {}
   let from = 0
   let sent = 0
   return {
     tell(view: View) {
-      const steps = changes(shown, view)
+      const steps = changes(shown, view, pass?.next(!from))
       if (steps.length) {
         try {
           send({ from, sent: ++sent, steps })

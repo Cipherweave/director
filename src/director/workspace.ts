@@ -68,8 +68,13 @@ export function workspace(
   const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
   const snapshot = () =>
     remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
-  const feed = windowFeed((update) => win.webContents.send('view', update))
-  const picture = oneAtATime(() => !closed && !win.isDestroyed() && feed.tell(snapshot()))
+  const feed = windowFeed(
+    (update) => win.webContents.send('view', update),
+    () => picture.request()
+  )
+  const picture: ReturnType<typeof oneAtATime> = oneAtATime(
+    () => !closed && !win.isDestroyed() && feed.tell(snapshot())
+  )
   function publish() {
     if (!closed && !win.isDestroyed()) {
       refreshNodes(list)

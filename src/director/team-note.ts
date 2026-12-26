@@ -301,7 +301,8 @@ function rowOf(board: Board, n: Chat, c: Chat, now: number, under?: Chat): Row |
       return [`${name} finished.`]
     }
     if (result) {
-      const task = isHelper(c) && over && state === 'at prompt' && 'Its task is not handed in.'
+      const task =
+        isHelper(c) && !c.removed && over && state === 'at prompt' && 'Its task is not handed in.'
       // Stopped by hand it is over, but its work is not done.
       const verb = over && (c.state !== 'Stopped' || result.handed) ? 'finished' : 'answered'
       return [
@@ -370,7 +371,10 @@ export function rows(board: Board, n: Chat, now: number) {
     const deeper = (top: Chat, paused: boolean) => {
       const descendants = [
         ...children(board, top),
-        ...(boardIndex(board).archivedResults.get(top.id) ?? [])
+        // Of a manager that was removed only what still waited goes up, not all its helpers ever said.
+        ...(boardIndex(board).archivedResults.get(top.id) ?? []).filter(
+          (c) => !top.removed || c.removed
+        )
       ]
       for (const c of descendants) {
         const unreadResult = [...(c.answers ?? []), c.result].some(

@@ -1,6 +1,7 @@
 // A structured session takes a message at any time, so what the app has for an agent at rest is
 // sent as a turn: a reminder of an open task, and a parent's team note once something in it is
 // news. Hooks only carry facts into a turn that is already running; an agent at rest has none.
+import { readingIndex } from './board-index'
 import { SETTLE } from './task'
 import { HEAD, teamNote } from './team-note'
 import { again, newsLines, owe } from './receipts'
@@ -26,7 +27,8 @@ export const rests = (n: Chat, now: number) =>
 export const isParent = (board: Board, n: Chat) =>
   n.parent === null ||
   !!n.kept ||
-  board.nodes.some((c) => c.parent === n.id && !c.helper && !c.observed && !c.removed)
+  (readingIndex(board)?.parents.has(n.id) ??
+    board.nodes.some((c) => c.parent === n.id && !c.helper && !c.observed && !c.removed))
 
 /** One wake is one command line for Codex, and Windows ends that at about 32,000 characters. */
 const MOST = 30000

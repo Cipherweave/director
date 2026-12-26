@@ -1,5 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
-import { helpersText, reloadGate, workingHelpers } from './reload-wait'
+import {
+  batchWorkingHelpers,
+  helpersText,
+  openHelpers,
+  reloadGate,
+  sessionHelpers,
+  workingHelpers
+} from './reload-wait'
+import { BoardIndex } from './board-index'
 import type { Chat, View } from './shared'
 
 const node = (id: string, parent: string | null, extra: Partial<Chat> = {}) =>
@@ -121,4 +129,64 @@ describe('reload never cuts off working helpers', () => {
     gate.tick()
     expect(director.reloadError).toBe('Reload did not start. Finish this turn before reloading.')
   })
+})
+
+describe('closing every agent of a board', () => {
+  type Row = Parameters<typeof sessionHelpers>[0][number]
+  let seed = 11
+  const random = (below: number) => (seed = (seed * 48271) % 2147483647) % below
+
+  it('finds the same open helpers in the short list as on the whole board', () => {
+    let found = 0
+    for (let round = 0; round < 300; round++) {
+      const nodes: Row[] = Array.from({ length: 40 }, (_, i) => ({
+        // Now and then an id stands there twice, and a parent is missing or comes later.
+        id: `n${random(12) ? i : random(40)}`,
+        parent: random(8) ? `n${random(random(6) ? Math.max(i, 1) : 44)}` : null,
+        observed: random(4) ? 'x' : undefined,
+        state: 'Working',
+        archived: random(3) > 0,
+        retired: false
+      }))
+      const short = openHelpers(nodes)
+      for (const n of nodes) {
+        const open = (list: Row[]) => sessionHelpers(list, n).filter((x) => !x.archived)
+        expect(open(short)).toEqual(open(nodes))
+        found += open(short).length
+      }
+    }
+    expect(found).toBeGreaterThan(1000)
+  })
+
+  it('goes through a long used board once, not once for each agent', () => {
+    let reads = 0
+    const nodes = Array.from({ length: 5000 }, (_, i) => ({
+      id: `n${i}`,
+      parent: i ? 'n0' : null,
+      state: 'Done' as const,
+      archived: i > 3,
+      retired: false,
+      get observed() {
+        reads++
+        return i ? 'x' : undefined
+      }
+    }))
+    const short = openHelpers(nodes)
+    nodes.forEach((n) => sessionHelpers(short, n))
+    expect(short).toHaveLength(3)
+    expect(reads).toBeLessThan(nodes.length * 5)
+  })
+})
+
+it('an id that stands there twice leads up both ways, as the search per agent does', () => {
+  const nodes = [
+    node('n0', null),
+    node('n1', 'n0', { observed: 'a' }),
+    node('n3', 'n1', { observed: 'b', state: 'Done' }),
+    node('n3', 'n3', { observed: 'c', state: 'Working' })
+  ]
+  const index = new BoardIndex({ run: 'r', nodes, areas: [] })
+  for (const n of nodes) {
+    expect(batchWorkingHelpers(index, n)).toEqual(workingHelpers(nodes, n))
+  }
 })

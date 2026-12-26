@@ -62,8 +62,8 @@ export function workers(
 ) {
   const crew = (manager: Chat) =>
     view.board.nodes.filter((n) => n.parent === manager.id && !n.archived)
-  const count = (manager: Chat) =>
-    crew(manager).reduce(
+  const count = (manager: Chat, under = crew(manager)) =>
+    under.reduce(
       (sum, n) => sum + (clients.has(n.id) ? 1 : 0) + (n.tasks ?? 0),
       (manager.wake ? 1 : 0) + (manager.tasks ?? 0)
     )

@@ -1,3 +1,4 @@
+import { openHelpers } from './reload-wait'
 import type { BrowserWindow } from 'electron'
 import { helperError } from './commands'
 import { checkStart, CapacityError } from './capacity'
@@ -34,8 +35,9 @@ export function lifecycle(
     if (old && wanted && old.conversation !== wanted) {
       // Another conversation takes this tab: nothing of the earlier one may follow it, into
       // the chat, the checklist or a later handover.
+      const helpers = openHelpers(view.board.nodes)
       for (const x of view.board.nodes.slice(1)) {
-        host.close(x)
+        host.close(x, helpers)
       }
       freshConversation(old)
       view.board.nodes = [old]

@@ -109,16 +109,12 @@ export function teamList(board: Board, top: Chat) {
 /** One agent under `top` with its whole last answer: `director orchestration team --name X`. */
 export async function teamOne(board: Board, top: Chat, name: string, folder: string) {
   const below = board.nodes.filter(
-    (c) =>
-      !c.helper &&
-      !c.observed &&
-      !c.removed &&
-      (c.id === name || sameName(c.name, name)) &&
-      c !== top
+    (c) => !c.helper && !c.observed && (c.id === name || sameName(c.name, name)) && c !== top
   )
-  // One that handed in and closed is still found; of two with a name the one that is there.
+  // One that handed in and closed, or was removed, is still found: a notice may name it. Of two with
+  // a name the one that is there, then the one that handed in.
   const mine = readBoardFacts(board, () => below.filter((c) => under(board, c, top.id)))
-  const n = mine.findLast((c) => !c.archived) ?? mine.at(-1)
+  const n = mine.findLast((c) => !c.archived) ?? mine.findLast((c) => !c.removed) ?? mine.at(-1)
   if (!n) {
     throw new Error('No agent of your team has that name. See them all: team --json')
   }

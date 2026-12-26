@@ -26,27 +26,31 @@ export function tellView(share: Share, c: Conn) {
   if (c.ws.bufferedAmount > BEHIND) {
     return later()
   }
-  c.feed ??= windowFeed((update) => {
-    const text = JSON.stringify({ t: 'view', ...update })
-    if (text.length < LONG) {
-      return c.ws.send(text)
-    }
-    // Packed beside the program's other work; what changes meanwhile waits, so the order stays.
-    c.telling = true
-    pack(text).then(
-      (bytes) => {
-        c.telling = false
-        if (c.live && c.ws.readyState === c.ws.OPEN) {
-          c.ws.send(bytes)
-          tellView(share, c)
-        } else {
-          // It is asked for the password again: after that it begins anew.
-          c.feed?.again()
-        }
-      },
-      () => c.ws.terminate()
-    )
-  })
+  c.feed ??= windowFeed(
+    (update) => {
+      const text = JSON.stringify({ t: 'view', ...update })
+      if (text.length < LONG) {
+        return c.ws.send(text)
+      }
+      // Packed beside the program's other work; what changes meanwhile waits, so the order stays.
+      c.telling = true
+      pack(text).then(
+        (bytes) => {
+          c.telling = false
+          if (c.live && c.ws.readyState === c.ws.OPEN) {
+            c.ws.send(bytes)
+            tellView(share, c)
+          } else {
+            // It is asked for the password again: after that it begins anew.
+            c.feed?.again()
+          }
+        },
+        () => c.ws.terminate()
+      )
+    },
+    // While something is on its way this waits: whoever tells next then compares everything.
+    () => tellView(share, c)
+  )
   c.feed.tell(share.view)
 }
 /**

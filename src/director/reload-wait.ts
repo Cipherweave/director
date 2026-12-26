@@ -20,6 +20,25 @@ export function sessionHelpers<T extends Row>(nodes: T[], n: Pick<Chat, 'id'>): 
   return found
 }
 
+/**
+ * All of them that are still open anywhere, and whom they live under, in the order of the board.
+ * sessionHelpers finds the same open ones in this list: on a long used board nearly all are closed.
+ */
+export function openHelpers<T extends Row>(nodes: T[]): T[] {
+  const above = new Set<string>()
+  const found: T[] = []
+  for (let i = nodes.length - 1; i >= 0; i--) {
+    const x = nodes[i]
+    if (x.observed && (!x.archived || above.has(x.id))) {
+      found.push(x)
+      if (x.parent) {
+        above.add(x.parent)
+      }
+    }
+  }
+  return found.toReversed()
+}
+
 /** Those of them still working: a reload now would cut these off. */
 export function workingHelpers<T extends Row>(nodes: T[], n: Pick<Chat, 'id'>): T[] {
   return sessionHelpers(nodes, n).filter((x) => x.state === 'Working' && !x.archived && !x.retired)
@@ -36,10 +55,21 @@ export function batchWorkingHelpers(index: BoardIndex, n: Pick<Chat, 'id'>): Cha
   let working = batches.get(index)
   if (!working) {
     batches.set(index, (working = new Map()))
+    // Only what is at work and whom it lives under can matter: on a long used board that is a handful
+    // of tens of thousands. An id that stands there twice, in a damaged record, leads up two ways.
+    const near = new Set<string>()
+    const first = index.twice.map((x) => index.byId.get(x.id)!)
+    for (const x of [...index.helping, ...index.twice, ...first]) {
+      near.add(x.id)
+      for (let up = index.byId.get(x.parent ?? ''); up && !near.has(up.id);) {
+        near.add(up.id)
+        up = index.byId.get(up.parent ?? '')
+      }
+    }
     // For each agent, the agents it lives inside so far: sessionHelpers' `inside`, turned round.
     const insideOf = new Map<string, Set<string>>()
     for (const x of index.observed) {
-      if (!x.parent) {
+      if (!x.parent || !near.has(x.id)) {
         continue
       }
       const above = new Set(insideOf.get(x.parent)).add(x.parent)

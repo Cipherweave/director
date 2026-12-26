@@ -11,13 +11,19 @@ export class BoardIndex {
   readonly rowOn = new Map<Chat, string | undefined>()
   readonly rowsByAgent = new Map<string, MapCheck[]>()
   readonly byId = new Map<string, Chat>()
+  /** Under each agent whoever is not put away; one that was removed may still run a command. */
   readonly children = new Map<string, Chat[]>()
+  /** Whoever has or had an agent of its own under it. */
+  readonly parents = new Set<string>()
   readonly active: Chat[] = []
+  /** The helpers inside a chat that are at work. */
+  readonly helping: Chat[] = []
   readonly observed: Chat[] = []
+  /** Whoever has the id of one before it. */
+  readonly twice: Chat[] = []
   readonly liveChildren = new Map<string, Chat[]>()
   readonly archivedResults = new Map<string, Chat[]>()
   readonly asking: Chat[] = []
-  readonly names = new Map<string, Chat[]>()
   readonly owners = new Map<MapArea, Map<MapCheck, Chat | undefined>>()
   readonly marks = new Map<MapCheck, ItemMark>()
   readonly working = new Map<string, boolean>()
@@ -26,46 +32,51 @@ export class BoardIndex {
   readonly ancestors = new Map<Chat, Map<string, boolean>>()
   constructor(readonly board: Board) {
     for (const n of board.nodes) {
+      const { parent } = n
       if (!this.byId.has(n.id)) {
         this.byId.set(n.id, n)
+      } else {
+        this.twice.push(n)
       }
       if (n.observed) {
         this.observed.push(n)
       }
-      if (n.parent && !n.archived && !n.removed) {
-        const live = this.liveChildren.get(n.parent) ?? []
+      if (n.observed && n.state === 'Working' && !n.archived && !n.retired) {
+        this.helping.push(n)
+      }
+      if (parent && !n.helper && !n.observed && !n.removed) {
+        this.parents.add(parent)
+      }
+      if (parent && !n.archived && !n.removed) {
+        const live = this.liveChildren.get(parent) ?? []
         live.push(n)
-        this.liveChildren.set(n.parent, live)
+        this.liveChildren.set(parent, live)
       }
       if (
-        n.parent &&
+        parent &&
         n.archived &&
-        !n.removed &&
         n.result &&
         // Stopped, paused or failed it stays listed until its hand-in is told: it may be held.
-        (n.state === 'Done' ||
-          (!!n.result.handed &&
-            n.result.finishedAt !== undefined &&
-            !n.result.seen?.includes(n.parent) &&
-            !n.result.finishedSeen?.includes(n.parent)) ||
-          // So does one whose answer still waited (team-note.ts).
-          waited(n, n.parent)) &&
+        ((!n.removed &&
+          (n.state === 'Done' ||
+            (!!n.result.handed &&
+              n.result.finishedAt !== undefined &&
+              !n.result.seen?.includes(parent) &&
+              !n.result.finishedSeen?.includes(parent)))) ||
+          // So does one whose answer still waited (team-note.ts), also when it was removed.
+          waited(n, parent)) &&
         !n.helper &&
         !n.observed
       ) {
-        const results = this.archivedResults.get(n.parent) ?? []
+        const results = this.archivedResults.get(parent) ?? []
         results.push(n)
-        this.archivedResults.set(n.parent, results)
+        this.archivedResults.set(parent, results)
       }
-      if (n.parent) {
-        const children = this.children.get(n.parent) ?? []
+      if (parent && !n.archived) {
+        const children = this.children.get(parent) ?? []
         children.push(n)
-        this.children.set(n.parent, children)
+        this.children.set(parent, children)
       }
-      const name = n.name?.toLowerCase() ?? ''
-      const named = this.names.get(name) ?? []
-      named.push(n)
-      this.names.set(name, named)
       if (!n.archived && !n.removed) {
         if (!this.aliveById.has(n.id)) {
           this.aliveById.set(n.id, n)
@@ -104,6 +115,8 @@ export function readBoard<T>(_board: Board, read: () => T): T {
 export function rememberSnapshot(_board: Board) {
   return false
 }
+/** The index of the batch that is being read now, if any. */
+export const readingIndex = (board: Board) => reading.get(board)
 export const boardNow = (board: Board) => reading.get(board)?.now ?? Date.now()
 /** One synchronous read batch shares its index; mutations between batches cannot leave stale facts. */
 export function readBoardFacts<T>(board: Board, read: (index: BoardIndex) => T): T {

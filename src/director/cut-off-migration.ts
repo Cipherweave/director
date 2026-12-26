@@ -8,7 +8,9 @@ const TAIL = 'Check what each one left behind before you start it again.'
 
 /** Old queues have display names, so do not guess when a real agent has the app's name. */
 export function separateCutOff(n: Chat, nodes: Chat[]) {
-  if (nodes.some((x) => x.name === 'Director app')) {
+  // Looked for first: a board can have tens of thousands of agents, and hardly any such message.
+  const old = [...(n.queued ?? []), n.outgoing].some((entry) => entry?.from === 'Director app')
+  if (!old || nodes.some((x) => x.name === 'Director app')) {
     return
   }
   const split = <T extends { from: string; text: string }>(entry: T): T | undefined => {

@@ -6,6 +6,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { open, rm, stat } from 'node:fs/promises'
 import { apply, changes, copyOf, type Step } from './state-changes'
+import { passOver } from './settled'
 import { heldFile, replaceFile } from './file-writer'
 
 type Dict = Record<string, unknown>
@@ -107,7 +108,8 @@ export function journal(
     every = 30 * 60_000,
     clocks = 60_000,
     again = 60_000,
-    failed
+    failed,
+    later
   }: {
     least?: number
     every?: number
@@ -115,8 +117,11 @@ export function journal(
     again?: number
     /** A whole store that was only due could not be written; everything is in the small file. */
     failed?: (error: unknown) => void
+    /** Asks for one more save: this one passed over agents that are long over. */
+    later?: () => void
   } = {}
 ) {
+  const pass = later && passOver(later)
   /** What is on disk, or on its way there with `owing`. */
   let kept: Dict = {}
   /** The store the small file belongs to; none before the first whole save and after a failed one. */
@@ -192,11 +197,11 @@ export function journal(
     misses = 0
   }
   /** Takes over the state of this moment; what is new in it waits in `owing`. */
-  function take(now: Dict) {
+  function take(now: Dict, all = false) {
     // Should this fail half way, the steps so far are lost: only a whole save is right then.
     const before = store
     store = undefined
-    const steps = changes(kept, now)
+    const steps = changes(kept, now, pass?.next(all || !before))
     if (steps.length) {
       owing += `${JSON.stringify(steps)}\n`
       real ||= !steps.every(isClock)
@@ -235,7 +240,7 @@ export function journal(
     },
     /** At a clean end the store alone holds everything: an older version can open it. */
     async end(last: unknown) {
-      take(last as Dict)
+      take(last as Dict, true)
       if (store && owing) {
         // First what is quick: Windows may end the app in the middle of the whole save.
         await append().catch(() => undefined)

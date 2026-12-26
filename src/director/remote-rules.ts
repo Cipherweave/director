@@ -79,17 +79,20 @@ export function cleanCommand(raw: unknown, phone = false): Command {
   }
   return clean
 }
-const NODE = `id parent name label agent model context line state start end steps kept closing
+const NODE = new Set(
+  `id parent name label agent model context line state start end steps kept closing
 background retired archived question helper attached stopped waitsFor worked workingSince pane
 session workspace remote command output item lights folder interactive mapUnavailable terminalIssue
 ready undelivered reported result event askedAt newsSince typedAt exact trouble reopened run history
 idleSince away reloading conversation connectors restored held coming rest cut workingItem messages
 effort heard wake health progress reloadError observed removed alerts writing completedTurn tasks depth
 swapped spent pending screen step`.split(/\s+/)
+)
 function cleanNode(n: Chat): Chat {
   const copy: Record<string, unknown> = {}
-  for (const key of NODE) {
-    if (Object.hasOwn(n, key)) {
+  // What it has is far less than what it may have, and a board can hold tens of thousands.
+  for (const key of Object.keys(n)) {
+    if (NODE.has(key)) {
       copy[key] = n[key as keyof Chat]
     }
   }
@@ -168,15 +171,26 @@ export function newestOf(board: View['board']): View['board'] {
   const kept = new Set<Chat>()
   // Whom a section belongs to, and whom an open row waits for by name (wait-for.ts): else the other
   // computer takes that name for a person who is asked.
-  const byName = new Map(nodes.map((n) => [n.name.trim().toLowerCase(), n]))
+  const waited = new Set<string>()
   const named = new Set<Chat | undefined>()
   for (const area of board.areas) {
     named.add(byId.get(area.manager ?? ''))
     for (const c of area.checks) {
       if (c.state !== 'done' && c.waits?.includes(':')) {
-        named.add(byName.get(c.waits.split(':', 1)[0].trim().toLowerCase()))
+        waited.add(c.waits.split(':', 1)[0].trim().toLowerCase())
       }
     }
+  }
+  if (waited.size) {
+    // Of several with one name the last one.
+    const byName = new Map<string, Chat>()
+    for (const n of nodes) {
+      const name = n.name.trim().toLowerCase()
+      if (waited.has(name)) {
+        byName.set(name, n)
+      }
+    }
+    byName.forEach((n) => named.add(n))
   }
   nodes.forEach((n, i) => {
     let next: Chat | undefined = i >= from || !n.archived || named.has(n) ? n : undefined

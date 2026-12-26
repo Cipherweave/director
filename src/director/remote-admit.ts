@@ -120,7 +120,10 @@ export type Share = {
   rights: Rights
   /** The person asked for a phone to be let in: only then does the page for it exist. */
   phone?: boolean
+  /** What the guests see; none while nobody is there. */
   view?: View
+  /** Makes it as of now, for whoever comes next. */
+  make?: () => View
   /** The one link that lets a new device in: used once, gone after ten minutes. */
   link?: { secret: string; made: Moment; used: boolean; confirm: boolean; write: boolean }
   /** Phones that may come back by themselves while this share is on. */
@@ -387,6 +390,15 @@ export function sendPhone(share: Share, c: Conn) {
 }
 /** The newest view of a shared Director goes to its guests, at most a few times a second. */
 export function publishView(share: Share | undefined, view: () => View, open: Map<string, Share>) {
+  if (share) {
+    share.make = view
+    // Going through a board of tens of thousands of agents several times a second, for nobody.
+    if (![...share.conns].some((c) => c.live)) {
+      share.view = undefined
+      share.stale = false
+      return
+    }
+  }
   if (!share || share.timer) {
     if (share) {
       share.stale = true

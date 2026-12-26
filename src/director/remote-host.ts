@@ -172,6 +172,12 @@ export function remoteHost(hooks: Hooks, safe?: Safe, relay = () => '') {
       }
     }
     c.live = true
+    try {
+      share.view ??= share.make?.()
+    } catch (error) {
+      // It is let in all the same; the next change makes the view again.
+      hooks.audit(`remote: the view could not be made: ${error}`)
+    }
     wanted(c)
     clearTimeout(c.timer)
     const rights = rightsOf(share, c)

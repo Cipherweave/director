@@ -36,8 +36,8 @@ export function retire(view: View, n: Chat, update: () => void) {
     update()
   }, 580)
 }
-export function releaseChildren(view: View, n: Chat, update: () => void) {
-  for (const x of sessionHelpers(view.board.nodes, n)) {
+export function releaseChildren(view: View, n: Chat, update: () => void, nodes = view.board.nodes) {
+  for (const x of sessionHelpers(nodes, n)) {
     if (!x.archived) {
       x.state = 'Stopped'
       retire(view, x, update)

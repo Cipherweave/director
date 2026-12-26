@@ -66,8 +66,11 @@ function same(old: unknown, now: unknown): boolean {
   return true
 }
 
-/** Makes `old` equal to `now` and returns the steps that did it. */
-export function changes(old: Dict, now: Dict) {
+/**
+ * Makes `old` equal to `now` and returns the steps that did it. An entry that `pass` takes for
+ * settled, before and now, is not looked into: a later comparison without it finds what changed.
+ */
+export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
   const steps: Step[] = []
   /** Where it looks now: one list for the whole way, copied only when something is new there. */
   const place: Key[] = []
@@ -128,7 +131,9 @@ export function changes(old: Dict, now: Dict) {
     // Agents and items have names: each is compared with itself, and new ones come at the end.
     let from = 0
     for (; from < named; from++) {
-      inside(before, from, next[from])
+      if (!(pass?.(next[from]) && pass(before[from]))) {
+        inside(before, from, next[from])
+      }
     }
     while (from < both && same(before[from], next[from])) {
       from++

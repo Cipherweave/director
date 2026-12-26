@@ -41,10 +41,11 @@ export function sessions(
   const replies = new Map<string, (yes: boolean) => void>()
   const preparing = new Map<string, (e: Event) => void>()
   const swaps = new Map<string, (reason?: string) => void>()
-  function close(n: Chat) {
+  /** `helpers`: where to look for what lives inside it; whoever closes many looks once for all. */
+  function close(n: Chat, helpers?: Chat[]) {
     cancelStart(n)
     n.deferred = unsentStart(n)
-    releaseChildren(view, n, update)
+    releaseChildren(view, n, update, helpers)
     Object.assign(n, { screen: undefined, ready: false, connectors: undefined })
     if (n.outgoing && !n.deferred) {
       n.queued = backInQueue(n)

@@ -539,6 +539,18 @@ describe('host and guest over TLS', () => {
     expect(t.left).toEqual(['view', 'full', expect.stringContaining('remote:')])
     await expect(g.send({ action: 'send', id: 'n1', text: 'x' })).rejects.toThrow()
   })
+  it('lets a guest in also when its view cannot be made at that moment', async () => {
+    const t = start()
+    const link = await t.share({ force: true, write: true })
+    t.host.publish('run-1', () => {
+      throw new Error('no view now')
+    })
+    const g = t.guest(link)
+    await until(() => g.info.state === 'live')
+    expect(g.seen.views).toHaveLength(0)
+    t.host.publish('run-1', () => view({ folder: '/later' }))
+    await until(() => g.seen.views.at(-1)?.folder === '/later')
+  })
   it('comes back after a dropped connection without a new link', async () => {
     const t = start()
     const link = await t.share({ force: true, write: true })

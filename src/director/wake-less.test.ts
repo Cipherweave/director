@@ -4,6 +4,7 @@ import { expect, it } from 'vitest'
 import { keepAnswer, keepHandedIn, troubled } from './answer'
 import { PERSON } from './handover-data'
 import { check, waiting } from './receipts'
+import { teamOne } from './team'
 import { WAIT } from './team-note'
 import { turnHooks } from './turn-hooks'
 import { pendingFor } from './wake-idle'
@@ -338,6 +339,64 @@ it('what a helper said is told when it is stopped while that waits, all of it an
   expect(woken(t0 + SOON + 7000)).toBeUndefined()
   const f = { hook_event_name: 'UserPromptSubmit', delivered: (cb) => cb(true) } as Hook
   expect(turnHooks(world(m, h).board, m).start(f) ?? '').not.toContain('Tray')
+})
+
+/** What worker-remove.ts leaves behind. */
+const taken = { state: 'Stopped', archived: true, kept: false, removed: true } as const
+
+it('what a manager said is told when it is removed while that waits, all of it and once', async () => {
+  const d = manager('Chief', { parent: null, ...first(PERSON) })
+  const m = manager('Bakery', { parent: 'Chief', ...first('Chief') })
+  // Closed long ago, read by the manager and never by the one above.
+  const old = Array.from({ length: 40 }, (_, i) =>
+    chat(`Old ${i}`, 'Bakery', {
+      state: 'Done',
+      archived: true,
+      result: { text: `Old bread ${i}`, at: t0 - 1e6 + i, seen: ['Bakery'] }
+    })
+  )
+  const w = world(d, m, job('Bakery'), ...old)
+  m.result = { text: 'The order.', at: t0 - 1e6, seen: ['Chief'] }
+  const long = `Cake is ready. ${'All of them are iced. '.repeat(60)}And this is the end.`
+  keepAnswer(m, 'Bread is ready.', t0)
+  keepAnswer(m, long, t0 + 5000)
+  expect(pendingFor(w.board, d, t0 + SOON + 5000)).toBeUndefined()
+  Object.assign(m, taken)
+  const pending = pendingFor(w.board, d, t0 + SOON + 6000)!
+  expect(pending.text.split('\n- ')).toHaveLength(3)
+  expect(pending.text).toContain('Bread is ready.')
+  expect(pending.text).toContain('Cake is ready.')
+  expect(pending.text).not.toMatch(/Old bread|not handed in|finished/)
+  // The command the notice names shows all of it.
+  const full = await teamOne(w.board, d, 'Bakery', '/')
+  expect(full.result?.answer).toBe(long)
+  expect(full.earlier?.map((a) => a.answer)).toEqual(['Bread is ready.'])
+  pending.sent(t0 + SOON + 6000)
+  expect(pendingFor(w.board, d, t0 + SOON + 7000)).toBeUndefined()
+})
+
+it('the name of one that handed in is not taken over by one that was removed later', async () => {
+  const d = manager('Chief', { parent: null, ...first(PERSON) })
+  const done = chat('Map', 'Chief', { state: 'Done', archived: true })
+  done.result = { text: 'The map is drawn.', at: t0 }
+  const later = { ...manager('Map', { parent: 'Chief' }), id: 'second map', ...taken }
+  later.result = { text: 'Not what was asked for.', at: t0 + 5000 }
+  const { board } = world(d, done, later)
+  expect((await teamOne(board, d, 'Map', '/')).result?.answer).toBe('The map is drawn.')
+})
+
+it('of a manager removed with nothing waiting, or from before this rule, nothing comes up', () => {
+  const d = manager('Chief', { parent: null, ...first(PERSON) })
+  const read = manager('Bakery', { parent: 'Chief', ...first('Chief') })
+  const before = manager('Mill', { parent: 'Chief', ...first('Chief') })
+  const w = world(d, read, before, job('Bakery'), job('Mill'))
+  keepAnswer(read, 'Bread is ready.', t0)
+  read.result!.seen = ['Chief']
+  keepAnswer(before, 'Flour is ready.', t0)
+  delete before.result!.alone
+  Object.assign(read, taken)
+  Object.assign(before, taken)
+  expect(pendingFor(w.board, d, t0 + SOON)).toBeUndefined()
 })
 
 it('nothing old comes up again of a helper stopped by hand', () => {

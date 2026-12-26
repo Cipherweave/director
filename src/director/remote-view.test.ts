@@ -72,6 +72,36 @@ it('sends a large view packed and once; a change after it is a few letters', asy
   expect(plain(two.seen())).toEqual(plain(view()))
   expect(one.sent).toHaveLength(2)
 })
+it('makes no view while nobody is connected, and the newest one for who comes next', async () => {
+  const share = shared()
+  const open = new Map([['s', share]])
+  const full = workingTeam()
+  const view = vi.fn(() => cleanView(full))
+  for (let i = 0; i < 20; i++) {
+    publishView(share, view, open)
+  }
+  expect(view).not.toHaveBeenCalled()
+  expect(share.timer).toBeUndefined()
+  full.board.nodes[3].name = 'Newest name'
+  // As remote-host.ts does it for one that joins.
+  const one = computer(share)
+  share.view ??= share.make?.()
+  tellView(share, one.c)
+  await until(() => one.seen())
+  expect(plain(one.seen())).toEqual(plain(cleanView(full)))
+  full.board.nodes[3].name = 'Newer still'
+  publishView(share, view, open)
+  await until(() => one.seen()?.board.nodes[3].name === 'Newer still')
+  // The last one leaves: what was made for it is let go, and nothing goes on for nobody.
+  const made = view.mock.calls.length
+  share.conns.delete(one.c)
+  publishView(share, view, open)
+  await new Promise((r) => setTimeout(r, 200))
+  publishView(share, view, open)
+  expect(view.mock.calls.length).toBe(made)
+  expect(share.view).toBeUndefined()
+})
+
 it('tells a slow computer nothing until it can take it, and then all in one', async () => {
   const share = shared()
   const slow = computer(share)

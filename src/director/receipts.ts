@@ -5,6 +5,7 @@
 import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { createInterface } from 'node:readline'
+import { readBoardFacts } from './board-index'
 import { markRead, rows, type Marks } from './team-note'
 import { isParent } from './wake-idle'
 import type { Board, Chat } from './shared'
@@ -236,16 +237,22 @@ export function keeper(
     last = now
     try {
       let changed = false
-      for (const n of board().nodes.slice()) {
-        if (n.archived || n.removed || n.helper || n.observed || !isParent(board(), n)) {
-          continue
-        }
+      const parents = () =>
+        readBoardFacts(board(), (index) =>
+          index.active.filter((n) => !n.helper && !n.observed && isParent(board(), n))
+        )
+      for (const n of parents()) {
         const file = n.owed?.length ? await path(n).catch(() => undefined) : undefined
         if (file) {
           changed = (await check(board(), n, file, now)) || changed
         }
-        changed = waiting(board(), n, now) || changed
       }
+      // All in one go: each by itself read the whole board anew.
+      readBoardFacts(board(), () => {
+        for (const n of parents()) {
+          changed = waiting(board(), n, now) || changed
+        }
+      })
       if (changed) {
         update()
       }

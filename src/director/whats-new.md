@@ -1,10 +1,9 @@
-1.4.0
+1.4.1
 
-- The app is called Director everywhere now: in its windows, menus, messages and files. Your agents, chats, checklist and settings stay as they are. The credit to Orca, which Director is built on, stays in the README, and so does the licence of its makers.
-- On Windows, Director can be installed again after it was uninstalled. From this version on, an install that broke off can simply be run again. Files of older versions no longer pile up in the app folder.
-- Reading back in Terminal: your line stays at the top when the window gets narrower, also while the program is busy drawing.
-- Your agents are disturbed less often. What an agent says while its own work still goes on now waits for the next turn of the agent above, 3 minutes at most. Handed-in work, questions, replies, and anything that sounds blocked or failed still arrive at once.
-- When you work on two computers, hiding a window or changing the tab on one of them no longer disturbs a message that is just being typed into Codex.
-- In wide windows the words of a chat no longer stand a few pixels beside the text box.
-- A laptop with this version can also open a Director with more than 20,000 agents when the computer it runs on still has 1.2.0 or 1.3.0.
-- Update the computer you work on and the one you connect to in any order: 1.3.1 and 1.4.0 work together.
+- With a very long list of agents the app no longer stops for a second or two while your agents work. In our test with 21,600 agents on a busy computer the longest stop went from 2 seconds to half a second.
+- A shared Director no longer prepares its view several times a second while no other device is connected.
+- Closing the app with that many agents takes about 4 seconds instead of 40.
+- Starting with that many agents no longer takes over half a minute, which happened when no agent was called "Director app".
+- When you remove a manager by hand, a report that was still waiting now reaches the agent above.
+- The licences of the two fonts Director uses are now included.
+- Update the computer you work on and the one you connect to in any order: 1.4.0 and 1.4.1 work together.

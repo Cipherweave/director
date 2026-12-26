@@ -14,7 +14,7 @@ import { holdQueued, notSent, rewrite, unqueue } from './queue'
 import { sleepers, wake } from './resume'
 import { noteCutOff } from './cut-off'
 import { attachChat } from './attach'
-import { helpersText, reloadGate, workingHelpers } from './reload-wait'
+import { helpersText, openHelpers, reloadGate, workingHelpers } from './reload-wait'
 import { chooseFolder, about } from './setup'
 import { discover, portable } from './runtime'
 import { lookAgain } from './comeback'
@@ -313,8 +313,10 @@ export function controller(
     open.delete(view)
     jobs.stop()
     host.reconnect.drop()
+    // Searching the whole board for each of its agents took most of a minute on a long used one.
+    const helpers = openHelpers(view.board.nodes)
     for (const n of view.board.nodes) {
-      host.close(n)
+      host.close(n, helpers)
       n.restored = true
     }
   }
