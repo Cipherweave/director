@@ -22,7 +22,6 @@ async function open(place?: () => Promise<void>) {
     () => false,
     () => {},
     'claude',
-    false,
     { command: async () => chat.row, taken: async () => chat.taken, place }
   )
   let clock = 0

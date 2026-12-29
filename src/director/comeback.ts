@@ -1,5 +1,5 @@
 // Opening the app brings every agent back with its own chat, whatever way the app ended. It sends
-// nothing: only one that was cut off in the middle of its work is told to go on, once. What the
+// nothing: each rests until somebody writes to it. What the
 // person paused stays paused except for each tab’s Director. The shown Director comes first.
 import { existsSync } from 'node:fs'
 import { capacityNow } from './capacity'
@@ -30,7 +30,8 @@ const real: Clock = {
 export function expectAll(view: View) {
   const director = view.board.nodes[0]
   if (director && !director.parent && !director.archived && !director.removed) {
-    director.held = undefined
+    // One whose first words never went in waits for the person (setup.ts).
+    director.held = (director.held && !!director.deferred?.text) || undefined
     if (!director.interactive && ['Idle', 'Stopped', 'Failed', 'Done'].includes(director.state)) {
       director.state = 'Paused'
     }

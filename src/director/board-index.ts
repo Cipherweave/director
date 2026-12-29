@@ -2,10 +2,6 @@ import { job } from './job-marks'
 import type { ItemMark, MapArea, MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
 
-/** It gave an answer that waits for a turn of the one above, who has not read it yet. */
-const waited = (n: Chat, parent: string) =>
-  [...(n.answers ?? []), n.result].some((a) => a?.alone && a.text && !a.seen?.includes(parent))
-
 export class BoardIndex {
   readonly now = Date.now()
   readonly aliveById = new Map<string, Chat>()
@@ -23,10 +19,11 @@ export class BoardIndex {
   /** Whoever has the id of one before it. */
   readonly twice: Chat[] = []
   readonly liveChildren = new Map<string, Chat[]>()
-  readonly archivedResults = new Map<string, Chat[]>()
   readonly asking: Chat[] = []
   readonly owners = new Map<MapArea, Map<MapCheck, Chat | undefined>>()
   readonly marks = new Map<MapCheck, ItemMark>()
+  /** The rows each agent is on now, made when first asked for (waits-for.ts). */
+  doing?: Map<Chat, MapCheck[]>
   readonly working = new Map<string, boolean>()
   readonly latest = new Map<Chat, string | undefined>()
   latestReady = false
@@ -52,26 +49,6 @@ export class BoardIndex {
         const live = this.liveChildren.get(parent) ?? []
         live.push(n)
         this.liveChildren.set(parent, live)
-      }
-      if (
-        parent &&
-        n.archived &&
-        n.result &&
-        // Stopped, paused or failed it stays listed until its hand-in is told: it may be held.
-        ((!n.removed &&
-          (n.state === 'Done' ||
-            (!!n.result.handed &&
-              n.result.finishedAt !== undefined &&
-              !n.result.seen?.includes(parent) &&
-              !n.result.finishedSeen?.includes(parent)))) ||
-          // So does one whose answer still waited (team-note.ts), also when it was removed.
-          waited(n, parent)) &&
-        !n.helper &&
-        !n.observed
-      ) {
-        const results = this.archivedResults.get(parent) ?? []
-        results.push(n)
-        this.archivedResults.set(parent, results)
       }
       if (parent && !n.archived) {
         const children = this.children.get(parent) ?? []

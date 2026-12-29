@@ -1,35 +1,22 @@
+import { randomUUID } from 'node:crypto'
 import { shell } from 'electron'
 import type { Chat, Command, View } from './shared'
 import type { sessions } from './sessions'
-import { makeChat } from './workers'
 import { approval, finishedHelper } from './optimize-policy'
 import { observeComputer, trimDisk, updates, type UpdateFile } from './optimize-read'
 import { conclusion, facts, suggestions, trimPossible, type Plan } from './optimize-report'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-export function optimizer(
-  view: View,
-  host: ReturnType<typeof sessions>,
-  update: () => void,
-  eligible: (n: Chat, delay: number) => boolean
-) {
+export function optimizer(view: View, host: ReturnType<typeof sessions>, update: () => void) {
   let files: UpdateFile[] = []
   const finishedAt = new Map<string, number | undefined>()
   const current = (plan: Plan) => view.plan === plan && !plan.done
-  const canClose = (n: Chat) => finishedHelper(view, n) && eligible(n, 0) && host.active(n.id)
+  const canClose = (n: Chat) => finishedHelper(view, n) && host.active(n.id) && !host.changing(n.id)
   function step(plan: Plan, line: string, done = false) {
     plan.step = line
     plan.done = done
     if (done) {
       plan.ready = false
-    }
-    const speed = view.board.nodes.find((n) => n.id === plan.id)
-    if (speed) {
-      speed.line = line
-      if (done) {
-        speed.state = 'Done'
-        speed.end = Date.now()
-      }
     }
     update()
   }
@@ -102,22 +89,18 @@ export function optimizer(
     if (view.plan && !view.plan.done) {
       return
     }
-    const director = view.board.nodes[0]
-    if (!director) {
+    if (!view.board.nodes.length) {
       return
     }
-    const speed = makeChat('Speed', director.agent, 'Local', director)
-    speed.state = 'Working'
-    speed.helper = 'Speed'
-    view.board.nodes.push(speed)
     const plan: Plan = {
-      id: speed.id,
+      id: randomUUID(),
       step: 'Checking resources',
       ready: false,
       eligible: [],
       readings: []
     }
     view.plan = plan
+    update()
     void check(plan).catch(() => {
       if (current(plan)) {
         step(plan, 'Could not read the computer. Try again.', true)

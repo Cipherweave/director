@@ -21,6 +21,7 @@ import {
   stopProgram
 } from './runtime'
 import type { Program } from './shared'
+import { patience } from './start-aside'
 import { linuxFolder } from './ubuntu'
 
 const runners = new Map<string, GuestRunner>()
@@ -146,13 +147,13 @@ export async function askProgram(
   return new Promise<{ stdout: string; stderr: string }>((resolve) => {
     const said = { stdout: '', stderr: '' }
     const finish = () => {
-      clearTimeout(timer)
+      enough()
       resolve(said)
     }
-    const timer = setTimeout(() => {
+    const enough = patience(child, timeoutMs, () => {
       stopProgram(child)
       finish()
-    }, timeoutMs)
+    })
     for (const key of ['stdout', 'stderr'] as const) {
       child[key].on('data', (d) => {
         said[key] = (said[key] + d).slice(0, 1 << 20)

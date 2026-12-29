@@ -2,7 +2,8 @@
 // (`codex exec`, `claude -p`), tasks that detached from it, and its own background tasks.
 import type { Frame } from './frame'
 import { step } from './activity'
-import { plainName, type calls } from './calls'
+import { beforeSecret, masked } from './masked'
+import { plainName, telling, UNKNOWN, type Call, type calls } from './calls'
 
 export type Job = {
   pid: number
@@ -51,8 +52,6 @@ function modelArg(args: string[]) {
     }
   }
 }
-/** Keys and tokens on a command line never reach the map or the saved board. */
-const masked = (text: string) => text.replace(/[\w+/=-]{24,}/g, '…')
 /** The task a worker was given: its longest argument that reads as a sentence. */
 function prompt(args: string[]) {
   const text = args.filter((a) => !a.startsWith('-') && /\s/.test(a.trim()) && !assigned(a))
@@ -86,16 +85,19 @@ function parse(cmd: string) {
   }
   return { prog: base(w[i]), rest: w.slice(i + 1) }
 }
+/** What the map may show of it. Cut before it is taken apart: later nobody sees any more what follows what. */
+const shown = (job: Job) => parse(beforeSecret(job.cmd))
 /** `codex exec` and `claude -p`: another AI program doing a job by itself. */
 export function worker(job: Job): Described | undefined {
   const { prog, rest } = parse(job.cmd)
+  const { rest: seen } = shown(job)
   if (prog === 'codex' && rest.includes('exec')) {
     return {
       name: 'GPT worker',
       kind: 'worker',
       agent: 'codex',
-      model: modelArg(rest),
-      about: prompt(rest)
+      model: modelArg(seen),
+      about: prompt(seen)
     }
   }
   if (prog === 'claude' && (rest.includes('-p') || rest.includes('--print'))) {
@@ -103,8 +105,8 @@ export function worker(job: Job): Described | undefined {
       name: 'Claude worker',
       kind: 'worker',
       agent: 'claude',
-      model: modelArg(rest),
-      about: prompt(rest)
+      model: modelArg(seen),
+      about: prompt(seen)
     }
   }
 }
@@ -114,26 +116,72 @@ export function describe(job: Job): Described | undefined {
   if (found) {
     return found
   }
-  const { prog, rest } = parse(job.cmd)
+  const { prog } = parse(job.cmd)
   if (!prog || DAEMONS.test(prog) || !(job.top || (job.child && SHELLS.test(prog)))) {
     return
   }
-  if (SHELLS.test(prog)) {
-    const text = inner(rest) || rest.filter((x) => !x.startsWith('-')).join(' ')
-    return {
-      name: plainName(text),
-      kind: 'task',
-      about: short(text)
-    }
-  }
+  const seen = shown(job)
+  const text = SHELLS.test(seen.prog)
+    ? inner(seen.rest) || seen.rest.filter((x) => !x.startsWith('-')).join(' ')
+    : [seen.prog, ...seen.rest].join(' ').trim()
   return {
-    name: plainName([prog, ...rest].join(' ')),
+    name: plainName(text),
     kind: 'task',
-    about: short([prog, ...rest].join(' '))
+    // Nothing at all when a secret stands before the program: what is set beside it may be one too.
+    about: short(text)
   }
 }
 
+/** What Codex puts around a command that may not touch everything. */
+const SANDBOX = /^(?:codex-linux-sandbox|bwrap)$/
+/**
+ * Codex's processes as those of any program: `child` is what it started for a command, without its
+ * launcher and its sandbox around it.
+ */
+function ofCodex(list: Job[]): Job[] {
+  const prog = (j: Job) => parse(j.cmd).prog
+  const launchers = new Set(
+    list.filter((j) => j.child && prog(j) === 'codex' && !worker(j)).map((j) => j.pid)
+  )
+  const started = new Set<number>()
+  for (const j of list) {
+    if ((j.child && !launchers.has(j.pid)) || launchers.has(j.ppid ?? -1)) {
+      let inside: Job | undefined = j
+      for (let n = 0; inside && SANDBOX.test(prog(inside)) && n < 8; n++) {
+        const { pid }: Job = inside
+        inside = list.find((x) => x.ppid === pid)
+      }
+      if (inside) {
+        started.add(inside.pid)
+      }
+    }
+  }
+  return list
+    .filter((j) => !launchers.has(j.pid) && !SANDBOX.test(prog(j)))
+    .map((j) => ({ ...j, child: started.has(j.pid) }))
+}
+
+/** The file of a script. Any other word a process was given may be the value of a variable, a key. */
+const SCRIPT = /^[\w.-]{1,40}\.(?:[cm]?[jt]s|py|sh|rb|go|pl|ps1)$/
+/** A command that calls its program by a variable says no name: then the process does. */
+function ranName(name: string, cmd: string) {
+  if (name !== UNKNOWN) {
+    return name
+  }
+  const said = plainName(cmd)
+  if (!said.startsWith('Run ')) {
+    return said
+  }
+  // Only its program and the file right after the program's settings: what follows was given to it.
+  const [program = '', ...rest] = words(cmd)
+  const file = base(rest.find((w) => !/^-./.test(w)))
+  const shown = SCRIPT.test(file) ? file : base(program)
+  return /^[\w.-]{2,32}$/.test(shown) ? `Run ${shown}` : UNKNOWN
+}
+
 const GRACE = 2000
+/** Codex tells no end of a command it left running, and no command that runs on is asked for as such. */
+const LEFT = 10000
 /**
  * Follows the processes a session reports and returns the frames to apply to the map.
  *  - `codex exec` / `claude -p` anywhere below the session: a row at once.
@@ -141,16 +189,30 @@ const GRACE = 2000
  *    Anything else that happens to run below the session is not something the agent started.
  *  - a shell the program started during a tool call that is still alive after every tool call
  *    ended: the program's own background task. A command still in the foreground never shows.
+ *  - with `codex`: any command that has run for ten seconds.
  * A row leaves when its process ends. `quiet` = no shell tool call is open right now.
  */
-export function jobs(known?: ReturnType<typeof calls>) {
+export function jobs(known?: ReturnType<typeof calls>, codex = false) {
   const live = new Map<string, Described & { line: string }>()
   // Shells the program started: whether a tool call was open then, and since when all is quiet.
   const shells = new Map<string, { tool: boolean; quiet?: number }>()
+  /** When each process was first in the list. */
+  let since = new Map<string, number>()
   let last: Job[] = []
+  /** The call each process runs for: known once, it stays until the process ends, however many follow. */
+  const bound = new Map<string, Call>()
   const key = (j: Job) => `bg-${j.pid}-${j.start ?? base(words(j.cmd)[0])}`
   return (list: Job[] | undefined, now: number, quiet = true): Frame[] => {
-    last = list ?? last
+    last = list ? (codex ? ofCodex(list) : list) : last
+    since = new Map(last.map((j) => [key(j), since.get(key(j)) ?? now]))
+    for (const k of bound.keys()) {
+      if (!since.has(k)) {
+        bound.delete(k)
+      }
+    }
+    /** Another process with such a line runs for this call: two equal commands are two rows. */
+    const taken = (c: Call, cmd: string) =>
+      last.some((x) => bound.get(key(x)) === c && String(telling(x.cmd)) === String(telling(cmd)))
     const out: Frame[] = []
     const byPid = new Map(last.map((j) => [j.pid, j]))
     const workers = new Set(last.filter((j) => worker(j)).map((j) => j.pid))
@@ -167,11 +229,9 @@ export function jobs(known?: ReturnType<typeof calls>) {
     // A worker is named by the command of the agent it runs in, when that says what it is for.
     const above = (j: Job) => {
       for (let p: Job | undefined = j, n = 0; p && n < 64; p = byPid.get(p.ppid ?? -1), n++) {
-        const call = p.child
-          ? known?.shell(p.pid, p.cmd)
-          : p.top
-            ? known?.detached(p.cmd)
-            : undefined
+        const call =
+          bound.get(key(p)) ??
+          (p.child ? known?.shell(p.pid, p.cmd) : p.top ? known?.detached(p.cmd) : undefined)
         if (call) {
           return call
         }
@@ -181,16 +241,32 @@ export function jobs(known?: ReturnType<typeof calls>) {
     const seenShells = new Set<string>()
     for (const j of last) {
       // Where the helper could not leave it out: the waiter for news is no task of the agent.
-      const found =
+      const shell =
         /^(\S*\/)?(director --director-hook wait|(ba|da)?sh -c "director --director-hook wait")$/.test(
           j.cmd
         )
           ? undefined
           : describe(j)
+      const seen = since.get(key(j)) ?? now
+      const before = bound.get(key(j))
+      const bare =
+        codex && j.child && !shell ? (before ?? known?.ran(j.cmd, seen, taken)) : undefined
+      const found =
+        shell ??
+        // As the agent wrote it: in the process a variable has already become its value, maybe a key.
+        (bare && {
+          name: ranName(bare.name, j.cmd),
+          kind: 'task' as const,
+          about: short(bare.command.trim())
+        })
       if (!found) {
         continue
       }
-      const own = j.top ? known?.detached(j.cmd) : known?.shell(j.pid, j.cmd)
+      const own =
+        bare ?? before ?? (j.top ? known?.detached(j.cmd, seen, taken) : known?.shell(j.pid, j.cmd))
+      if (own) {
+        bound.set(key(j), own)
+      }
       if (known && j.top && found.kind === 'task' && !own) {
         continue
       }
@@ -202,7 +278,9 @@ export function jobs(known?: ReturnType<typeof calls>) {
       const around = own ?? (found.kind === 'worker' ? above(j) : undefined)
       const d = {
         ...found,
-        name: around?.name ?? (found.kind === 'worker' && found.about ? found.about : found.name)
+        name: bare
+          ? found.name
+          : (around?.name ?? (found.kind === 'worker' && found.about ? found.about : found.name))
       }
       if (d.kind === 'worker' ? under(j, workers) : wraps(j)) {
         continue
@@ -215,7 +293,8 @@ export function jobs(known?: ReturnType<typeof calls>) {
           shells.set(id, s)
         }
         s.quiet = quiet ? (s.quiet ?? now) : undefined
-        if (!live.has(id) && !(s.tool && s.quiet != null && now - s.quiet >= GRACE)) {
+        const rests = s.tool && s.quiet != null && now - s.quiet >= GRACE
+        if (!live.has(id) && !rests && !(codex && now - seen >= LEFT)) {
           continue
         }
       }

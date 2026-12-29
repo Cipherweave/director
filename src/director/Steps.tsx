@@ -101,10 +101,28 @@ export function Steps({ steps, live }: { steps: Message[]; live: boolean }) {
   )
 }
 
+type Waits = NonNullable<Chat['queued']>[number]
+/** Left from before the app or the program ended: only this button sends it. */
+function Stayed({ q, send }: { q: Waits; send: () => void }) {
+  return (
+    <>
+      <span className="queued-text">
+        <small>{q.stays === 'unsure' ? 'May not have arrived' : 'Not sent'}</small>
+        <span>{q.text.trim() || q.files?.map((f) => f.name).join(', ')}</span>
+      </span>
+      <button type="button" className="queued-send" onClick={send}>
+        Send
+      </button>
+    </>
+  )
+}
+
 /** Messages that wait for the session: each can still be changed or taken back. */
 export function Queued({ node, give }: { node: Chat; give: (text: string) => void }) {
   const [editing, edit] = useState<{ at: number; text: string }>()
-  if (!node.queued?.some((q) => q.from === 'You') && !editing) {
+  // Only his own, and what stayed from before: that one nobody else would see.
+  const list = (node.queued ?? []).filter((q) => q.from === 'You' || q.stays)
+  if (!list.length && !editing) {
     return null
   }
   const hold = (at: number, yes: boolean) =>
@@ -114,8 +132,6 @@ export function Queued({ node, give }: { node: Chat; give: (text: string) => voi
       name: String(at),
       text: yes ? 'yes' : ''
     }).catch(() => {})
-  // Only his own: what other agents or the app left for it is theirs (writer.ts).
-  const list = (node.queued ?? []).filter((q) => q.from === 'You')
   const gone = editing && !list.some((q) => q.at === editing.at)
   async function save(at: number, text: string) {
     edit(undefined)
@@ -123,6 +139,9 @@ export function Queued({ node, give }: { node: Chat; give: (text: string) => voi
       hold(at, false)
       return
     }
+    await put(at, text)
+  }
+  async function put(at: number, text: string) {
     const done = await command<{ kept: boolean }>({
       action: 'requeue',
       id: node.id,
@@ -161,41 +180,43 @@ export function Queued({ node, give }: { node: Chat; give: (text: string) => voi
         <div key={q.at} className="queued-row">
           {editing?.at === q.at ? (
             field
+          ) : q.stays ? (
+            <Stayed q={q} send={() => void put(q.at, q.text)} />
           ) : (
-            <>
-              <button
-                type="button"
-                className="queued-text"
-                title="Edit"
-                onClick={() => {
-                  hold(q.at, true)
-                  edit({ at: q.at, text: q.text })
-                }}
-              >
-                <small>
-                  {node.question
-                    ? 'Waits: the agent asks you something'
-                    : node.covered
-                      ? 'Waits: something else is open in Terminal'
-                      : 'Waiting'}
-                </small>
-                <span>{q.text.trim() || q.files?.map((f) => f.name).join(', ')}</span>
-              </button>
-              <button
-                type="button"
-                className="queued-drop"
-                aria-label="Take back"
-                title="Take back"
-                onClick={() => {
-                  void command({ action: 'unqueue', id: node.id, text: String(q.at) })
-                  if (q.text.trim()) {
-                    give(q.text)
-                  }
-                }}
-              >
-                <X size={14} />
-              </button>
-            </>
+            <button
+              type="button"
+              className="queued-text"
+              title="Edit"
+              onClick={() => {
+                hold(q.at, true)
+                edit({ at: q.at, text: q.text })
+              }}
+            >
+              <small>
+                {node.question
+                  ? 'Waits: the agent asks you something'
+                  : node.covered
+                    ? 'Waits: something else is open in Terminal'
+                    : 'Waiting'}
+              </small>
+              <span>{q.text.trim() || q.files?.map((f) => f.name).join(', ')}</span>
+            </button>
+          )}
+          {editing?.at !== q.at && (
+            <button
+              type="button"
+              className="queued-drop"
+              aria-label="Take back"
+              title="Take back"
+              onClick={() => {
+                void command({ action: 'unqueue', id: node.id, text: String(q.at) })
+                if (q.text.trim()) {
+                  give(q.text)
+                }
+              }}
+            >
+              <X size={14} />
+            </button>
           )}
         </div>
       ))}

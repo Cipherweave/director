@@ -1,3 +1,4 @@
+import { keepWorkingAtClose } from './at-close'
 import { job } from './job-marks'
 import { TERMINAL, termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
@@ -26,7 +27,7 @@ import {
 import type { BrowserWindow } from 'electron'
 import { controller } from './controller'
 import { chooseFolder } from './setup'
-import { internalFolder } from './runtime'
+import { internalFolder, root } from './runtime'
 import { runs, archive } from './runs'
 import { setupTabs } from './setup-tab'
 import { automaticLimits } from './quota'
@@ -35,6 +36,8 @@ import type { Command, View } from './shared'
 import { leaveTerminal, terminalDrawn } from './terminal-feed'
 import { oneAtATime } from './one-at-a-time'
 import { windowFeed } from './window-changes'
+import { clearing, closeOld } from './old-rows'
+import { keepWarm } from './keep-warm'
 export type Entry = ReturnType<typeof controller> & TabShell
 export function workspace(
   saved: View & { others?: View[]; order?: string[] },
@@ -56,8 +59,14 @@ export function workspace(
   const selected = () => find(active) ?? list[0]
   const current = () => find(last) ?? list.find((e) => !e.view.terminal) ?? selected()
   const limits = automaticLimits(first, new Map(), preview)
+  const ended = clearing(state, () => list.map((e) => e.view), {
+    update,
+    saved: () => saver.saved(),
+    log: audit
+  })
   const add = (v: View) => {
     v.settings = settings
+    ended.now(v)
     const e: Entry = controller(v, win, update, preview, limits, () => saver.saved())
     list.push(e)
     return e
@@ -67,6 +76,10 @@ export function workspace(
   list.sort((a, b) => order.indexOf(id(a)) - order.indexOf(id(b)))
   let timer: ReturnType<typeof setTimeout> | undefined
   const saver = stateFile(state, () => stateOf(current(), list, recent, preference, active))
+  const warm = keepWarm(
+    () => settings.keepWarm !== false,
+    () => [...list.map((e) => e.view.board), saver.held()]
+  )
   const snapshot = () =>
     remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
   const feed = windowFeed(
@@ -117,6 +130,10 @@ export function workspace(
     if (!v || closed) {
       return
     }
+    await ended.open(v)
+    if (closed) {
+      return
+    }
     const e = add(v)
     pick(e)
     update()
@@ -142,6 +159,7 @@ export function workspace(
     e.shell?.stop()
     notices.delete(id(e))
     e.stop()
+    closeOld(id(e))
     if (!list.length) {
       const empty = add(replacement ?? e.view)
       pick(empty)
@@ -324,8 +342,14 @@ export function workspace(
   async function stop() {
     if (!closed) {
       closed = true
+      keepWorkingAtClose(
+        root,
+        list.map((e) => e.view)
+      )
       const saved = saveBeforeClose(saver.close)
       clearInterval(interval)
+      ended.stop()
+      warm()
       clearTimeout(timer)
       limits.stop()
       closeTabs(list)

@@ -1,3 +1,5 @@
+import type { ChildProcess } from 'node:child_process'
+
 // Native agent CLIs (chat providers, app servers) run outside terminals, under main or the agent host.
 type AgentRegistration = {
   // Only zero, one or several chats matter, so a shared process never accumulates the ids of every chat it served.
@@ -107,10 +109,14 @@ export function readAgentProcessChat(agentSessionId: string): AgentProcessChat |
 }
 
 /** A private replacement gains its visible chat identity only after verification. */
-export function chatProcess(pid: number, id: string) {
+/** `child`: a program that is only being started has no number yet, it is noted when it comes. */
+export function chatProcess(child: Pick<ChildProcess, 'pid' | 'once'>, id: string) {
   let live = true
   let release = () => {}
+  let name = id
   function identify(next: string) {
+    name = next
+    const { pid } = child
     if (!live || !pid) {
       return
     }
@@ -119,6 +125,9 @@ export function chatProcess(pid: number, id: string) {
     noteAgentProcessChat(pid, next)
   }
   identify(id)
+  if (!child.pid) {
+    child.once('spawn', () => identify(name))
+  }
   return {
     identify,
     unlink: () => {

@@ -1,25 +1,41 @@
 import type { usageScreen } from './usage-screen'
+import { codexBox } from './codex-box'
 import { terminalDialog } from './terminal-dialog'
 
 /** So long a new size waits for the message being typed. */
 const maxSizeWaitMs = 10000
+/** So long a message waits until Codex has drawn itself at the size that shows all of it. */
+const maxDrawMs = 1000
+/** And so long until it shows what was typed. */
+const maxEchoMs = 60000
+
+/** The box is made no higher, and no wider. */
+const MOST_ROWS = 600
+const WIDE = 540
 
 type Screen = ReturnType<typeof usageScreen>
 
+const rowsOf = (text: string, cols: number) =>
+  text
+    .split('\n')
+    .reduce((count, line) => count + 1 + Math.floor(line.length / Math.max(1, cols - 5)), 0)
+/**
+ * What stands in Codex's box for a text it takes in one piece: more rows than a box can show are
+ * given that way. The number is the text's own, so it proves that all of it arrived.
+ */
+const chip = (text: string) => `[Pasted Content ${Array.from(text).length} chars]`
+
 function promptBox(screen: string, expected: string) {
   const lines = screen.split('\n')
-  const start = lines.findLastIndex((line) => /^›(?:[ \u00a0]|$)/.test(line))
-  if (start === -1) {
-    return
-  }
   // A helper's task includes an empty row before its hand-in instruction.
-  let blanks = expected ? expected.split('\n').filter((s) => !s.trim()).length : 0
-  const end = lines.findIndex((s, i) => i > start && !s.trim() && blanks-- === 0)
-  if (end === -1) {
+  const blanks = expected ? expected.split('\n').filter((s) => !s.trim()).length : 0
+  const box = codexBox(lines, blanks)
+  if (!box) {
     return
   }
+  const { start, end } = box
   const outside = [...lines.slice(0, start), ...lines.slice(end)].join('\n')
-  if (terminalDialog(outside)) {
+  if (terminalDialog(outside, false)) {
     return
   }
   // Codex redraws its logo, notices and hints around the box all the time: only the box counts.
@@ -44,8 +60,10 @@ function promptEcho(screen: string, expected: string) {
     }
     const part = line.slice(2).trimEnd()
     if (i > start) {
-      if (expected[offset] === '\n') {
-        offset++
+      // Spaces at the end of a row cannot be seen on a screen.
+      const next = offset + /^ */.exec(expected.slice(offset))![0].length
+      if (expected[next] === '\n') {
+        offset = next + 1
       } else {
         if (!part || !lines[i - 1].trim()) {
           return
@@ -77,6 +95,8 @@ export function codexSubmission(
     | {
         text: string
         typed: string
+        /** In one piece: this stands in the box for it. */
+        chip?: string
         snapshot?: string
         entered: boolean
         failed: boolean
@@ -85,6 +105,8 @@ export function codexSubmission(
         touched?: boolean
         bracketed: boolean
         size?: [number, number]
+        /** Entered, and only the beginning of its turn is waited for. */
+        slow?: boolean
       }
     | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
@@ -134,8 +156,26 @@ export function codexSubmission(
   }
   function arm() {
     report('sending', 'awaiting UserPromptSubmit')
-    timeout = setTimeout(() => fail('no UserPromptSubmit in 10 seconds', false), 10000)
+    timeout = setTimeout(() => {
+      // After our Enter its box is empty, or still shows exactly our words: on a busy computer Codex
+      // takes the Enter and begins its turn far later. A second Enter could answer what it asks then.
+      const left = !!promptEcho(parser.solid(), '')
+      if (draft?.entered && allowed() && (left || ours())) {
+        record(`${left ? 'left the box' : 'still in the box'}, its turn has not begun`)
+        timeout = setTimeout(() => fail('no UserPromptSubmit in 60 seconds', false), 50000)
+        // The box was read for the last time: a new size takes nothing away any more.
+        draft.slow = true
+        if (waiting) {
+          draft.size = undefined
+          takeSize()
+        }
+      } else {
+        fail('no UserPromptSubmit in 10 seconds', false)
+      }
+    }, 10000)
   }
+  /** Our words as the box shows them. */
+  const echo = (screen: string) => promptEcho(screen, draft?.chip ?? draft?.typed ?? '')
   function paste() {
     if (!draft) {
       return
@@ -143,10 +183,10 @@ export function codexSubmission(
     clearTimeout(timeout)
     // A Codex just started reads far later. Given up on, its text still arrives in the box, with
     // nobody to send it.
-    timeout = setTimeout(() => fail('paste echo not seen in 60 seconds', false), 60000)
+    timeout = setTimeout(() => fail('paste echo not seen in 60 seconds', false), maxEchoMs)
     const remaining = draft.text.slice(draft.typed.length)
     let chunk = remaining
-    if (draft.bracketed) {
+    if (draft.bracketed && !draft.chip) {
       // Keep the existing Codex paste sizes until its terminal has been measured.
       chunk = remaining.slice(0, 480).split('\n', 3).join('\n')
       if (chunk.length < remaining.length) {
@@ -160,12 +200,37 @@ export function codexSubmission(
     draft.snapshot = undefined
     write({ data: draft.bracketed ? `\x1b[200~${chunk}\x1b[201~` : chunk })
   }
+  /**
+   * Codex 0.160 on a busy computer drops a paste that comes together with a new size. Its box stands
+   * at the foot of its screen: below the old last row it has drawn itself at the new one.
+   */
+  function drawn(rows: number, until: number) {
+    clearTimeout(settle)
+    const moved = (promptEcho(parser.solid(), '')?.start ?? 0) >= rows
+    const over = moved || Date.now() >= until
+    settle = setTimeout(
+      () => {
+        if (!draft || draft.failed || draft.invalid) {
+          return
+        }
+        if (over && allowed()) {
+          paste()
+        } else if (Date.now() < until + maxEchoMs) {
+          // On a busy computer it is still drawing: nothing is typed yet, so it is only waited for.
+          drawn(rows, until)
+        } else {
+          fail('no longer free after the new size', false)
+        }
+      },
+      moved ? 50 : 100
+    )
+  }
   function proof() {
     if (!draft || !allowed() || draft.invalid || draft.bracketed !== parser.paste()) {
       return
     }
     const screen = parser.text()
-    const box = promptEcho(screen, draft.typed)
+    const box = echo(screen)
     if (!box) {
       return
     }
@@ -178,11 +243,12 @@ export function codexSubmission(
       !draft.touched &&
       !!draft.typed &&
       draft.bracketed === parser.paste() &&
-      !!promptEcho(parser.text(), draft.typed)
+      !!echo(parser.text())
     )
   }
   function inspect() {
-    if (!draft || draft.invalid) {
+    // Nothing of it is typed while Codex draws itself at the new size.
+    if (!draft || draft.invalid || !draft.typed) {
       return
     }
     const snapshot = proof()
@@ -258,12 +324,19 @@ export function codexSubmission(
         return
       }
       const [cols, rows] = parser.size()
-      const height = text
-        .split('\n')
-        .reduce((count, line) => count + 1 + Math.floor(line.length / Math.max(1, cols - 5)), 0)
-      if (height > Math.min(8, rows / 3)) {
+      const wide = Math.max(cols, WIDE)
+      if (draft.bracketed && 4 * rowsOf(text, wide) > MOST_ROWS) {
+        draft.chip = chip(text)
+        paste()
+        return
+      }
+      if (rowsOf(text, cols) > Math.min(8, rows / 3)) {
+        // Its Enter is far off: the wait for the drawing has its own end.
+        clearTimeout(timeout)
         draft.size = [cols, rows]
-        resize(Math.max(cols, 540), Math.min(600, Math.max(rows, 100, 4 * text.split('\n').length)))
+        resize(wide, Math.min(MOST_ROWS, Math.max(rows, 100, 4 * text.split('\n').length)))
+        drawn(rows, Date.now() + maxDrawMs)
+        return
       }
       paste()
     },
@@ -274,6 +347,7 @@ export function codexSubmission(
       }
       draft.entered = false
       draft.failed = false
+      draft.slow = false
       draft.invalid = false
       draft.snapshot = undefined
       clearTimeout(timeout)
@@ -301,7 +375,7 @@ export function codexSubmission(
      * more: it waits until the message is in or given up, the last one counts. Not for long.
      */
     resized(take: () => void) {
-      if (!draft || draft.failed) {
+      if (!draft || draft.failed || draft.slow) {
         // The size from before a long message must not come back over this one.
         if (draft) {
           draft.size = undefined
@@ -309,13 +383,14 @@ export function codexSubmission(
         take()
         return
       }
-      const timer = waiting?.timer ?? setTimeout(() => fail('terminal resized'), maxSizeWaitMs)
+      // After Enter the size waits for the look at the box (arm), which comes in ten seconds at most.
+      const late = () => draft?.entered || fail('terminal resized')
+      const timer = waiting?.timer ?? setTimeout(late, maxSizeWaitMs)
       waiting = { take, timer }
     },
     /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
     failed: () => (draft?.failed ? { ours: ours(), sent: draft.entered } : undefined),
     active: () => !!draft,
-    dialog: () =>
-      !!draft && !promptEcho(parser.text(), draft.typed) && !!terminalDialog(parser.text())
+    dialog: () => !!draft && !echo(parser.text()) && !!terminalDialog(parser.text(), false)
   }
 }

@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { expect, test } from 'vitest'
 import { largeBoard } from './fixtures/board-speed'
 import { mapBoard } from './board'
-import { teamNote } from './team-note'
 import { teamList } from './team'
 
 test('measures a generated large board through its change readers', () => {
@@ -18,11 +17,6 @@ test('measures a generated large board through its change readers', () => {
     parts[name] = performance.now() - start
   }
   time('window', () => mapBoard(board, now))
-  time('notes', () =>
-    agents.forEach((n) => {
-      teamNote(board, n, now)
-    })
-  )
   time('team', () => teamList(board, agents[0]))
   const total = Object.values(parts).reduce((a, b) => a + b, 0)
   const result = { parts, total, longestBlock: total, bytes: JSON.stringify(board).length }

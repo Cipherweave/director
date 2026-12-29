@@ -5,7 +5,6 @@ package main
 import (
 	"io"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 )
@@ -72,18 +71,6 @@ func lastWords(path string) string {
 	return ""
 }
 
-// The waiter for news (wait.go) is Director's own, not work of the agent: never counted or listed.
-func waiter(pid int) bool { return isWaiter(arguments(pid)) }
-
-// Exactly the hook's own command, run directly or by the shell Claude starts hooks with: a command
-// of the agent that only mentions it is counted like any other.
-func isWaiter(args []string) bool {
-	if len(args) == 3 && args[1] == "-c" {
-		return args[2] == "director --director-hook wait"
-	}
-	return len(args) == 3 && filepath.Base(args[0]) == "director" && args[1] == "--director-hook" && args[2] == "wait"
-}
-
 // Everything below this helper, the program itself left out. Orphans arrive here by subreaping,
 // so a task that detached from the program is still found, with this helper as its parent.
 func scan(program int, seen map[int]uint64, lines map[int]string, read bool) ([]job, map[int]uint64) {
@@ -106,7 +93,7 @@ func scan(program int, seen map[int]uint64, lines map[int]string, read bool) ([]
 			queue = append(queue, [2]int{c, pid})
 		}
 		// One earlier sighting: the short commands of ordinary tool use never get listed.
-		if old, found := seen[pid]; pid == program || waiter(pid) || !found || old != start || len(list) >= 64 {
+		if old, found := seen[pid]; pid == program || !found || old != start || len(list) >= 64 {
 			continue
 		}
 		cmd := commandLine(pid)

@@ -21,8 +21,7 @@ describe('another turn begins while a message is being typed', () => {
       (k) => keys.push(JSON.stringify(k)),
       () => false,
       () => {},
-      'claude',
-      true
+      'claude'
     )
     const show = async (box = '', above?: string, ms = 50) => {
       guard.feed(Buffer.from(page(box, above)))

@@ -8,6 +8,7 @@ import type { Chat } from './shared'
 const help = `Usage: claude [options] [command] [prompt]
 
 Options:
+  -n, --name <name>  Set a display name for this session
   --allowedTools, --allowed-tools <tools...>  Comma or space-separated list of tool names to allow
   --effort <level>                            Effort level for the current session
   -h, --help                                  Display help for command
@@ -20,7 +21,7 @@ Options:
 it('reads every option Director gives Claude, camel case included', () => {
   const flags = helpFlags(help)
   const passed = options(
-    { agent: 'claude', depth: 0, model: 'sonnet', effort: 'medium' } as Chat,
+    { agent: 'claude', name: 'Prices', depth: 0, model: 'sonnet', effort: 'medium' } as Chat,
     'id',
     '/demo'
   ).filter((arg) => arg.startsWith('--'))

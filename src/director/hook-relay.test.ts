@@ -22,17 +22,12 @@ describe('relayLine', () => {
       return { hookSpecificOutput: { additionalContext: 'note' } }
     }
     const written = new Promise<string>((done) =>
-      relayLine(
-        JSON.stringify({ call: { id: 7, args: ['--director-hook', '{}'] } }),
-        'token',
-        (text, sent) => (sent(true), done(text)),
-        execute
-      )
+      relayLine(JSON.stringify({ call: { id: 7, args: ['team'] } }), 'token', done, execute)
     )
     expect(JSON.parse(await written)).toEqual({
       reply: { id: 7, ok: true, result: { hookSpecificOutput: { additionalContext: 'note' } } }
     })
-    expect(seen).toEqual([[['--director-hook', '{}'], 'token']])
+    expect(seen).toEqual([[['team'], 'token']])
   })
 
   it('answers a failure and bad arguments with an error, and never throws', async () => {
@@ -56,19 +51,20 @@ describe('relayLine', () => {
     ).toBe(true)
   })
 
-  it('confirms delivery only once the answer was written', async () => {
-    const receipt = await new Promise<boolean>((done) => {
-      relayLine(
-        '{"call":{"id":3,"args":["--director-hook","{}"]}}',
-        't',
-        (_text, sent) => setTimeout(() => sent(true), 5),
-        async (_args, _caller, delivered) => {
-          delivered(done)
-          return { note: 1 }
-        }
-      )
-    })
-    expect(receipt).toBe(true)
+  it('looks at what a hook saw and writes nothing back, whatever comes of it', async () => {
+    const seen: string[][] = []
+    const line = '{"call":{"id":0,"args":["--director-hook","{}"]}}'
+    const write = () => expect.fail('a hook gets no answer')
+    for (const handler of [
+      async (args: string[]) => (seen.push(args), { hookSpecificOutput: {} }),
+      async () => Promise.reject(new Error('gone'))
+    ]) {
+      expect(relayLine(line, 't', write, handler)).toBe(true)
+    }
+    // Nothing else may use the way without an answer.
+    relayLine('{"call":{"id":0,"args":["worker-start"]}}', 't', write, async (a) => seen.push(a))
+    await new Promise((done) => setTimeout(done, 20))
+    expect(seen).toEqual([['--director-hook', '{}']])
   })
 })
 
@@ -77,7 +73,7 @@ const go = [process.env.GO, join(homedir(), '.cache/director-go/go/bin/go')].fin
   (p) => p && existsSync(p)
 )
 describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () => {
-  it('hooks get their answers and start no Windows program', async () => {
+  it('hooks print nothing, reach the app each once and start no Windows program', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'director-hook-relay-'))
     const exe = join(dir, 'bin', 'director')
     execFileSync(go!, ['build', '-buildvcs=false', '-o', exe, '.'], {
@@ -120,7 +116,7 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
       relayLine(
         line,
         'program-token',
-        (text, sent) => child.stdin.write(text, (error) => sent(!error)),
+        () => expect.fail('a hook gets no answer'),
         async (args, caller) => {
           calls++
           callers.add(caller)
@@ -133,7 +129,7 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
     child.stdout.on('data', (d) => (out += d))
     await new Promise((done) => child.once('close', done))
     expect(out).toContain('ALLDONE')
-    expect(out.match(/additionalContext/g)?.length).toBe(n)
+    expect(out).not.toMatch(/additionalContext|hookSpecific|\{/)
     expect(calls).toBe(n)
     expect([...callers]).toEqual(['program-token'])
     expect(existsSync(count) ? readFileSync(count, 'utf8') : '').toBe('')

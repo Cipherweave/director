@@ -80,14 +80,13 @@ func orchestrationReply(exe string, line []byte) map[string]any {
 			"protocolVersion": version,
 			"serverInfo":      map[string]string{"name": "Director", "version": "1.0.0"},
 			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"instructions":    "Use orchestration for all Director team and checklist commands, including worker-start and manager-start. Pass the operation and each argument as separate strings. Start with [\"help\"]. Shell commands use the terminal with its normal permissions.",
 		}
 	case "ping":
 		reply["result"] = map[string]any{}
 	case "tools/list":
 		reply["result"] = map[string]any{"tools": []any{map[string]any{
 			"name":        "orchestration",
-			"description": "Manage your Director team: the Director starts managers with manager-start, managers start helpers with worker-start, send tasks, read results with team, and update the checklist. Use help for arguments. This tool only runs Director operations.",
+			"description": "Runs Director team and checklist commands. Director delivers nothing. Pass the command and each argument as separate strings. The help command lists examples.",
 			"inputSchema": map[string]any{
 				"type": "object", "required": []string{"args"}, "additionalProperties": false,
 				"properties": map[string]any{"args": map[string]any{

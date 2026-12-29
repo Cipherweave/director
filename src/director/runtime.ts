@@ -11,6 +11,7 @@ import { spawnProcess } from '@director/process-host'
 import { findProgram, nodeVersionPaths } from './program-target'
 import { buildWslExecArgs } from '../shared/shell/wsl/wsl-login-shell-command'
 import { runUbuntu } from './ubuntu-calls'
+import { startsStill } from './start-aside'
 import type { Program, View } from './shared'
 import { socketAddress } from './socket-path'
 export const portable = process.env.DIRECTOR_PACKAGED === '1'
@@ -276,13 +277,17 @@ export function launchProgram(
 }
 /** A terminal: closing its input ends it, and a killed host takes its program along. */
 export function closeTerminal(child: ReturnType<typeof launchProgram>) {
+  if (startsStill(child)) {
+    child.kill()
+    return
+  }
   child.stdin.end()
   const timeout = setTimeout(() => child.exitCode === null && child.kill(), 3800)
   timeout.unref()
   child.once('exit', () => clearTimeout(timeout))
 }
 export function stopProgram(child: ReturnType<typeof launchProgram>) {
-  if (portable && !child.stdin.writableEnded) {
+  if (portable && !child.stdin.writableEnded && !startsStill(child)) {
     child.stdin.end()
     const timer = setTimeout(() => child.kill(), 3400)
     timer.unref()

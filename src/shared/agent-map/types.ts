@@ -38,9 +38,15 @@ export type AgentNode = {
   step?: { name: string; waiting: boolean }
   /** Queued, or resting by the app: what it waits for, in words. */
   waitsFor?: string
+  /** The same in two or three words, for the row. With it the row's dot is empty: it does not work. */
+  waits?: string
+  /** A Reload of it was interrupted by new work and waits: the row says so while it works. */
+  reloadAgain?: { times: number; since: number }
   /** Time spent working so far, and since when it has been working now: the row's timer. */
   worked?: number
   workingSince?: number
+  /** How much of `worked` belongs to the chats before this one: a new chat starts at zero. */
+  workedBefore?: number
   pane?: string
   session?: string
   workspace?: string
@@ -94,6 +100,15 @@ export type MapCheck = {
   after?: string
   /** From an older version: taken once, then left for another item. Reads as open. */
   paused?: boolean
+  /** When its progress line was written: a line older than the work says so. */
+  said?: number
+  /** Its helpers as last seen, at work or not, and the last change among them (row-facts.ts). */
+  people?: Record<string, { on: boolean; name: string }>
+  last?: {
+    who: string
+    what: 'started' | 'stopped working' | 'was interrupted' | 'came back'
+    at: number
+  }
   created?: number
   updated?: number
   completed?: number

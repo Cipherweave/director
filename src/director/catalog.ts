@@ -5,8 +5,7 @@ import {
   CLAUDE_MODEL_LIST_STDIN,
   parseClaudeModelList
 } from '../shared/agent-session/options/model-catalog/claude-model-list-probe'
-import { learnModels } from '../shared/agent-map/newest-model'
-import { choicesMoveUp } from './model-choices'
+import { patience } from './start-aside'
 import {
   efforts,
   known,
@@ -17,23 +16,24 @@ import {
   type View
 } from './shared'
 
-const lists = new Map<string, Promise<Choice[]>>()
+/** A program may be updated while the app is open: its list is asked for again after so long. */
+const VALID = 60000
+type List = { at: number; rows: Promise<Choice[]> }
+const lists = new Map<string, List>()
 export function catalog(view: View, agent: Program) {
   if (!view.folder || !view.available.includes(agent)) {
     throw new Error('Select an available program and folder.')
   }
   const key = JSON.stringify([view.folder, agent, view.wsl])
-  let list = lists.get(key)
-  if (!list) {
-    list = discover(view.folder, agent)
-      .then((rows) => {
-        choicesMoveUp(view)
-        return rows
-      })
-      .catch(() => [])
-    lists.set(key, list)
+  const last = lists.get(key)
+  if (last && Date.now() - last.at < VALID) {
+    return last.rows
   }
-  return list
+  const rows = discover(view.folder, agent)
+    .then((found) => (found.length || !last ? found : last.rows))
+    .catch(() => last?.rows ?? [])
+  lists.set(key, { at: Date.now(), rows })
+  return rows
 }
 
 function discover(folder: string, agent: Program) {
@@ -46,13 +46,13 @@ function discover(folder: string, agent: Program) {
       'list'
     )
     let closed = false
-    const timer = setTimeout(() => finish([]), 7000)
+    const enough = patience(child, 7000, () => finish([]))
     function finish(rows: Choice[]) {
       if (closed) {
         return
       }
       closed = true
-      clearTimeout(timer)
+      enough()
       stopProgram(child)
       resolve(rows.filter((r) => /^[a-z0-9][a-z0-9._:/[\]-]{0,95}$/i.test(r.id)))
     }
@@ -67,7 +67,6 @@ function discover(folder: string, agent: Program) {
       if (claude) {
         const rows = parseClaudeModelList(line)
         if (rows.length) {
-          learnModels(rows.map((r) => r.resolvedModel ?? r.id))
           finish(rows.map(({ id, label }) => ({ id, label })))
         }
         return

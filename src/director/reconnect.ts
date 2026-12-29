@@ -2,12 +2,11 @@
 // Ubuntu back. The waiting and the trying again are the same for all tabs (ubuntu-link.ts).
 import { discover, UNREACHABLE, windows } from './runtime'
 import { AWAY, link, type Tab } from './ubuntu-link'
-import { afterEnd } from './notices'
-import { wake } from './resume'
-import { tell as note, type Chat, type View } from './shared'
+import { recordEnd } from './notices'
+import type { Chat, View } from './shared'
 import type { Event } from './provider'
 
-type Act = Pick<Tab, 'connect' | 'launch' | 'say' | 'update' | 'tell'>
+type Act = Pick<Tab, 'connect' | 'launch' | 'update'>
 
 export function reconnector(view: View, act: Act, ubuntu = windows, shared = link) {
   const tab: Tab = {
@@ -29,9 +28,7 @@ export function reconnector(view: View, act: Act, ubuntu = windows, shared = lin
       await act.connect()
     },
     ended(n, reason) {
-      n.line = reason
-      note(n, reason)
-      afterEnd(n, !!n.cut, reason, act.tell, () => wake([n], act, act.update))
+      recordEnd(n, reason, n.end ?? Date.now())
     }
   }
   return {

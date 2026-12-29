@@ -8,10 +8,8 @@ import type { Chat, View } from './shared'
 export const LOST = 'Ubuntu stopped answering. Director is connecting again.'
 export const AWAY = 'Ubuntu does not answer yet. Director is trying again.'
 export const KEEPS = 'The connection to Ubuntu broke several times.'
-export const CONTINUE_LOST =
-  'Continue the work interrupted when the connection to Ubuntu was lost. Check current progress before repeating any step.'
 export const backNote = (count: number) =>
-  `Ubuntu answers again. ${count} agent${count === 1 ? '' : 's'} continued.`
+  `Ubuntu answers again. ${count} agent${count === 1 ? '' : 's'} open again.`
 
 /** All that end together are looked at together. */
 const TOGETHER = 1500
@@ -26,11 +24,9 @@ export type Tab = {
   /** Fails while Ubuntu does not answer. */
   connect: () => Promise<void>
   launch: (n: Chat, text: string, returning?: boolean) => void
-  say: (n: Chat, text: string, from?: string) => unknown
   update: () => void
   /** It ended for a reason of its own after all. */
   ended: (n: Chat, reason: string) => void
-  tell: (n: Chat, text: string) => void
 }
 /** silent: its host went without a word. killed: something outside ended the program. */
 export type How = 'silent' | 'killed'
@@ -70,11 +66,10 @@ export function ubuntuLink(wait: (ms: number) => Promise<void> = sleep, now = ()
       back.set(n, { at: now(), count: strikes })
       if (strikes > STRIKES) {
         n.line = KEEPS
-        tab.tell(n, `stopped before finishing. ${KEEPS}`)
         tab.update()
         continue
       }
-      count += wake([n], tab, tab.update, CONTINUE_LOST)
+      count += wake([n], tab, tab.update)
       await wait(BETWEEN)
     }
     return count
@@ -82,11 +77,21 @@ export function ubuntuLink(wait: (ms: number) => Promise<void> = sleep, now = ()
 
   async function run() {
     await wait(TOGETHER)
-    if (!shut.size && lost.length === 1 && lost[0].how === 'killed') {
-      const [one] = lost.splice(0)
-      one.tab.ended(one.n, one.reason)
-      one.tab.update()
-      return
+    if (!shut.size && lost.length === 1) {
+      const [one] = lost
+      // One alone, while Ubuntu answers, ended for a reason of its own: it stays paused.
+      const alone =
+        one.how === 'killed' ||
+        (await one.tab.connect().then(
+          () => true,
+          () => false
+        ))
+      if (alone && !shut.size && lost.length === 1 && lost[0] === one && waits(one)) {
+        lost = []
+        one.tab.ended(one.n, one.reason)
+        one.tab.update()
+        return
+      }
     }
     if (lost.length) {
       audit(`connection to Ubuntu lost: ${lost.length} agents ended together`)

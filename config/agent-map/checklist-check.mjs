@@ -210,7 +210,7 @@ function expectThat(holds, point) {
 const shownMark = (row) =>
   page.evaluate((text) => {
     const label = [...document.querySelectorAll('.am-text')].filter((e) => e.textContent === text).at(-1)
-    return label?.parentElement?.querySelector('.am-box')?.getAttribute('data-mark')
+    return label?.closest('.am-task')?.querySelector('.am-box')?.getAttribute('data-mark')
   }, row)
 async function mark(row, expected, point) {
   let seen

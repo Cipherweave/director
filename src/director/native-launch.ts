@@ -63,6 +63,8 @@ export function nativeInfo(agent: Program) {
   return info.get(agent)
 }
 
+/** What each file holds since the app started: the same words are not written again at every start. */
+const held = new Map<string, string>()
 export function hookFile(settings: string, context: boolean, stream = false) {
   const file = join(
     root,
@@ -72,8 +74,12 @@ export function hookFile(settings: string, context: boolean, stream = false) {
         ? 'claude-context-hooks.json'
         : 'claude-hooks.json'
   )
+  if (held.get(file) === settings) {
+    return file
+  }
   const tmp = join(root, `${randomUUID()}.tmp`)
   writeFileSync(tmp, settings, { flag: 'wx', mode: 0o600 })
   renameSync(tmp, file)
+  held.set(file, settings)
   return file
 }

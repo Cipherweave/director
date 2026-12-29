@@ -32,11 +32,11 @@ export function truth(board: Board, n: Chat): Truth {
     if (stoppedEarly(n)) {
       return 'stopped before finishing'
     }
-    if (['Paused', 'Failed', 'Connection lost'].includes(n.state)) {
-      return 'paused'
-    }
     if (n.first?.told) {
       return 'task not confirmed'
+    }
+    if (['Paused', 'Failed', 'Connection lost'].includes(n.state)) {
+      return 'paused'
     }
     if (rowMark(n) === 'working' || n.outgoing || n.state === 'Starting') {
       return 'working'
@@ -128,6 +128,8 @@ export async function teamOne(board: Board, top: Chat, name: string, folder: str
   return readBoardFacts(board, () => ({
     name: n.name,
     parent: boardIndex(board).byId.get(n.parent ?? '')?.name,
+    // Codex takes a message for a chat by this: codex queue --thread.
+    ...(n.agent === 'codex' && n.conversation && { thread: n.conversation }),
     state: n.archived ? 'closed' : truth(board, n),
     doing: n.archived ? undefined : doing(board, n),
     health: healthLine(n) || undefined,

@@ -60,7 +60,7 @@ export function ProgramFooter({
                 <span>{node.line || 'Paused'}</span>
               )}
               <Button size="sm" variant="outline" onClick={() => send('continue', node.id)}>
-                {node.line ? 'Try again' : 'Continue'}
+                {'Continue'}
               </Button>
             </>
           )}

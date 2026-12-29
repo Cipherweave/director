@@ -71,7 +71,6 @@ func commands(program int) int {
 	found := 0
 	for _, pid := range children(program) {
 		switch a, b := stream(pid, 0), stream(pid, 1); {
-		case waiter(pid):
 		case a != "" && a == in && b == out:
 			found += commands(pid)
 		case !piped(a) || !piped(b):

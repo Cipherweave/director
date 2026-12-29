@@ -3,9 +3,11 @@ vi.mock('./capacity', () => ({ checkStart: async () => ({ memory: 1 }), releaseS
 import { workers } from './workers'
 import { flags, help } from './commands'
 import { initial } from './preferences'
+import { truth } from './team'
+import { rest } from './setup'
 import type { Chat, View } from './shared'
 
-function setup(extra: Partial<Chat> = {}, stops = true, saved = () => Promise.resolve()) {
+function setup(extra: Partial<Chat> = {}, stops = true) {
   const node = (id: string, parent: string | null, depth: number, more: Partial<Chat> = {}) =>
     ({
       id,
@@ -31,6 +33,7 @@ function setup(extra: Partial<Chat> = {}, stops = true, saved = () => Promise.re
     available: ['claude'],
     folder: '/x',
     settings: {},
+    roles: { director: '', manager: '' },
     board: {
       run: 'r',
       nodes: [d, m, w, other],
@@ -57,10 +60,6 @@ function setup(extra: Partial<Chat> = {}, stops = true, saved = () => Promise.re
       n.state = 'Starting'
       clients.set(n.id, { token: n.id, finish: async () => stops, stop: () => {} })
     },
-    (n, text, from) => {
-      did.push(`say ${n.name} ${text} ${from}`)
-      return { queued: n.state === 'Working' }
-    },
     (n) => {
       did.push(`close ${n.name}`)
       clients.delete(n.id)
@@ -69,17 +68,11 @@ function setup(extra: Partial<Chat> = {}, stops = true, saved = () => Promise.re
     (n) => {
       did.push(`reload ${n.name}`)
       return { waiting: false }
-    },
-    {
-      ask: (n, text) => did.push(`ask ${n.name} ${text}`),
-      tell: (n, text) => did.push(`tell ${n.name} ${text}`),
-      tick: () => {}
-    },
-    saved
+    }
   )
   const run = async (n: Chat, op: string, line: string) =>
     team.route(n, op, flags((line.match(/"[^"]*"|\S+/g) ?? []).map((x) => x.replaceAll('"', ''))))
-  return { d, m, w, other, view, did, run, label: team.control.label }
+  return { d, m, w, other, view, did, run, tick: team.tick, label: team.control.label }
 }
 
 const states: Partial<Chat>[] = [
@@ -147,13 +140,11 @@ describe('the Director controls every agent, in every state', () => {
     )
     await run(d, 'manager-pause', '--name "Price check"')
     expect([m.state, m.held]).toEqual(['Paused', true])
-    await expect(run(d, 'manager-message', '--name "Price check" --spec Go')).rejects.toThrow(
-      /manager-resume/
-    )
     did.length = 0
     await run(d, 'manager-resume', '--name "Price check"')
     expect(did).toEqual(['launch Price check true'])
-    expect(m.queued?.length ?? 0).toBe(state.state === 'Working' ? 1 : 0)
+    // It rests until somebody writes to it.
+    expect(m.queued ?? []).toEqual([])
     const again = setup(state)
     await again.run(again.d, 'manager-reload', '--name Prices --force yes')
     expect(again.did.at(-1)).toMatch(/^(?:reload|launch) Prices/)
@@ -174,8 +165,11 @@ describe('the Director controls every agent, in every state', () => {
   })
   it('reaches helpers of managers, and a manager only its own', async () => {
     const { d, m, w, other, did, run } = setup()
-    await run(d, 'worker-message', '--name "Helper one" --spec "Go on"')
-    expect(did).toEqual(['say Helper one Go on Director'])
+    // Director carries no messages: it names the programs' own way instead.
+    for (const op of ['worker-message', 'manager-message']) {
+      await expect(run(d, op, '--name "Helper one" --spec "Go on"')).rejects.toThrow(/SendMessage/)
+    }
+    expect([did, w.queued, w.messages.length]).toEqual([[], undefined, 1])
     await expect(run(other, 'worker-stop', '--name "Helper one"')).rejects.toThrow(/not under you/)
     await expect(run(m, 'manager-remove', '--name Notes')).rejects.toThrow(/not under you/)
     await expect(run(w, 'manager-remove', '--name Notes')).rejects.toThrow(/Only the Director/)
@@ -228,24 +222,6 @@ describe('the Director controls every agent, in every state', () => {
       /Leave --under out/
     )
   })
-  it('says that a message is sent once it is on the disk, or that it is not there yet', async () => {
-    vi.useFakeTimers()
-    let done = () => {}
-    const { d, run } = setup({}, true, () => new Promise((r) => (done = r)))
-    const answers: unknown[] = []
-    const send = () =>
-      void run(d, 'manager-message', '--name Prices --spec Go').then((a) => answers.push(a))
-    send()
-    await vi.advanceTimersByTimeAsync(4000)
-    expect(answers).toEqual([])
-    done()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(answers).toEqual([{ agent: 'Prices', sent: true }])
-    send()
-    await vi.advanceTimersByTimeAsync(5100)
-    expect(answers[1]).toMatchObject({ sent: true, note: expect.stringContaining('not save') })
-    vi.useRealTimers()
-  })
   it('answers a start with the model it runs', async () => {
     const { d, run } = setup()
     expect(
@@ -254,17 +230,7 @@ describe('the Director controls every agent, in every state', () => {
   })
   it('lists every command in help', () => {
     const text = help.examples.join('\n')
-    for (const op of [
-      'start',
-      'message',
-      'pause',
-      'resume',
-      'reload',
-      'stop',
-      'rename',
-      'remove',
-      'attach'
-    ]) {
+    for (const op of ['start', 'pause', 'resume', 'reload', 'stop', 'rename', 'remove']) {
       expect(text).toContain(`manager-${op} --name`)
     }
     expect(text).toContain('--area "Review" --manager')
@@ -276,7 +242,7 @@ it('stop drops everything that waits, also what Claude took and has not read', a
   const q = { text: 'Paint it', from: 'You', at: 1 }
   Object.assign(m, { queued: [q], unread: [{ ...q, prompt: q.text }] })
   await run(d, 'manager-stop', '--name Prices --force yes')
-  expect([m.queued, m.unread, m.sent]).toEqual(Array(3).fill(undefined))
+  expect([m.queued, m.unread]).toEqual([undefined, undefined])
 })
 
 it('a name the person gives is only for the map: agents keep the name and id they know', async () => {
@@ -291,8 +257,8 @@ it('a name the person gives is only for the map: agents keep the name and id the
     'Shop'
   ])
   expect([view.board.areas[0].name, m.messages[0].from]).toEqual(['Prices', 'Prices'])
-  await run(d, 'manager-message', '--name Prices --spec Go')
-  expect(did.join()).toContain('Prices Go')
+  await run(d, 'manager-reload', '--name Prices --force yes')
+  expect(did.join()).toContain('reload Prices')
   // Nobody is called like another one, whichever of its two names that is.
   expect(() => label(m, 'photos')).toThrow('Another agent has that name.')
   expect(() => label(m, 'helper ONE')).toThrow('Another agent has that name.')
@@ -304,4 +270,80 @@ it('a name the person gives is only for the map: agents keep the name and id the
   label(m, '')
   label(w, 'Helper one')
   expect(['label' in m, 'label' in w]).toEqual([false, false])
+})
+
+it('a manager can resume a saved assignment from the old start queue', async () => {
+  const { view, m, w, did, run } = setup()
+  const task = {
+    state: 'open',
+    wish: { spec: 'Dig', text: 'Dig', from: 'Prices' },
+    waits: { for: 'room', since: 1 }
+  }
+  Object.assign(w, { state: 'Starting', conversation: undefined, task })
+  rest(view)
+  expect([w.state, w.held, w.deferred?.text]).toEqual(['Paused', true, 'Dig'])
+  await run(m, 'worker-resume', '--name "Helper one"')
+  expect([did, w.state, w.held]).toEqual([['launch Helper one true'], 'Starting', undefined])
+})
+
+it('a start whose program never took its task is failed, and Resume starts it with that task', async () => {
+  const { m, w, view, did, run, tick } = setup()
+  const first = { text: 'Guide\n\nDig', at: Date.now() - 181000 }
+  Object.assign(w, { state: 'Starting', line: 'Waiting for the prompt', first })
+  tick()
+  expect([w.state, w.line, truth(view.board, w)]).toEqual([
+    'Failed',
+    'Did not take its task',
+    'task not confirmed'
+  ])
+  const answer = await run(m, 'worker-resume', '--name "Helper one"')
+  expect(answer).toMatchObject({ resumed: true })
+  expect(did).toEqual(['close Helper one', 'launch Helper one Guide\n\nDigundefined'])
+  expect([w.state, w.first?.told, truth(view.board, w)]).toEqual(['Starting', undefined, 'working'])
+})
+
+it('an Optimize scan does not hold a finished helper open', async () => {
+  const { view, w, did, tick } = setup()
+  Object.assign(w, {
+    state: 'Idle',
+    completedTurn: true,
+    end: Date.now(),
+    task: { state: 'handed in' }
+  })
+  view.plan = { id: 'scan', eligible: [], step: 'Reading', ready: false, readings: [] }
+  tick()
+  await vi.waitFor(() => expect(did).toContain('close Helper one'))
+})
+
+it('nobody gets a name that another agent has: it is the address for the others', async () => {
+  const { m, other, view, run } = setup()
+  view.settings = { ...initial }
+  for (const name of ['notes', 'Helper one', 'Prices']) {
+    await expect(run(m, 'worker-start', `--task-title "${name}" --spec Dig`)).rejects.toThrow(
+      'Another agent has that name'
+    )
+    await expect(run(other, 'worker-start', `--task-title "${name}" --spec Dig`)).rejects.toThrow(
+      'Another agent has that name'
+    )
+  }
+  expect(view.board.nodes).toHaveLength(4)
+})
+it('after a new name it is told that the old one stays the address until it opens again', async () => {
+  const { d, m, run } = setup()
+  expect(await run(d, 'manager-rename', '--name Prices --to "Price check"')).toEqual({
+    renamed: 'Price check'
+  })
+  m.address = 'Prices'
+  expect(await run(d, 'manager-rename', '--name "Price check" --to Costs')).toEqual({
+    renamed: 'Costs',
+    note: 'SendMessage reaches it as "Prices" until it is opened again.'
+  })
+  // Meanwhile nobody else gets the old name, nor the same one with another space in it.
+  await expect(run(d, 'manager-start', '--name prices --spec Dig')).rejects.toThrow('has that name')
+  await expect(run(d, 'manager-rename', '--name Notes --to Prices')).rejects.toThrow(
+    'has that name'
+  )
+  await expect(run(d, 'manager-start', '--name "Helper  one" --spec Dig')).rejects.toThrow(
+    'has that name'
+  )
 })

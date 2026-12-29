@@ -1,19 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { expect, it } from 'vitest'
 import type { Chat } from './shared'
-import { earlyExit, terminalReport } from './terminal-report'
+import { terminalReport } from './terminal-report'
 
-describe('a terminal host that dies at once', () => {
-  it('is worth one more start: non zero, within two seconds, nothing shown, no program exit code', () => {
-    expect(earlyExit('', 1, true, 120)).toBe(true)
-    expect(earlyExit(' \r\n', 1, true, 1900)).toBe(true)
-  })
-  it('is not retried when it ran longer, showed something, ended cleanly, or the program itself ended', () => {
-    expect(earlyExit('', 1, true, 2000)).toBe(false)
-    expect(earlyExit('Claude Code', 1, true, 120)).toBe(false)
-    expect(earlyExit('', 0, true, 120)).toBe(false)
-    expect(earlyExit('', null, true, 120)).toBe(false)
-    expect(earlyExit('', 1, false, 120)).toBe(false)
-  })
+it('reports a silent host exit without guessing the program’s exit code', () => {
+  const n = { id: 'a', agent: 'claude', parent: null } as Chat
+  const report = terminalReport(n, '/demo', 'token', 'session')
+  expect(report.ended('', 1)).toBe(
+    'The terminal host exited with code 1. The program’s exit code is unavailable.'
+  )
+  expect(n.terminalIssue).toMatchObject({ output: '', exitCode: undefined })
 })
 
 it('says plainly that there is no internet, in the words Claude Code leaves when it ends', () => {

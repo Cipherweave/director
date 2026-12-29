@@ -19,7 +19,7 @@ import { command, send } from './client'
 import { Manager } from './Manager'
 import { Agents } from './Agents'
 import { Strip } from './Strip'
-import { mapBoard } from './board'
+import { boardScripts, mapBoard } from './board'
 import { useUnsent } from './unsent'
 import { contextMenu } from './Copy'
 import { missingReading, type View } from './shared'
@@ -104,6 +104,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
       <RemoteDelay remote={view.remote} />
     </>
   )
+  const scripts = useMemo(() => boardScripts(board), [board])
   const visible = useMemo(() => {
     return mapBoard(board, now)
   }, [board, now])
@@ -211,6 +212,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
           terminal={term}
           unseen={unseen}
           board={visible}
+          scripts={scripts}
           remove={(n) => send('remove', n.id)}
           rename={(n, name) => send('rename', n.id, name)}
           detach={(n) => send('detach', n.id)}

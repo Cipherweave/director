@@ -2,16 +2,12 @@
 import { models } from './catalog'
 import { projectRoom } from './capacity'
 import { measure } from './usage'
-import { setHold } from './go-hold'
-import { step } from './activity'
 import { flags, help } from './commands'
-import { checklist, tellFailed } from './checklist'
+import { checklist } from './checklist'
 import { handIn } from './task'
-import { recordNote, recordProgress } from './progress-note'
-import { teamOf, turnDownOnly } from './preferences'
+import { recordProgress } from './progress-note'
 import { teamList, teamOne } from './team'
 import type { Chat, View } from './shared'
-import { attachChat } from './attach'
 import type { provider } from './provider'
 import type { workers } from './workers'
 
@@ -21,8 +17,7 @@ export function executor(
   probes: Set<string>,
   changing: (id: string) => boolean,
   team: () => ReturnType<typeof workers>,
-  update: () => void,
-  launch: (n: Chat, text: string, returning?: boolean) => void
+  update: () => void
 ) {
   const find = (id: string): Chat | undefined => view.board.nodes.find((n) => n.id === id)
   return async function execute(args: string[], token?: string): Promise<unknown> {
@@ -41,7 +36,10 @@ export function executor(
     if (group !== 'orchestration') {
       throw new Error('Use director orchestration.')
     }
-    if (rest.includes('--force') && /-(start|attach)$/.test(op)) {
+    if (op === 'team-size' || op === 'manager-attach' || op === 'task-update') {
+      throw new Error(`${op} has been removed.`)
+    }
+    if (rest.includes('--force') && op.endsWith('-start')) {
       throw new Error('Only the app window can override capacity.')
     }
     if (op === 'models') {
@@ -53,49 +51,8 @@ export function executor(
     const arg = flags(rest)
     if (op === 'checklist') {
       const result = checklist(view.board, actor, arg)
-      tellFailed(view.board, actor, arg, result)
       update()
       return result
-    }
-    if (op === 'manager-attach') {
-      if (actor.parent) {
-        throw new Error('Only the Director manages the team.')
-      }
-      const result = await attachChat(view, launch, arg('name'), arg('session'), false, false)
-      update()
-      return result
-    }
-    if (op === 'go-hold') {
-      if (actor.parent) {
-        throw new Error('Only the Director holds the go.')
-      }
-      const hold = setHold(view, Number(arg('minutes')))
-      update()
-      return hold
-    }
-    if (op === 'team-size') {
-      if (actor.depth >= 2) {
-        throw new Error('Only the Director and managers can change the team size.')
-      }
-      // Never the mode: Off would also drop the person's cap and the care for files.
-      const said = (k: string) => (arg(k, false) ? Number(arg(k)) : undefined)
-      const now = teamOf(view.settings)
-      const next = turnDownOnly(now, { atMost: said('at-most'), keep: said('keep') })
-      if (view.settings) {
-        // All tabs read this one object.
-        Object.assign(view.settings, { atMost: next.atMost, keep: next.keep })
-      }
-      update()
-      return {
-        ...next,
-        note: 'An agent can only turn it down. The person turns it up in Settings.'
-      }
-    }
-    if (op === 'task-update') {
-      actor.line = step(arg('note'))
-      recordNote(actor, arg('note'))
-      update()
-      return { updated: true }
     }
     if (op === 'team') {
       const name = arg('id', false) || arg('name', false)

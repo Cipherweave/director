@@ -3,35 +3,34 @@ import { open, realpath } from 'node:fs/promises'
 import { basename, join, sep } from 'node:path'
 import { guestHome, terminalHome, windows, portable } from './runtime'
 import { ubuntuShare } from './ubuntu'
-import type { OnDelivery } from './news'
 import type { Chat } from './shared'
 import { observe } from './usage'
 import type { Event } from './provider'
 import { toolStart } from './activity'
 
 export type Hook = {
-  delivered?: OnDelivery
-  /** Where Claude's own inbox is. Only passed on to the program's owner, never kept (inbox.ts). */
-  inbox?: { socket: string; token: string }
   hook_event_name: string
-  /** A waiter's calls only: when it began, and the signal that began it. */
-  born?: number
-  from?: string
+  /** When its helper program began: Claude's hooks run beside its work and may arrive in any order. */
+  at?: number[]
   session_id: string
   event_id?: string
+  /** Claude only: Remote Control is on in this chat. */
+  phone?: boolean
   turn_id?: string
   tool_use_id?: string
   tool_name?: string
   transcript_path?: string
   last_assistant_message?: string
+  /** Only when those words were too long for the hook: how many bytes they are. */
+  answer_bytes?: number
   mcp_servers?: unknown
   rate_limits?: Partial<
     Record<'five_hour' | 'seven_day', { used_percentage: number; resets_at: number }>
   >
   prompt?: string
   prompt_omitted?: boolean
-  /** The message of another agent that such a prompt is, by its id. */
-  prompt_message?: string
+  /** Its words were too long for the hook, and they are another agent's or the app's. */
+  prompt_other?: boolean
   agent_id?: string
   agent_type?: string
   source?: string
@@ -112,7 +111,7 @@ export async function restoreHistory(node: Chat, folder: string, f: Hook) {
   }
 }
 
-/** A message of another agent: Claude puts words of its own around it (inbox.ts). */
+/** A message of another agent: Claude puts words of its own around it. */
 const fromPeer = (row: { origin?: { kind?: string } }) => row.origin?.kind === 'peer'
 /** This user row is one of these messages. */
 export const ofTurn = (row: { origin?: { kind?: string } }, said: string, submitted: string[]) =>

@@ -1,7 +1,8 @@
-import { writeFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { retryFile } from './file-writer'
 import { join } from 'node:path'
-import { providerPath } from './runtime'
+import { providerPath, windows } from './runtime'
+import { basePath } from './program-events'
 import { buildHandover } from './handover-data'
 import { agentJson } from './quoted'
 import { conversation } from './transcript-turns'
@@ -17,12 +18,27 @@ const duty = ({ tasks, helpers, ...facts }: ReturnType<typeof assignments>) => (
   helpers: helpers.map(({ name, parent, item, job }) => ({ name, parent, item, job }))
 })
 
+/** The page about who does what and what the person already allowed, in the project's memory folder. */
+const PAGE = 'project_roles_and_yeses.md'
+async function rolePage(folder: string) {
+  try {
+    const project = folder.replace(/[^a-zA-Z0-9]/g, '-')
+    const base = basePath(true, windows && folder.startsWith('/'))
+    const text = (await readFile(join(base, project, 'memory', PAGE), 'utf8')).trim()
+    return text.length > 5000 ? `Too long to stand here. Read it first: ${PAGE}` : text
+  } catch {
+    // Not every project has one.
+    return ''
+  }
+}
+
 export async function record(
   view: View,
   n: Chat,
   root: string,
   next: string,
   notes: Notes,
+  role: string,
   model?: string
 ) {
   const folder = n.folder || view.folder
@@ -58,7 +74,9 @@ export async function record(
     file: providerPath(folder, file),
     history: providerPath(folder, history),
     request: asks(chat) ?? asks(turns),
-    progress: progressText(n)
+    progress: progressText(n),
+    role,
+    page: await rolePage(folder)
   })
   await retryFile(() =>
     writeFile(history, agentJson({ turns, checklist: view.board.areas }), settings)

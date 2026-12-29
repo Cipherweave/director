@@ -53,6 +53,13 @@ while ($null -ne [Console]::ReadLine()) {
  if($null -eq $compressed -and $cc){try{$compressed=$cc.RawValue}catch{$cc=$null}}
  $standby=[double]$mem.StandbyCacheCoreBytes+[double]$mem.StandbyCacheNormalPriorityBytes+[double]$mem.StandbyCacheReserveBytes
  $zero=[double]$mem.FreeAndZeroPageListBytes
+ $ubuntu=$null
+ try{
+  $vm=[Diagnostics.Process]::GetProcessesByName('vmmemWSL')
+  if(-not $vm.Count){$vm=[Diagnostics.Process]::GetProcessesByName('vmmem')}
+  if($vm.Count -eq 1){$ubuntu=$vm[0].WorkingSet64}
+  foreach($p in $vm){$p.Dispose()}
+ }catch{}
  $cpu=$null
  if($pc){try{$cpu=[double]$pc.NextValue()}catch{}}
  if($null -eq $cpu){$cpu=(Get-CimInstance Win32_PerfFormattedData_Counters_ProcessorInformation -Filter "Name='_Total'").PercentProcessorUtility}
@@ -81,11 +88,13 @@ while ($null -ne [Console]::ReadLine()) {
      $rate=([double]$io.DiskReadBytesPersec+[double]$io.DiskWriteBytesPersec)/1000000
    }
  } catch {}
- [Console]::WriteLine((@{compressed=$compressed;diskMBps=$rate;standby=$standby;zero=$zero;free=$free;total=$total;cpu=$cpu;gpu=$gpu;gpus=$gpus;nvidia=$nvidia;diskFree=$disk.AvailableFreeSpace;diskTotal=$disk.TotalSize}|ConvertTo-Json -Compress))
+ [Console]::WriteLine((@{ubuntu=$ubuntu;compressed=$compressed;diskMBps=$rate;standby=$standby;zero=$zero;free=$free;total=$total;cpu=$cpu;gpu=$gpu;gpus=$gpus;nvidia=$nvidia;diskFree=$disk.AvailableFreeSpace;diskTotal=$disk.TotalSize}|ConvertTo-Json -Compress))
  }catch{[Console]::WriteLine('{}')}
 }`
 export type Win = {
   ram?: Usage
+  /** What Ubuntu takes of Windows' memory now, unused by Ubuntu or not. */
+  ubuntu?: number
   compressed?: number
   standby?: number
   zero?: number
@@ -118,6 +127,7 @@ export function windowsReading(line: string): Win {
   const nvidia = typeof x.nvidia === 'string' ? nvidiaReading(x.nvidia) : undefined
   return {
     compressed: Number.isSafeInteger(x.compressed) && x.compressed >= 0 ? x.compressed : undefined,
+    ubuntu: Number.isSafeInteger(x.ubuntu) && x.ubuntu > 0 ? x.ubuntu : undefined,
     ram: x.free > 0 ? usage(x.free, x.total) : undefined,
     standby: x.standby,
     zero: x.zero,

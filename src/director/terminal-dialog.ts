@@ -31,19 +31,36 @@ const dialogs: [string, RegExp][] = [
     'permission',
     /do you want to (?:allow|proceed|run|make|apply)|permission required|approve (?:this |these )?(?:command|hook)|allow .+\?$/im
   ],
+  ['old chat', /^\s*[❯›]?\s*1\. resume from summary\b/im],
   [
     'choice',
     /enter to (?:confirm|continue|select|accept)|esc to cancel|^\s*[❯›]\s*(?:\d+\.\s*)?(?:yes|no|cancel|allow|deny|sign in)\b|\[y\/n\]|\(y\/n\)/im
   ]
 ]
-export function terminalDialog(screen: string) {
+/** `claude`: only Claude asks about an old chat; in Codex such words are part of an answer. */
+export function terminalDialog(screen: string, claude = true) {
   const text = screen.replaceAll('\u00a0', ' ')
   for (const [reason, re] of dialogs) {
-    if (re.test(text)) {
+    if ((claude || reason !== 'old chat') && re.test(text)) {
       return reason
     }
   }
   return ''
+}
+
+/**
+ * Claude asks how to go on with an old, long chat ("This session is 9h 5m old and 300.5k tokens"),
+ * and has no start option that answers it. The person does. The number of the choice its mark stands on, only when the
+ * whole question is the last thing on the screen: a reply may quote it.
+ */
+export function oldChatChoice(screen: string) {
+  const text = screen.replace(/\s+/g, ' ').trimEnd()
+  const found =
+    /This session is [^❯]{1,60} tokens\. [^❯]{0,200}?(❯ )?1\. Resume from summary\b[^❯]{0,60}?(❯ )?2\. Resume full session\b[^❯]{0,40}?(❯ )?3\. Don['’]t ask again enter to confirm · esc to cancel$/.exec(
+      text
+    )
+  const marks = found?.slice(1).flatMap((mark, i) => (mark ? [i + 1] : []))
+  return marks?.length === 1 ? marks[0] : undefined
 }
 
 /** The questions Codex asks before its first prompt, said for someone who never saw one. */
@@ -52,7 +69,7 @@ export function startQuestion(reason: string) {
     return 'Codex asks you to check commands it would run by itself. Director adds some, to follow its work; others may be there too. Press 1 to read them before you decide.'
   }
   if (reason === 'codex folder trust') {
-    return 'Codex asks whether it may work in this folder. Open Terminal and press Enter on “Trust and continue”, or choose “Quit”.'
+    return 'Codex asks whether it may work in this folder. Open Terminal and press Enter on “Trust and continue”, or choose the other answer to turn it down.'
   }
   // Director signs Claude in with `claude auth login`, which skips Claude's own first-run screens:
   // a new person's first session opens on them.
@@ -66,6 +83,9 @@ export function startQuestion(reason: string) {
   }
   if (reason === 'setup') {
     return 'Claude asks how its text should look, only the first time. Press Enter to keep the usual look; Claude may ask one or two more first-time questions the same way.'
+  }
+  if (reason === 'old chat') {
+    return 'Claude asks how to go on with this long chat: from a summary, or in full. Answer it in Terminal. “Don’t ask again” is Claude’s own way to end this question.'
   }
   return reason === 'update'
     ? 'Codex asks about an update. Press 1 to update or 2 to skip.'

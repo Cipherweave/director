@@ -1,13 +1,11 @@
-import type { Chat } from './shared'
-import type { Turns } from './hooks'
+import type { Chat, View } from './shared'
 import { register, remember } from './program-events'
 import { hookFile, nativeInfo } from './native-launch'
+import { HOOK, hookOf } from './program-options'
 import { windows } from './runtime'
-import { handing } from './hand-in'
 import { childSession, programObserver } from './program-observe'
 import type { Event } from './frame'
 import { launchModel } from '../shared/agent-map/newest-model'
-import { subagentRoom } from './subagent-room'
 
 const names = [
   'SessionStart',
@@ -19,24 +17,21 @@ const names = [
   'SubagentStop',
   'Stop'
 ]
-const command = 'director --director-hook'
 
-// Stream sessions use hooks for context and queued messages without a terminal.
+// Stream sessions tell the map their steps through hooks too. Nothing goes back.
 function contextArgs(node: Chat, folder: string) {
   if (node.agent === 'codex') {
     // PostToolUseFailure is Claude's alone: Codex has no such signal.
     return names
       .filter((k) => k !== 'PostToolUseFailure')
-      .flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${command}"}]}]`])
+      .flatMap((k) => ['-c', `hooks.${k}=[{hooks=[{type="command",command="${HOOK}"}]}]`])
   }
   const native = windows && !folder.startsWith('/')
   const flags = native && nativeInfo('claude')?.flags
   if (flags && !flags.has('--settings')) {
     return []
   }
-  const hooks = Object.fromEntries(
-    names.map((k) => [k, [{ hooks: [{ type: 'command', command }] }]])
-  )
+  const hooks = Object.fromEntries(names.map((k) => [k, hookOf()]))
   const settings = JSON.stringify({ hooks })
   return ['--settings', native ? hookFile(settings, false, true) : settings]
 }
@@ -70,61 +65,32 @@ export function sessionArgs(
 export function sessionHooks(
   token: string,
   node: Chat,
-  turns?: Turns,
-  current = () => node.conversation,
-  delivery?: { folder: string; changed: () => void; receive?: (e: Event) => void; role?: string }
+  folder: string,
+  settings: () => View['settings'],
+  current: () => string | undefined,
+  receive: (e: Event) => void
 ) {
-  if (!turns) {
-    return
-  }
-  const handed = delivery && handing(node, delivery.folder, () => {}, delivery.changed)
   let closed = false
-  const subRoom = subagentRoom(node, delivery?.folder ?? node.folder ?? '', () =>
-    turns.settings?.()
-  )
-  const observer = delivery?.receive
-    ? programObserver(node, delivery.folder, delivery.receive, () => closed)
-    : undefined
+  const observer = programObserver(node, folder, receive, () => closed)
   const unregister = register(token, async (f) => {
     const conversation = current()
     const child = childSession(node.agent, conversation ?? '', f)
     if (conversation && f.session_id !== conversation && !child) {
       return
     }
-    if (!remember(node, f)) {
+    if (!remember(node, f) || f.hook_event_name === 'SessionStart') {
       return
     }
-    if (f.hook_event_name === 'SessionStart') {
-      // A new or resumed chat already has its guide; compaction summed it up.
-      return !child && f.source === 'compact' ? delivery?.role : undefined
-    }
-    await subRoom.hook(f)
-    await observer?.hook(f)
-    if (f.hook_event_name === 'PreToolUse') {
-      return
-    }
-    if (child || f.agent_id) {
-      return
-    }
-    if (f.hook_event_name === 'UserPromptSubmit') {
-      await handed?.settle(f)
+    await observer.hook(f)
+    if (f.hook_event_name === 'UserPromptSubmit' && !child && !f.agent_id) {
       if (node.reloading && f.prompt != null) {
-        delivery?.receive?.({ received: f.prompt })
+        receive({ received: f.prompt })
       }
-      return turns.start(f)
-    }
-    if (f.hook_event_name === 'Stop') {
-      await handed?.settle(f)
-      return
-    }
-    if (f.hook_event_name.startsWith('PostToolUse')) {
-      return [handed?.step(), turns.step(f)].filter(Boolean).join('\n\n') || undefined
     }
   })
   return () => {
     closed = true
-    subRoom.close()
-    observer?.stop()
+    observer.stop()
     unregister()
   }
 }

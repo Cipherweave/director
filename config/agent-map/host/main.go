@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,9 +25,6 @@ func diagnostic(stage string, err error) bool {
 	return false
 }
 
-// taken is what was read of a hook's event, for a helper that has to carry it on.
-var taken bytes.Buffer
-
 func main() {
 	args := os.Args[1:]
 	if len(args) == 1 && args[0] == "--director-mcp" {
@@ -38,7 +34,6 @@ func main() {
 		return
 	}
 	if len(args) >= 3 && args[0] == "--host" {
-		forgetInbox()
 		if run(args[1], args[2:]) {
 			return
 		}
@@ -56,30 +51,13 @@ func main() {
 		limit, _ := strconv.ParseUint(args[1], 10, 64)
 		os.Exit(keep(limit, args[2], args[3:]))
 	}
-	if len(args) == 2 && args[0] == "--director-hook" && args[1] == "display" {
-		display()
+	if len(args) > 0 && args[0] == "--director-hook" {
+		hand(len(args) == 2 && args[1] == "display")
 		return
 	}
-	if len(args) == 2 && args[0] == "--director-hook" && args[1] == "wait" {
-		os.Exit(waitForNews(os.Stdin, os.Stderr))
-	}
-	if long := requestTooLong(args); long != "" && !(len(args) == 1 && args[0] == "--director-hook") {
+	if long := requestTooLong(args); long != "" {
 		fmt.Fprintln(os.Stderr, long)
 		os.Exit(1)
-	}
-	hook := len(args) == 1 && args[0] == "--director-hook"
-	if hook {
-		var raw map[string]any
-		if json.NewDecoder(io.TeeReader(io.LimitReader(os.Stdin, 8<<20), &taken)).Decode(&raw) != nil {
-			return
-		}
-		event := hookFields(raw)
-		addInbox(raw, event)
-		data, err := hookData(event, raw["prompt"])
-		if err != nil || len(data) > 48000 {
-			return
-		}
-		args = append(args, string(data))
 	}
 	time.AfterFunc(15*time.Second, func() { os.Exit(1) })
 	c, err := connect(os.Getenv("DIRECTOR_SOCKET"))
@@ -96,12 +74,6 @@ func main() {
 		} else if e := json.NewDecoder(c).Decode(&reply); e != nil {
 			diagnostic("reply", e)
 		} else {
-			if hook {
-				if reply.Ok && len(reply.Result) > 0 && string(reply.Result) != "null" {
-					fmt.Println(string(reply.Result))
-				}
-				return
-			}
 			if reply.Ok {
 				fmt.Println(string(reply.Result))
 				return
@@ -133,36 +105,44 @@ func tellRoom() {
 	}
 }
 
-// display passes a few new lines of an answer on while Claude writes it. Claude shows them in its
-// terminal only after this ends, so it never waits for the app, says nothing, and gives up soon:
-// the app gets the whole text at the end in any case.
-func display() {
-	time.AfterFunc(300*time.Millisecond, func() { os.Exit(0) })
+// hand passes one event of a program on to the map and ends. It only looks: it never waits for the app,
+// prints nothing and always ends well, so nothing of ours can reach the program, hold it up or wake it.
+func hand(display bool) {
+	start, _ := birth(os.Getpid())
+	at := []float64{float64(start), float64(time.Now().UnixMicro()) / 1000}
+	time.AfterFunc(2*time.Second, func() { os.Exit(0) })
 	var raw map[string]any
 	if json.NewDecoder(io.LimitReader(os.Stdin, 8<<20)).Decode(&raw) != nil {
 		return
 	}
+	if raw["director_at"] == nil {
+		raw["director_at"] = at
+	}
+	// Claude Code sets it "while the local session has an active Remote Control connection"
+	// (code.claude.com/docs/en/hooks). Only yes or no goes on, never the ID.
+	if os.Getenv("CLAUDE_CODE_BRIDGE_SESSION_ID") != "" {
+		raw["director_phone"] = true
+	}
+	line := hookLine(raw)
+	if display {
+		line = displayLine(raw)
+	}
+	if line == nil {
+		return
+	}
 	if os.Getenv("DIRECTOR_RELAY") != "" {
 		// In Ubuntu the session's own long lived owner carries it over, with no new program.
-		line := displayLine(raw)
-		if line == nil {
-			return
-		}
 		c, err := dialRelay()
 		if err == nil {
 			c.Write(line)
 			c.Close()
 			return
 		}
-		relayFallback("display", err)
+		relayFallback("hook", err)
 	}
 	if host := os.Getenv("DIRECTOR_WINDOWS"); host != "" {
 		// In Ubuntu a Windows program carries it over: too slow a start to wait for.
-		relay(host, raw)
-		return
-	}
-	line := displayLine(raw)
-	if line == nil {
+		relay(host, raw, display)
 		return
 	}
 	if c, err := connect(os.Getenv("DIRECTOR_SOCKET")); err == nil {
@@ -171,15 +151,37 @@ func display() {
 	}
 }
 
-// relay gives the lines to the Windows helper, which goes on after this one has ended.
-func relay(host string, raw map[string]any) {
-	// Within what a pipe holds, so that the write never waits for the reader.
-	raw = displayEvent(raw, displayMax)
+// hookLine is the message to the app: only what the map needs of one event.
+func hookLine(raw map[string]any) []byte {
+	data, err := hookData(hookFields(raw), raw["prompt"])
+	if err != nil || len(data) > 48000 {
+		return nil
+	}
+	return callLine(data)
+}
+
+func callLine(data []byte) []byte {
+	line, err := json.Marshal(map[string]any{
+		"caller": os.Getenv("DIRECTOR_CALLER"), "args": []string{"--director-hook", string(data)},
+	})
+	if err != nil {
+		return nil
+	}
+	return append(line, '\n')
+}
+
+// relay gives the event to the Windows helper, which goes on after this one has ended.
+func relay(host string, raw map[string]any, display bool) {
+	args := []string{"--director-hook"}
+	if display {
+		args = append(args, "display")
+		raw = displayEvent(raw, displayMax)
+	}
 	data, err := json.Marshal(raw)
-	if err != nil || len(data) > 60000 {
+	if err != nil {
 		return
 	}
-	c := exec.Command(host, "--director-hook", "display")
+	c := exec.Command(host, args...)
 	in, err := c.StdinPipe()
 	if err == nil && c.Start() == nil {
 		in.Write(data)
@@ -223,14 +225,8 @@ func displayLine(raw map[string]any) []byte {
 		if err != nil {
 			return nil
 		}
-		line, err := json.Marshal(map[string]any{
-			"caller": os.Getenv("DIRECTOR_CALLER"), "args": []string{"--director-hook", string(data)},
-		})
-		if err != nil {
-			return nil
-		}
-		if len(line) <= 60000 {
-			return append(line, '\n')
+		if line := callLine(data); line != nil && len(line) <= 60000 {
+			return line
 		}
 	}
 	return nil

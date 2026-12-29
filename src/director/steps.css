@@ -179,6 +179,22 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.chat span.queued-text {
+  cursor: default;
+}
+.chat .queued-send {
+  flex: none;
+  padding: 3px 10px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: none;
+  color: var(--foreground);
+  font: inherit;
+  cursor: pointer;
+}
+.chat .queued-send:hover {
+  background: color-mix(in srgb, var(--foreground) 8%, transparent);
+}
 .chat .queued-drop {
   display: grid;
   flex: none;

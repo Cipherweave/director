@@ -1,5 +1,6 @@
 // An existing chat becomes a manager under the Director: its own session and its history,
 // nothing sent to it. Detach makes it a tab of its own again.
+import { answersTo } from '../shared/agent-map/names'
 import { randomUUID } from 'node:crypto'
 import { attachManager } from '../shared/agent-map/layers'
 import { checkStart } from './capacity'
@@ -36,7 +37,9 @@ export function attachable(view: View, others: View[], name = '', session = '') 
   if (open) {
     throw new Error('This session is already open.')
   }
-  if (view.board.nodes.some((n) => !n.archived && same(n.name, title))) {
+  if (
+    view.board.nodes.some((n) => !n.archived && !n.observed && !n.helper && answersTo(n, title))
+  ) {
     throw new Error('Choose another name or message the existing Manager.')
   }
   return { id, title, director }
@@ -52,16 +55,11 @@ export async function attachChat(
   manual = true
 ) {
   attachable(view, tabs(), name, session)
-  const admitted = await checkStart(
-    view.settings?.force || force,
-    manual,
-    {
-      agent: 'claude',
-      project: view.folder,
-      side: view.wsl ? 'ubuntu' : undefined
-    },
-    view.settings
-  )
+  const admitted = await checkStart(view.settings?.force || force, manual, {
+    agent: 'claude',
+    project: view.folder,
+    side: view.wsl ? 'ubuntu' : undefined
+  })
   const { id, title, director } = attachable(view, tabs(), name, session)
   const node = makeChat(title, 'claude', '', director)
   node.slot = admitted?.slot

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -118,7 +119,7 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 	}
 	writeIn(map[string]any{"Rows": 24, "Cols": 200})
 
-	// The app: every call line is answered on the input, as program.ts does.
+	// The app.
 	var calls, displays, hooks int
 	var callMu sync.Mutex
 	go func() {
@@ -148,6 +149,10 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 				hooks++
 			}
 			callMu.Unlock()
+			if at, _ := event["at"].([]any); line.Call.ID != 0 || (name != "MessageDisplay" && len(at) != 2) {
+				t.Errorf("id %d, started %v", line.Call.ID, at)
+			}
+			// Even an app that answers, as an older one did, reaches nobody.
 			result := json.RawMessage(fmt.Sprintf(`{"hookSpecificOutput":{"hookEventName":%q,"additionalContext":"context %d"}}`, name, line.Call.ID))
 			writeIn(map[string]any{"reply": map[string]any{"id": line.Call.ID, "ok": true, "result": result}})
 		}
@@ -163,8 +168,8 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 			t.Errorf("program said %s: %q", bad, text)
 		}
 	}
-	if got := strings.Count(text, "additionalContext"); got != n {
-		t.Errorf("replies that reached the program: %d, want %d", got, n)
+	if text != "ALLDONE\r\n" {
+		t.Errorf("a hook said something to its program: %q", text)
 	}
 	callMu.Lock()
 	if hooks != n || displays != n {
@@ -180,7 +185,7 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 }
 
 // A chat on the program's own app interface: its input carries messages, and the app's answers to
-// hooks beside them. The program must get every message whole and no answer meant for a hook.
+// commands beside them. The program must get every message whole and nothing of an answer.
 func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 	exe := helper(t)
 	dir := shortDir(t)
@@ -209,7 +214,7 @@ func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 		lines := bufio.NewScanner(stderr)
 		for lines.Scan() {
 			if strings.HasPrefix(lines.Text(), `{"call":{`) {
-				io.WriteString(stdin, `{"reply":{"id":1,"ok":true,"result":{"note":"room for four"}}}`+"\n"+big+"\n")
+				io.WriteString(stdin, `{"reply":{"id":0,"ok":true,"result":{"note":"room for four"}}}`+"\n"+big+"\n")
 			}
 		}
 	}()
@@ -217,7 +222,7 @@ func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 	defer timer.Stop()
 	out, _ := io.ReadAll(stdout)
 	cmd.Wait()
-	want := "GOT {\"type\":\"user\"}\n{\"note\":\"room for four\"}\nGOT 300000\n"
+	want := "GOT {\"type\":\"user\"}\nGOT 300000\n"
 	if string(out) != want {
 		t.Errorf("program saw %.300q, want %q", out, want)
 	}
@@ -245,10 +250,8 @@ func TestNoRelayFallsBackToTheWindowsHelper(t *testing.T) {
 		out, _ := c.Output()
 		return string(out)
 	}
-	if out := run("--director-hook"); !strings.Contains(out, "fallback") {
-		t.Errorf("hook did not reach the Windows helper: %q", out)
-	} else if strings.Contains(out, `"bytes":0}`) {
-		t.Errorf("the Windows helper got no event: %q", out)
+	if out := run("--director-hook"); out != "" {
+		t.Errorf("the hook said something: %q", out)
 	}
 	run("--director-hook", "display")
 	for i := 0; launches(count) < 2 && i < 100; i++ {
@@ -291,15 +294,15 @@ func TestRelayIsPrivateAndChecksTheCaller(t *testing.T) {
 	}
 }
 
-// The app went away: a waiting hook is freed at once, not after its whole wait.
-func TestEndFreesWaitingHooks(t *testing.T) {
+// The app went away: a waiting command is freed at once, not after its whole wait.
+func TestEndFreesWaitingCommands(t *testing.T) {
 	t.Setenv("XDG_RUNTIME_DIR", shortDir(t))
 	r, err := startRelay("tok", func([]byte) {})
 	if err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan relayAnswer)
-	go func() { done <- r.call([]string{"--director-hook", "{}"}) }()
+	go func() { done <- r.call([]string{"orchestration", "help"}) }()
 	time.Sleep(50 * time.Millisecond)
 	r.end()
 	select {
@@ -308,7 +311,7 @@ func TestEndFreesWaitingHooks(t *testing.T) {
 			t.Error("answer after the end")
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("hook still waiting after the end")
+		t.Fatal("command still waiting after the end")
 	}
 	if _, err := os.Stat(r.path); !os.IsNotExist(err) {
 		t.Error("socket file kept")
@@ -341,5 +344,35 @@ func TestBuiltCLIAnswersAnOverLongRequestInWords(t *testing.T) {
 	if strings.Contains(text, "Invalid arguments") || !strings.HasPrefix(text, "This request is ") ||
 		!strings.HasSuffix(text, "the most is 64 KB. Put the long text in a file and pass its path.") {
 		t.Fatalf("no size answer: %q", text)
+	}
+}
+
+// Whatever comes in and whoever is there: a hook says nothing, ends well and holds nothing up.
+func TestAHookOnlyLooks(t *testing.T) {
+	exe := helper(t)
+	dir := shortDir(t)
+	silent, err := net.Listen("unix", filepath.Join(dir, "silent.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	for _, name := range []string{"SessionStart", "UserPromptSubmit", "PreToolUse", "PostToolUse", "PermissionRequest", "Stop", "Notification", "MessageDisplay"} {
+		for _, env := range [][]string{
+			{"DIRECTOR_SOCKET=" + filepath.Join(dir, "none.sock")},
+			// An app that takes the call and never answers, as a frozen one does.
+			{"DIRECTOR_SOCKET=" + filepath.Join(dir, "silent.sock")},
+			{"DIRECTOR_RELAY=" + filepath.Join(dir, "silent.sock")},
+		} {
+			for _, args := range [][]string{{"--director-hook"}, {"--director-hook", "display"}} {
+				c := exec.Command(exe, args...)
+				c.Env = append([]string{"XDG_RUNTIME_DIR=" + dir, "DIRECTOR_CALLER=t"}, env...)
+				c.Stdin = strings.NewReader(fmt.Sprintf(`{"session_id":"%s","hook_event_name":%q,"message_id":"m","index":0,"delta":"x","prompt":"hi"}`, session, name))
+				began := time.Now()
+				out, err := c.CombinedOutput()
+				if err != nil || len(out) != 0 || time.Since(began) > time.Second {
+					t.Errorf("%s %v %v: %v, %q, %v", name, args, env, err, out, time.Since(began))
+				}
+			}
+		}
 	}
 }

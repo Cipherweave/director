@@ -123,6 +123,8 @@ export function trustStore() {
   let file = load()
   let saves = 0
   let unsaved = false
+  /** The copy aside is there. Asking the drive at every save held the window up when it was busy. */
+  let copied = existsSync(join(root, UNSAVED))
   async function save() {
     file.time = Math.max(file.time, Date.now())
     const mine = ++saves
@@ -131,10 +133,14 @@ export function trustStore() {
     // An older one that got through late says nothing about what came after it.
     if (mine === saves) {
       unsaved = false
-      rmSync(join(root, UNSAVED), { force: true })
+      if (copied) {
+        rmSync(join(root, UNSAVED), { force: true })
+        copied = false
+      }
     }
   }
   function aside() {
+    copied = true
     try {
       writeFileSync(join(root, UNSAVED), JSON.stringify(file), { mode: 0o600 })
     } catch {
@@ -151,7 +157,7 @@ export function trustStore() {
       await save()
     } catch {
       undo()
-      if (existsSync(join(root, UNSAVED))) {
+      if (copied) {
         aside()
       }
       throw new Error('This could not be saved. Try again.')

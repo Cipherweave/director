@@ -1,10 +1,9 @@
-import { assess, capacity, fit, type Computer, type Side } from '../shared/agent-map/resources'
+import { assess, capacity, type Computer, type Side } from '../shared/agent-map/resources'
 import { FRESH, type Start } from './room'
 import { windows } from './runtime'
 import { startDisk } from './start-disk'
 import type { Chat, Sample, View } from './shared'
-import { teamOf, type Preferences } from './preferences'
-import { startReading, measure } from './usage'
+import { startReading } from './usage'
 import { rooms } from './room-state'
 
 export class CapacityError extends Error {}
@@ -19,14 +18,8 @@ export const sideOf = (
   onWindows = windows
 ): Side => (wsl || (!onWindows && data?.wsl) ? 'ubuntu' : 'own')
 
-function applyTeam(settings?: Preferences) {
-  const team = teamOf(settings)
-  rooms.rules = { keep: team.keep, most: team.mode === 'off' ? undefined : team.atMost }
-}
-
 export async function projectRoom(view: View, sample: Sample) {
   const disk = view.folder && (await startDisk(view.folder))
-  applyTeam(view.settings)
   const now = Date.now()
   const stale = now - (sample.memoryAt ?? sample.at) > FRESH
   const need = rooms.need({ project: view.folder, side: sideOf(view.wsl, sample) })
@@ -40,71 +33,64 @@ export async function projectRoom(view: View, sample: Sample) {
   }
 }
 
-/**
- * Lets one start through, or says why not. `manual` = the person's own click: it may use the
- * reserve, and only such a click can be forced. An agent's start needs a fresh reading and room.
- */
-export async function checkStart(
-  force = false,
-  manual = true,
-  who: Start & { folder?: string } = {},
-  settings?: Preferences
-) {
+async function readRoom(who: Start & { folder?: string }) {
   const folder = who.folder || who.project
   const [reading, disk] = await Promise.all([
     startReading(),
     folder ? startDisk(folder) : undefined
   ])
-  const sample = reading && disk ? { ...reading, disk } : reading
   const now = Date.now()
-  if (settings) {
-    applyTeam(settings)
+  const recent = reading && now - (reading.memoryAt ?? reading.at) <= FRESH
+  const sample = {
+    at: now,
+    agents: [],
+    limits: [],
+    ...reading,
+    memory: recent ? reading?.memory : undefined,
+    windows: recent ? reading?.windows : undefined,
+    wsl: recent ? reading?.wsl : undefined,
+    disk: disk ?? reading?.disk
   }
-  const start: Start = { ...who, side: who.side ?? sideOf(false, sample) }
-  const reason =
-    !sample || (!manual && now - (sample.memoryAt ?? sample.at) > FRESH)
-      ? 'Waiting for a memory reading.'
-      : manual
-        ? capacity(sample, rooms.flying(), start)
-        : fit(sample, rooms.need(start)).why
-  if (reason && !(manual && (force || reason.startsWith('Waiting')))) {
-    throw new CapacityError(
-      disk && reason.includes('disk space') ? `${reason} Check ${disk.folder}.` : reason
-    )
+  const start = { ...who, side: who.side ?? sideOf(false, sample) }
+  return { sample, start }
+}
+
+/** Check the computer once. Only a start from the app window can override a refusal. */
+export async function checkStart(
+  force = false,
+  manual = true,
+  who: Start & { folder?: string } = {}
+) {
+  const { sample, start } = await readRoom(who)
+  const reason = capacity(sample, rooms.flying())
+  if (reason && !reason.startsWith('Waiting') && !(manual && force)) {
+    throw new CapacityError(reason)
   }
-  // No wait between the look and the place taken: two starts at once never share one place.
-  const slot = sample ? rooms.start(start, now) : undefined
-  // The room it tells is what is left after this start.
-  return (
-    sample && {
-      ...sample,
-      ...assess(sample, rooms.need({ ...start, id: undefined })),
-      slot,
-      side: start.side
-    }
-  )
+
+  const slot = rooms.start(start, Date.now())
+  return {
+    ...assess(sample, rooms.need({ ...start, id: undefined })),
+    slot,
+    side: start.side
+  }
 }
 
 export function releaseSlot(slot?: number) {
   rooms.release(slot)
 }
 
-export async function queuedReason(returning: boolean, view: View, n: Chat) {
-  const data = await measure()
-  if (Date.now() - (data.memoryAt ?? data.at) > FRESH) {
-    return 'Waiting for a memory reading.'
-  }
-  n.startSide = sideOf(view.wsl, data)
-  applyTeam(view.settings)
-  const who = {
+/** Reload uses the same check for its replacement terminal. */
+export async function queuedReason(_returning: boolean, view: View, n: Chat) {
+  const { sample, start } = await readRoom({
     id: n.id,
     agent: n.agent,
-    model: n.model,
     project: view.folder,
-    side: sideOf(view.wsl, data)
-  }
-  const sample = returning ? { ...data, limits: [] } : data
-  return fit(sample, rooms.need(who)).why
+    folder: n.folder || view.folder,
+    side: view.wsl ? 'ubuntu' : undefined
+  })
+  n.startSide = start.side
+  const reason = capacity(sample, rooms.flying())
+  return reason.startsWith('Waiting') ? '' : reason
 }
 
 export async function capacityNow(codex = true) {
@@ -113,7 +99,7 @@ export async function capacityNow(codex = true) {
     return 'reading'
   }
   const agent = codex ? 'codex' : 'claude'
-  const data = assess({ ...sample, limits: [] }, rooms.need({ agent }))
+  const data = assess(sample, rooms.need({ agent }))
   if (data.room) {
     return ''
   }

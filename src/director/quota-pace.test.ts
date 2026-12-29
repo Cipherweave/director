@@ -5,7 +5,6 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { limitsReader } from '../main/memory/map-limits'
-import type { Computer } from '../shared/agent-map/resources'
 import type { View } from './shared'
 
 const asked: number[] = []
@@ -41,10 +40,10 @@ vi.mock('./limits', async () => {
 })
 const { automaticLimits } = await import('./quota')
 const { observeStatusLimits, snapshot, restoreLimits } = await import('./usage')
-const { pushable } = await import('./room')
 const read = limitsReader()
 const shown = () => read({ claude: snapshot('claude') }, Date.now())
-const mayStart = () => pushable({ limits: shown() } as Computer, { agent: 'claude' }, 5)
+const above = (limits: ReturnType<typeof read>, share: number) =>
+  limits.some((row) => !row.stale && row.left > share)
 const minutes = (n: number) => vi.advanceTimersByTimeAsync(n * 60000)
 let limits: ReturnType<typeof automaticLimits>
 let day = Date.UTC(2026, 11, 22)
@@ -70,19 +69,19 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-it('a working hour: four or five checks, and new agents may start all the time', async () => {
+it('a working hour: four or five checks, and a fresh reading stays above the saved share', async () => {
   await minutes(1)
-  let refused = 0
+  let low = 0
   for (let i = 0; i < 59 * 6; i++) {
     await minutes(1 / 6)
     // Every turn that ends looks at the limits too.
     limits.refresh()
-    refused += mayStart() ? 0 : 1
+    low += above(shown(), 5) ? 0 : 1
   }
   console.log('checks in an hour:', asked.length)
   expect(asked.length).toBeGreaterThanOrEqual(4)
   expect(asked.length).toBeLessThanOrEqual(5)
-  expect(refused).toBe(0)
+  expect(low).toBe(0)
 })
 it('fresh numbers from an agent: no check, however old the number of one model; without them as before', async () => {
   await minutes(1)
@@ -130,13 +129,11 @@ it('a status line that brings the plan under 10 % is enough for that', async () 
   await minutes(5.2)
   expect(asked.length).toBe(2)
 })
-// The lowest real share at which a start still passed. Checked every minute (before) it was
-// 0.4 under the kept share at 20 % an hour; half a point more is allowed. At 40 % an hour only the
-// status lines of running agents are quick enough: the last row says how far it can go.
+// Compare the reading to actual use just before each crosses the saved share.
 it.each([5, 15, 30].flatMap((keep) => [4, 12, 20, 40].map((pace) => ({ keep, pace }))))(
-  '$keep % kept, $pace % an hour: starts stop near the kept share',
+  '$keep % kept, $pace % an hour: the reading crosses near the saved share',
   async ({ keep, pace }) => {
-    // The checks may fall anywhere: every start of the count is tried, the worst one counts.
+    // Try different offsets between readings and keep the largest gap.
     const v = {
       folder: '/work',
       available: ['claude'],
@@ -147,7 +144,7 @@ it.each([5, 15, 30].flatMap((keep) => [4, 12, 20, 40].map((pace) => ({ keep, pac
     } as unknown as View
     limits.refresh(v)
     const kept = () => read({ claude: snapshot('claude') }, Date.now(), keep)
-    const may = () => pushable({ limits: kept() } as Computer, { agent: 'claude' }, keep)
+    const aboveShare = () => above(kept(), keep)
     let least = 100
     for (let part = 0; part < 1; part += 0.02) {
       const from = Date.now()
@@ -156,34 +153,34 @@ it.each([5, 15, 30].flatMap((keep) => [4, 12, 20, 40].map((pace) => ({ keep, pac
       restoreLimits('claude')
       limits.refresh()
       await minutes(1.2)
-      while (may() && used() < 100) {
+      while (aboveShare() && used() < 100) {
         least = Math.min(least, 100 - used())
         await minutes(1 / 12)
       }
       await minutes(20)
     }
-    console.log(`${keep} % kept, ${pace} % an hour: lowest start at`, least.toFixed(1))
+    console.log(`${keep} % kept, ${pace} % an hour: lowest actual share`, least.toFixed(1))
     expect(least).toBeGreaterThan(pace > 20 ? keep - 5.1 : keep - 0.9)
   }
 )
-it('after a limit message a failing check leaves starts open for five minutes at most', async () => {
+it('a failed check after a limit message makes the reading stale', async () => {
   await minutes(3)
   fail = true
   limits.reached('claude')
   const { currentLimits } = await import('./usage')
-  const open = () => pushable({ limits: currentLimits() } as Computer, { agent: 'claude' }, 15)
+  const fresh = () => currentLimits().some((row) => !row.stale)
   await minutes(1.9)
-  expect(open()).toBe(true)
+  expect(fresh()).toBe(true)
   await minutes(0.3)
-  expect(open()).toBe(false)
+  expect(fresh()).toBe(false)
   fail = false
   await minutes(6)
-  expect(open()).toBe(true)
+  expect(fresh()).toBe(true)
 })
-it('however fast it is used: a running agent that shows its numbers stops starts at once', async () => {
+it('a running agent updates the remaining share at once', async () => {
   await minutes(3)
   observeStatusLimits({ five_hour: { used_percentage: 95.5, resets_at: resets / 1000 } })
-  expect(mayStart()).toBe(false)
+  expect(shown()[0].left).toBeLessThanOrEqual(5)
   expect(asked.length).toBe(1)
 })
 it('asks at once when an agent was told the limit is reached, once for many agents', async () => {
@@ -194,7 +191,7 @@ it('asks at once when an agent was told the limit is reached, once for many agen
   }
   expect(asked.length).toBe(2)
   await minutes(0.1)
-  expect(mayStart()).toBe(false)
+  expect(shown()[0].left).toBeLessThanOrEqual(5)
 })
 it('a limit that is shown as used up is not asked for again at every message', async () => {
   await minutes(3)
@@ -226,7 +223,7 @@ it('asks when the window has started again', async () => {
   used = () => 0
   await minutes(0.3)
   expect(asked.length).toBe(before + 1)
-  expect(mayStart()).toBe(true)
+  expect(shown()[0].left).toBe(100)
 })
 it('never two at a time, whoever asks', async () => {
   answer = 90000

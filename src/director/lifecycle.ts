@@ -1,10 +1,11 @@
 import { job } from './job-marks'
 import { openHelpers } from './reload-wait'
+import { watchRows } from './row-facts'
 import type { BrowserWindow } from 'electron'
 import { helperError } from './commands'
 import { checkStart, CapacityError } from './capacity'
 import { inTerminal } from './preferences'
-import { effortFor, type View, type Chat, type Command } from './shared'
+import { effortFor, type View, type Command } from './shared'
 import { optimizer } from './optimize'
 import { freshConversation } from './handover-data'
 import { makeChat, type sessions } from './sessions'
@@ -114,78 +115,19 @@ export function lifecycle(
       }
     }
   }
-  function eligible(n: Chat, delay: number) {
-    const now = Date.now()
-    if (
-      n === view.board.nodes[0] ||
-      n.wake ||
-      (n.interactive && !n.ready) ||
-      n.pending ||
-      n.writing ||
-      n.restored ||
-      !n.parent ||
-      n.kept ||
-      n.closing ||
-      (n.tasks ?? 0) > 0 ||
-      n.id === view.selected ||
-      n.archived ||
-      n.retired ||
-      n.question ||
-      host.changing(n.id) ||
-      n.state !== 'Done' ||
-      !n.end ||
-      now - n.end < delay
-    ) {
-      return false
-    }
-    if (view.board.nodes.some((c) => c.parent === n.id && !c.archived)) {
-      return false
-    }
-    return view.board.areas.every((a) =>
-      a.checks.every(
-        (t) =>
-          (a.manager !== n.id && t.assignee !== n.id) ||
-          (t.state === 'done' && !!t.completed && now - t.completed >= delay)
-      )
-    )
-  }
-  function retire(n: Chat) {
-    if (!eligible(n, 0)) {
-      return
-    }
-    host.close(n)
-    n.retired = true
-    update()
-    setTimeout(() => {
-      n.retired = false
-      if (eligible(n, 0)) {
-        n.archived = true
-      }
-      update()
-    }, 580)
-  }
   function sweep() {
     job('sweep', sweepAll)
   }
   function sweepAll() {
     host.team.tick()
-    for (const n of view.board.nodes) {
-      if (
-        view.plan &&
-        !view.plan.done &&
-        ((!view.plan.ready && !view.plan.outcome) || view.plan.eligible.includes(n.session!))
-      ) {
-        continue
-      }
-      if (eligible(n, 60000)) {
-        retire(n)
-      }
+    if (watchRows(view.board)) {
+      update()
     }
   }
   return {
     prepare,
     sweep,
-    ...optimizer(view, host, update, eligible),
+    ...optimizer(view, host, update),
     select: (id: string) => {
       view.selected = id
     }

@@ -1,8 +1,5 @@
 import { job } from './job-marks'
 import { isSettled } from './settled'
-import type { StepEnd } from '../main/memory/heavy-steps'
-import type { Owed } from './receipts'
-import type { By, Sent } from './inbox'
 import type { Place } from './unread'
 import type { Plan } from './optimize-report'
 import { unsentStart } from './queue'
@@ -22,6 +19,8 @@ export { checkUploads } from './uploads'
 export type { Upload } from './uploads'
 export type Chat = AgentNode & {
   messagePreview?: string
+  /** In the window only, for an agent that is not open: the command it sits in, when that waits. */
+  waitStep?: { text: string; at?: number; turn: boolean; waits: boolean }
   agent: Program
   folder?: string
   slot?: number
@@ -29,8 +28,6 @@ export type Chat = AgentNode & {
   interactive?: boolean
   screen?: string
   mapUnavailable?: boolean
-  /** It asked once with every permission given: other agents' messages are typed. */
-  bypass?: boolean
   terminalIssue?: { reason: string; output: string; exitCode?: number }
   nativeCheck?: {
     program: string
@@ -41,19 +38,15 @@ export type Chat = AgentNode & {
     bytes: number
   }
   ready?: boolean
+  /** The name its running program was started with: a new one counts from the next start on. */
+  address?: string
   /** Fingerprints of the words its programs got, newest last: its heavy steps carry one of them. */
   callers?: string[]
-  /** Ends of its heavy steps that it is still to hear, and the ids of those that are settled. */
-  stepEnds?: StepEnd[]
-  stepsKnown?: string[]
-  /** The programs of the heavy steps that it was told were cut off, and when. */
-  stepsCut?: { at: number; programs: string[] }
   outgoing?: {
     text: string
     from: string
     files?: Stored[]
     failed?: boolean
-    by?: By
     /** What stands in the terminal, where that is not just the text. */
     words?: string
     at?: number
@@ -64,13 +57,6 @@ export type Chat = AgentNode & {
   unread?: (NonNullable<Chat['queued']>[number] & { prompt: string; early?: boolean })[]
   /** Something stands over its input box in the terminal: nothing can be typed. */
   covered?: boolean
-  /** Handed about its team, not yet shown by its own chat (receipts.ts). */
-  owed?: Owed[]
-  /** Those of its waiting news that a child sent: they wake it. */
-  newsWakes?: string[]
-  /** Since when each message to it waits, and what the map says once that is long. */
-  waitingSince?: Record<string, number>
-  undelivered?: string
   /** Messages sent while the session was mid turn: delivered, oldest first, at its next idle prompt. */
   queued?: {
     text: string
@@ -78,20 +64,15 @@ export type Chat = AgentNode & {
     at: number
     files?: Stored[]
     held?: boolean
-    by?: By
     /** What was typed, where that is not just the text: typed again just so. */
     words?: string
-    /** It was on its way as the program ended: these words may stand in its chat (typed-before.ts). */
-    tried?: string
-    in?: Place
+    /**
+     * Left from before the program or the app ended: it never went out, or nobody knows. Only the
+     * person sends it, with its button.
+     */
+    stays?: 'unsent' | 'unsure'
   }[]
-  /** Since its last answer an agent wrote to it by its program's own way, which names nobody. */
-  addressed?: boolean
-  /** Messages of other agents on their way into it, until its own chat shows them as read. */
-  sent?: Sent[]
   reported?: { model?: string; effort?: string }
-  /** What this parent last read about each of its team: only changes are told again. */
-  teamSeen?: Record<string, string>
   /** The last answer of its last finished turn, and which of its parents have read of it. */
   result?: {
     text: string
@@ -100,45 +81,35 @@ export type Chat = AgentNode & {
     handed?: boolean
     seen?: string[]
     finishedAt?: number
-    finishedSeen?: string[]
-    /** Nobody spoke to it since its answer before: it went on by itself. */
-    alone?: true
-    /** Words were on their way to it as it ended: the next answer is the one to them. */
-    crossed?: true
   }
   /** The answers before that one, oldest first: a newer answer takes none away from a parent. */
   answers?: NonNullable<Chat['result']>[]
-  /** What the app itself has to say of it to its parent: it stopped, it was opened again. */
-  event?: { text: string; at: number; seen?: string[] }
   /** Since when a question stands on its screen. */
   askedAt?: number
-  /** Since when something waits that its parent is to be woken for. */
-  newsSince?: number
   /** When the person last typed in its message box. */
   typedAt?: number
   /** The person chose exactly this older model: it does not move up with its family. */
   exact?: boolean
   /** What a manager was started to do, in full. */
   brief?: string
-  /** Its first task, until its program has taken it (first-task.ts). */
-  first?: { text: string; at: number; again?: boolean; told?: boolean }
+  /** Its first task, until its program has taken it (workers.ts). */
+  first?: { text: string; at: number; told?: boolean }
   /** Its last turn ended on this, not on its work. */
   trouble?: string
   /** When its program last ended by itself and was opened again. */
   reopened?: number
-  /** A helper's job: open until its result is handed in. When it was asked. */
+  /** A helper's job: open until it says itself that it is finished. */
   task?: {
     state: 'open' | 'handed in'
     at: number
     result?: string
-    asked?: number
     item?: string
     /** Files it said it will change, or has changed, and since when; only reads when empty. */
     /** Its own copy of a git project: the folder, the branch, and what it was made from. */
     copy?: { folder: string; branch: string; from: string; at: number; joined?: number }
-    /** A start that waits: for room, or for the files another agent has. */
+    /** A saved start request from an older version. */
     waits?: { for: 'room' | 'files'; who?: string; since: number }
-    /** What it was started with, also while it waits: its task, the files it named, only reading. */
+    /** Its original task, including words for the agent and its sender. */
     wish?: { spec: string; text: string; from: string }
   }
   /** Measured of it and everything it started: bytes now. */
@@ -150,8 +121,8 @@ export type Chat = AgentNode & {
   /** Older boards folded resting managers away. */
   idleSince?: number
   away?: number
-  news?: string[]
-  reminder?: string
+  /** Remote Control is on in its chat, as Claude's hooks say: a reload starts the new chat with it. */
+  phone?: boolean
   /** A reload is under way: this is what it is doing now. */
   reloading?: string
   transcriptCursor?: { session: string; bytes: number }
@@ -162,10 +133,10 @@ export type Chat = AgentNode & {
   held?: boolean
   /** The app brings it back by itself: it waits for its turn, or its program is opening. */
   coming?: 'waits' | 'opens' | 'queued'
+  /** Its last turn ended with no word from its program: the person pressed Escape, or it broke off. */
+  broken?: boolean
   /** The app closed while it was in the middle of a turn. */
   cut?: boolean
-  /** Its background commands that ended with its session, until it was told. */
-  cutOff?: { name: string; command?: string }[]
   workingItem?: string
   messages: {
     at?: number
@@ -183,7 +154,7 @@ export type Chat = AgentNode & {
     command?: string
     partial?: boolean
     /** It grew while it was written, and its exact text has come since. Never saved. */
-    grow?: { id: string; whole?: boolean }
+    grow?: { id: string; whole?: boolean; final?: boolean }
     toolId?: string
     result?: 'running' | 'done' | 'failed'
     /** A step: what it is doing in words, the end of its output and when it ended. Never saved. */
@@ -196,7 +167,6 @@ export type Chat = AgentNode & {
   effort?: string
   /** When a background command last wrote something new. */
   heard?: number
-  wake?: { at: number; text: string; interval?: number; left?: number }
   health?: Health
   /** Done / next / blockers, kept from its own reports; first thing a fresh session reads. */
   progress?: import('./progress-note').Progress
@@ -204,8 +174,8 @@ export type Chat = AgentNode & {
   reloadError?: string
   /** Reload was asked for while helpers were working: it runs once they have finished. */
   reloadWhenFree?: boolean | 'now'
-  /** Reloads in a row that new work cancelled. */
-  reloadTries?: number
+  /** New work interrupted it: how often it began again since then, and when it first began. */
+  reloadAgain?: { times: number; since: number }
   observed?: string
   deferred?: { text: string; returning: boolean; files: Stored[] }
   notes?: string[]
@@ -248,8 +218,6 @@ export type View = {
   setupNotice?: string
   /** Which installed program wrote this state: a different one means it was updated. */
   build?: string
-  /** The go after a planned restart waits until then, or until the restart after it (go-hold.ts). */
-  goHold?: { until: number; seen?: boolean }
   blocked?: string
   draft?: boolean
   preference?: { agent: Program; model: string; exact?: boolean; effort?: string }
@@ -317,15 +285,14 @@ export type Command = {
   roles?: Roles
 }
 export type Sample = Resources & { diskChange?: string; miss: Record<string, number> }
-/** A message on its way in as its program ends waits for the next one: never lost. */
+/** A message on its way in as its program ends is kept for the person to send or drop: never lost. */
 export const backInQueue = (n: Chat) => {
   const o = n.outgoing
   if (!o) {
     return n.queued
   }
-  const tried = n.interactive && o.from !== 'Director app'
-  const { failed: _, at = Date.now(), ...sent } = o
-  return [{ ...sent, at, ...(tried && { tried: o.words ?? o.text }) }, ...(n.queued ?? [])]
+  const { failed: _, in: _in, at = Date.now(), ...sent } = o
+  return [{ ...sent, at, stays: 'unsure' as const }, ...(n.queued ?? [])]
 }
 /** What belongs to a session that runs, and never to the saved state. */
 const LIVE = [
@@ -333,8 +300,9 @@ const LIVE = [
   'slot',
   'startSide',
   'reloadWhenFree',
-  'reloadTries',
+  'reloadAgain',
   'reloading',
+  'phone',
   'workingSince',
   'queued',
   'outgoing',
@@ -348,10 +316,10 @@ const LIVE = [
   'terminalIssue',
   'nativeCheck',
   'ready',
+  'address',
   'step',
   'typedAt',
   'askedAt',
-  'newsSince',
   'connectors'
 ] as const satisfies (keyof Chat)[]
 /** Over and put away, and nothing in it but what is saved: it goes to disk as it is. */
@@ -373,22 +341,13 @@ export function saveBoard(board: Board) {
       return {
         ...n,
         deferred,
-        // A process still in the launch queue must rejoin admission after a restart.
-        task:
-          n.coming === 'queued' &&
-          n.task?.state === 'open' &&
-          n.task.wish &&
-          !n.archived &&
-          !n.removed &&
-          !n.retired
-            ? { ...n.task, waits: n.task.waits ?? { for: 'room' as const, since: n.start } }
-            : n.task,
         pending: undefined,
         slot: undefined,
         startSide: undefined,
         reloadWhenFree: undefined,
-        reloadTries: undefined,
+        reloadAgain: undefined,
         reloading: undefined,
+        phone: undefined,
         // The stretch it is working on now counts as worked time when the app closes.
         worked: (n.worked ?? 0) + (n.workingSince ? Math.max(0, Date.now() - n.workingSince) : 0),
         workingSince: undefined,
@@ -397,16 +356,17 @@ export function saveBoard(board: Board) {
         first: deferred ? n.first : undefined,
         writing: undefined,
         coming: undefined,
+        unread: undefined,
         covered: undefined,
         screen: undefined,
         mapUnavailable: undefined,
         terminalIssue: undefined,
         nativeCheck: undefined,
         ready: undefined,
+        address: undefined,
         step: undefined,
         typedAt: undefined,
         askedAt: undefined,
-        newsSince: undefined,
         reading: undefined,
         connectors: undefined,
         messages: n.messages.map(

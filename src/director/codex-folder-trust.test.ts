@@ -21,7 +21,7 @@ const screen = `
 it("knows Codex's folder trust question and says what to press", () => {
   expect(terminalDialog(screen)).toBe('codex folder trust')
   expect(startQuestion('codex folder trust')).toBe(
-    'Codex asks whether it may work in this folder. Open Terminal and press Enter on “Trust and continue”, or choose “Quit”.'
+    'Codex asks whether it may work in this folder. Open Terminal and press Enter on “Trust and continue”, or choose the other answer to turn it down.'
   )
 })
 

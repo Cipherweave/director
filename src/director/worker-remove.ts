@@ -49,7 +49,6 @@ export function remover(
       for (const helper of group.slice(0, -1)) {
         await stop(helper)
       }
-      manager.wake = undefined
       await stop(manager)
     } catch {
       for (const n of group) {

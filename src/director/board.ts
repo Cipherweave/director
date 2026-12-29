@@ -1,7 +1,11 @@
 import { readBoardFacts } from './board-index'
+import { waitsFor } from './waits-for'
 import { statusText } from './connectors-data'
+import { lineIsOld, namesNow } from './row-facts'
+import type { MapArea, MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
 import { shortModel, stepWords, stoppedEarly } from '../shared/agent-map/layers'
+import { groupScripts } from '../shared/agent-map/scripts'
 import { areaName, called } from '../shared/agent-map/names'
 
 const shownName = (n?: Chat) => n && called(n)
@@ -34,12 +38,23 @@ import {
   givenTo,
   itemMark,
   itemOwner,
+  isCommand,
   under,
   waiter,
   workersOf
 } from './item-state'
 
-function row(n: Chat, item?: string) {
+/** Who is on it now, the last change among its helpers, and since when its line was not renewed. */
+function rowFacts(board: Board, a: MapArea, c: MapCheck) {
+  const now = namesNow(board, a, c)
+  const more = now.length > 3 ? ` and ${now.length - 3} more` : ''
+  const old = lineIsOld(c) ? (c.said ?? c.marked) : undefined
+  return c.state === 'done' || (!now.length && !c.last)
+    ? undefined
+    : { now: now.slice(0, 3).join(', ') + more, last: c.last, old }
+}
+function row(board: Board, n: Chat, item?: string) {
+  const waits = waitsFor(board, n)
   const queued = n.task?.waits && !n.held
   const stopped = n.closing || n.reloading ? undefined : stoppedEarly(n)
   return {
@@ -47,10 +62,9 @@ function row(n: Chat, item?: string) {
     ...n,
     item,
     stopped,
-    waitsFor: queued ? n.line : undefined,
-    line: n.reloading
-      ? 'Reloading'
-      : (stopped ?? n.undelivered ?? stepWords(n)?.line ?? statusText(n)),
+    waitsFor: waits?.why,
+    waits: waits?.short,
+    line: n.reloading ? 'Reloading' : (stopped ?? stepWords(n)?.line ?? statusText(n)),
     state:
       n.closing || n.reloading
         ? 'Working'
@@ -65,6 +79,17 @@ function row(n: Chat, item?: string) {
     worked: n.worked ?? 0
   }
 }
+const onMap = (n: Chat) => !n.archived && !n.removed && (!n.parent || n.kept || n.state !== 'Done')
+
+/** A window-only index built when the board changes, independent of the map's clock. */
+export function boardScripts(board: Board) {
+  const agents = board.nodes.filter((n) => onMap(n) && !isCommand(n) && !n.closing && !n.retired)
+  const scripts = board.nodes.filter(
+    (n) => isCommand(n) && n.state === 'Working' && !n.archived && !n.retired && !n.closing
+  )
+  return groupScripts(agents, scripts, board.nodes)
+}
+
 /** The words an item gets when its agent said nothing more than that it is finished: the mark says it. */
 const PLAIN = /^(?:Finished|Built)(?:, waiting for a check)?$/
 export function mapBoard(board: Board, now: number) {
@@ -99,6 +124,7 @@ export function mapBoard(board: Board, now: number) {
             filing: c.state === 'done' && age >= 6300 && age < 7000,
             fresh: age < 60000,
             mark: itemMark(board, a, c),
+            facts: rowFacts(board, a, c),
             // Finished and not checked yet: who looks at it next.
             waitsIn: shownName(waiter(board, c)),
             checker: ['ready', 'confirm'].includes(itemMark(board, a, c))
@@ -138,15 +164,13 @@ export function mapBoard(board: Board, now: number) {
           }
         })
       })),
-      nodes: board.nodes
-        .filter((n) => !n.archived && !n.removed && (!n.parent || n.kept || n.state !== 'Done'))
-        .map((n) => ({
-          ...row(n, doing.get(n.id)),
-          // A helper lights its own items, a manager also those of its helpers. The Director only its own.
-          lights: worked
-            .filter((w) => (n === director ? w.by === n : under(board, w.by, n.id)))
-            .map((w) => w.id)
-        })),
+      nodes: board.nodes.filter(onMap).map((n) => ({
+        ...row(board, n, doing.get(n.id)),
+        // A helper lights its own items, a manager also those of its helpers. The Director only its own.
+        lights: worked
+          .filter((w) => (n === director ? w.by === n : under(board, w.by, n.id)))
+          .map((w) => w.id)
+      })),
       finished: []
     }
     return visible

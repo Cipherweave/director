@@ -1,10 +1,8 @@
 // Room for agents: what is free now, less what the programs that still open may take. Nothing else.
 import {
   START_COST,
-  plan,
   possible,
   type AgentLoad,
-  type Computer,
   type Free,
   type Need,
   type Side,
@@ -30,9 +28,7 @@ const OPENING = 180000
 const SHOWN = 20000
 /** Share of every limit that stays for the person, in percent. */
 export const KEEP = 15
-/** Agents that go on after a pause do so this far apart. */
-export const APART = 10000
-/** A reading older than this is not a reading: no agent starts another on it. */
+/** After this long a memory reading is too old to use. */
 export const FRESH = 12000
 
 /** One running agent as the readings show it. Its clocks only run while it is measured. */
@@ -61,17 +57,8 @@ export type Run = {
 const opens = (run: Run, now: number) =>
   run.calm < (run.moved == null ? OPENING : SHOWN) && now - (run.at ?? run.seen) < OPENING
 
-/** A sub-agent inside a running program: no program of its own ever shows up for it. */
-const inside = (id?: string) => !!id?.startsWith('native:')
-
 /** A start the app let through, until its program is seen running. */
 type Flight = { slot: number; at: number; agent?: string; side: Side; id?: string }
-
-/** Who may start: nothing is pushed on a plan nobody knows the state of, or one billed per use. */
-export function pushable(c: Computer, who: Who, keep = KEEP) {
-  const limit = plan(c, who)
-  return !!limit && !limit.stale && limit.left > keep
-}
 
 export type HeavyStep = {
   project: string
@@ -153,8 +140,8 @@ export function roomBook() {
     r.jump = Math.max(faded, sum - Math.min(...r.last.map((x) => x.sum)))
   }
   const book = {
-    /** The person's own settings: percent of the limits kept, and the most agents at once. */
-    rules: { keep: KEEP } as { keep: number; most?: number },
+    /** The saved share for the limits display. */
+    rules: { keep: KEEP },
     heavy: [] as HeavyStep[],
     runs: runs as ReadonlyMap<string, Run>,
     flying: () => flights.length,
@@ -201,9 +188,9 @@ export function roomBook() {
         }
       }
       // Its program never came, or is gone. A look that measured nobody says so only after three
-      // minutes. A sub-agent keeps its seat until its own end is told.
+      // minutes.
       const sure = !agents.length || agents.some((a) => a.measured)
-      flights = flights.filter((f) => inside(f.id) || at - f.at < (sure ? CALM : OPENING))
+      flights = flights.filter((f) => at - f.at < (sure ? CALM : OPENING))
     },
     /** A start goes ahead: it takes its place until its program is seen. */
     start({ id, agent, side = 'own' }: Start, at: number) {
@@ -212,7 +199,7 @@ export function roomBook() {
         at,
         side,
         id,
-        agent: inside(id) ? undefined : agent
+        agent
       })
       return slots
     },
@@ -232,7 +219,6 @@ export function roomBook() {
       const others = [...runs].filter(([id]) => id !== who.id).map(([, run]) => run)
       const coming = flights.filter((f) => !who.id || f.id !== who.id)
       const running = others.length + coming.length
-      const agent = inside(who.id) ? undefined : who.agent
       const side = who.side ?? 'own'
       // A guess may be far too small. While the first of a kind has not shown how high it goes, it
       // and the next one count twice. Three minutes at the most: one nobody can measure ends too.
@@ -253,13 +239,11 @@ export function roomBook() {
         }
       }
       for (const f of coming) {
-        // After a minute the reading of its parent holds a sub-agent's memory.
-        growth[f.side] += inside(f.id) && now - f.at >= CALM ? 0 : takes(f)
+        growth[f.side] += takes(f)
       }
-      const { keep, most } = book.rules
       return {
         ...who,
-        peak: takes({ agent, side }),
+        peak: takes({ agent: who.agent, side }),
         growth,
         heavy: heavyNeed(book.heavy),
         jump: {
@@ -268,9 +252,7 @@ export function roomBook() {
           windows: rest.windows?.jump
         },
         before: { memory: free.memory[0], wsl: free.wsl[0], windows: free.windows[0] },
-        first: !running,
-        keep,
-        seats: most == null ? undefined : Math.max(0, most - running)
+        first: !running
       }
     }
   }

@@ -24,7 +24,6 @@ export function programScreen(
   unread: () => boolean,
   record: (reason: string) => void,
   agent: Program = 'claude',
-  unwatched = false,
   /** Its saved chat: how long it is before something is typed, and what it says of a command. */
   chat?: {
     place?: (ours?: boolean) => Promise<void>
@@ -79,6 +78,7 @@ export function programScreen(
     pause.unref?.()
   }
   let stale: ReturnType<typeof setTimeout> | undefined
+  let refused: ReturnType<typeof setTimeout> | undefined
   const claude = agent === 'claude'
   // Something stands over Claude's input box: a message waits until the box is back.
   let covered: false | 'box' | 'words' = false
@@ -339,25 +339,7 @@ export function programScreen(
       }
     }, 30000)
   }
-  const { typed, veto, tip, bypass } = screenReads(parser, agent)
-  let tipped = 0
-  /**
-   * An offer holds up every message to a terminal nobody looks at. Escape turns it down and
-   * changes no setting. In the person's own chat it stays: they may be reading it.
-   */
-  function closeTip() {
-    if (!unwatched || question || manual || !tip()) {
-      return false
-    }
-    if (Date.now() - tipped > 60000) {
-      tipped = Date.now()
-      record('closed an offer of the program')
-      write({ data: String.fromCharCode(27) })
-      setTimeout(check, 3000).unref()
-    }
-    // Still there after that: it is said like any other question.
-    return Date.now() - tipped < 2500
-  }
+  const { typed, veto, oldChat, bypass } = screenReads(parser, agent)
   const pending = () => parsed !== revision || unread()
   const still = rest(() => parser.text(), rested)
   /**
@@ -439,9 +421,6 @@ export function programScreen(
     if (outbound.active() && (!claude || entered())) {
       // Its busy line after our Enter: the message went in, whether or not a hook says so.
       lit ||= turn.shown()
-      if (closeTip()) {
-        return
-      }
       if (outbound.dialog()) {
         const reason = `dialog while submitting: ${veto()}`
         record(reason)
@@ -459,11 +438,12 @@ export function programScreen(
     }
     // Mid turn the screen holds the agent's own words: only the program's own request counts.
     const dialog = working ? '' : veto()
-    if (dialog && closeTip()) {
-      return
-    }
     if (question || dialog) {
-      drop()
+      // After the person's answer about an old chat, the message that opened it still goes in.
+      // Also while only a part of it is drawn.
+      if (question || (dialog !== 'old chat' && !oldChat())) {
+        drop()
+      }
       clearTimeout(stale)
       report(
         'waiting',
@@ -540,7 +520,7 @@ export function programScreen(
     if (closed) {
       return
     }
-    if (name === 'InboxPrompt') {
+    if (name === 'OthersPrompt') {
       // Another agent's words, not ours: they answer no question and confirm nothing typed here.
       if (question || working) {
         return
@@ -654,16 +634,41 @@ export function programScreen(
       }, 60)
     }
   }
-  const opening = setTimeout(() => {
-    if (!screenSeen && !working && !question && !manual) {
-      report('timeout', 'no visible output after 90 seconds')
-    }
-  }, 90000)
+  const opens = (ms = 90000) =>
+    setTimeout(() => {
+      if (!screenSeen && !working && !question && !manual) {
+        report('timeout', 'no visible output after 90 seconds')
+      }
+    }, ms)
+  let opening = opens()
   record('ready=false: no SessionStart seen')
   watchdog()
   return {
-    ask: (text: string, images?: string[]) => ask(text, false, images),
+    /** The last turn is over by the look of the screen alone: Escape, or it broke off. */
+    unsaid: () => idle === 'idle_screen' && begun,
+    /** Refused though it rests, because it is drawing for one: said to be ready again, or its words
+     *  would wait for a change on a screen that stands still. */
+    ask(text: string, images?: string[]) {
+      try {
+        ask(text, false, images)
+      } catch (error) {
+        clearTimeout(refused)
+        refused = setTimeout(() => {
+          if (!closed && state() === 'ready') {
+            receive({ screenState: 'ready' })
+          }
+        }, 1000)
+        throw error
+      }
+    },
     check,
+    /** The program is made only now: it has its time from here. With `ms`: it is not made yet. */
+    launched(ms?: number) {
+      if (!closed) {
+        clearTimeout(opening)
+        opening = opens(ms)
+      }
+    },
     /** A turn is open: at work, or it asks something. */
     busy: () => working || question,
     entered,
@@ -739,7 +744,8 @@ export function programScreen(
             outbound.fail('manual terminal input', true, true)
           }
           // The answer to a question before the start is not a message of its own: the task still waits.
-          if (begun || state() !== 'waiting') {
+          // Neither is the answer to the question about an old chat.
+          if ((begun || state() !== 'waiting') && !oldChat()) {
             task = ''
           }
           manual = c.text !== String.fromCharCode(27)
@@ -762,6 +768,7 @@ export function programScreen(
     bypass,
     close() {
       clearTimeout(opening)
+      clearTimeout(refused)
       still.stop()
       closed = true
       fresh()

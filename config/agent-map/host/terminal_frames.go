@@ -16,9 +16,6 @@ type terminalFrame struct {
 	Rows, Cols uint16
 	// The app's answer to a call a hook made through this owner (relay_linux.go).
 	Reply *relayReply `json:"reply"`
-	// Where Claude's own inbox is, and a message for it (inbox.go).
-	Inbox   *inboxAddress `json:"inbox"`
-	Message *inboxMessage `json:"message"`
 }
 
 var frames = make(chan terminalFrame, 1)
@@ -28,7 +25,6 @@ func initialSize(mode string) (uint16, uint16) {
 	if mode == "pty" {
 		return 150, 90
 	}
-	go inboxWriter(errLine)
 	go func() {
 		defer close(frames)
 		defer func() {
@@ -46,14 +42,6 @@ func initialSize(mode string) (uint16, uint16) {
 				if relayReplies != nil {
 					relayReplies(*frame.Reply)
 				}
-				continue
-			}
-			if frame.Inbox != nil {
-				inboxFrames <- inboxFrame{at: *frame.Inbox}
-				continue
-			}
-			if frame.Message != nil {
-				inboxFrames <- inboxFrame{msg: frame.Message}
 				continue
 			}
 			if frame.Chat != "" {

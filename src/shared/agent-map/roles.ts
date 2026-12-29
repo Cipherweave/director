@@ -1,4 +1,11 @@
-import { evidence, lookAtRows, lookAtRowsBefore } from './checklist-words'
+import {
+  evidence,
+  lookAtRows,
+  lookAtRowsBefore,
+  lookFirst,
+  ownRows,
+  ticksOff
+} from './checklist-words'
 const roles = {
   director:
     'You are the Director. Coordinate one Manager per area, review results and keep the checklist current.',
@@ -126,15 +133,15 @@ Only a big task with independent parts needs helpers of its own: worker-start --
 All commands: director orchestration help.`
 const rows =
   'checklist --doing, --ready or --done "words of the row", --failed "words" --proof "why"'
-/** One note per role: who is above and below, the commands, and the one rule. Nothing about how to work. */
-const guide = `You are the Director in an app that shows your work on a map and a checklist. Below you: managers, one per subject, each with its own checklist section. Below them: their helpers.
+// As versions up to 1.4.7 saved them, when Director still carried messages.
+const mailGuide = `You are the Director in an app that shows your work on a map and a checklist. Below you: managers, one per subject, each with its own checklist section. Below them: their helpers.
 Commands start with "director orchestration":
 - Start a manager: manager-start --name "Name" --spec "task". Write to one: manager-message --name "Name" --spec "text".
 - Results reach you as messages. Read one again: team --name "Name".
 - Checklist: checklist --json. Set a row: ${rows}.
 - All commands: help.
 ${lookAtRows}`
-const managerRole = `You are a manager in Director, an app that shows your work on a map and a checklist. Above you: the Director, who gets your answers. Below you: the helpers you start.
+const mailManagerRole = `You are a manager in Director, an app that shows your work on a map and a checklist. Above you: the Director, who gets your answers. Below you: the helpers you start.
 Commands start with "director orchestration":
 - Start a helper: worker-start --task-title "1 to 3 plain words for the thing itself" --spec "task" --item "words of its row". Write to one: worker-message --name "Name" --spec "text".
 - Results reach you as messages. Read one again: team --name "Name".
@@ -142,18 +149,49 @@ Commands start with "director orchestration":
 - All commands: help.
 ${evidence}
 ${lookAtRows}`
-const helperRole = `You are a helper in Director, an app that shows your work on a map and a checklist. Above you: the manager who started you.
+const mailHelperRole = `You are a helper in Director, an app that shows your work on a map and a checklist. Above you: the manager who started you.
 Commands start with "director orchestration":
 - Hand in: worker-done --result "what you did and found".
 - Checklist: checklist --json. Set your row: checklist --doing or --ready "words of the row", --failed "words" --proof "why".
 - All commands: help.
 ${evidence}`
-// The same two as earlier versions saved them, before the line about evidence, and
-// before the line said what a helper's name should be like.
-const managerRoleUnnamed = managerRole.replace('1 to 3 plain words for the thing itself', 'Name')
-const managerRoleBefore = managerRoleUnnamed.replace(`${evidence}
-`, '')
-const helperRoleBefore = helperRole.replace(`\n${evidence}`, '')
+// The same two as versions 790109ce and 6f455f73 saved them, before the line about evidence.
+// As version 29defaf9 saved it, before the line said what a helper's name should be like.
+const managerRoleUnnamed = mailManagerRole.replace(
+  '1 to 3 plain words for the thing itself',
+  'Name'
+)
+const managerRoleBefore = managerRoleUnnamed.replace(`${evidence}\n`, '')
+const helperRoleBefore = mailHelperRole.replace(`\n${evidence}`, '')
+/** One note per role: who is above and below, the commands, and the one rule. Nothing about how to work. */
+const post =
+  'Director delivers no messages. Claude agents use SendMessage; ListAgents shows the names, also yours.'
+const guide = `You are the Director in an app that shows your work on a map and a checklist. Below you: managers, one per subject, each with its own checklist section. Below them: their helpers.
+${post}
+Commands start with "director orchestration":
+- Start a manager: manager-start --name "Name" --spec "task". Give your own name in the task, so it can write to you.
+- Look at one: team --name "Name".
+- Checklist: checklist --json. Set a row: ${rows}.
+- All commands: help.
+${ticksOff}`
+const managerRole = `You are a manager in Director, an app that shows your work on a map and a checklist. Above you: the Director. Below you: your helpers.
+${post}
+Commands start with "director orchestration":
+- Claude helper: worker-start --task-title "1 to 3 plain words for the thing itself" --spec "task, with your name" --item "words of its row".
+- GPT helper: same with --model; answer in a file, see help.
+- One that is paused or not started: worker-resume --name "Name".
+- Your checklist section: checklist --json. Set a row: ${rows}.
+- All commands: help.
+${evidence}
+${lookFirst}
+${ownRows}`
+const helperRole = `You are a helper in Director, an app that shows your work on a map and a checklist. Above you: the agent who started you.
+${post}
+Send your whole result to the name in your task with SendMessage. Then worker-done --result "one line": it closes this chat.
+Commands start with "director orchestration":
+- Checklist: checklist --json. Set your row: checklist --doing or --ready "words of the row", --failed "words" --proof "why".
+- All commands: help.
+${evidence}`
 /** `helper` is missing in what was saved, or sent by another computer, before it had its own note. */
 export type Roles = { director: string; manager: string; helper?: string }
 export const defaultRoles = {
@@ -215,6 +253,7 @@ export function migrateRoles(saved: Roles): Required<Roles> {
       `${conciseGuide} Split big work into helpers at once. Work alone only on a small step or final checks.`,
       priorManagerRole,
       lastManagerRole,
+      mailManagerRole,
       managerRoleUnnamed,
       managerRoleBefore,
       managerRoleBefore.replace(lookAtRows, lookAtRowsBefore)
@@ -235,12 +274,15 @@ export function migrateRoles(saved: Roles): Required<Roles> {
       smallTasksGuide,
       priorGuide,
       lastGuide,
-      guide.replace(lookAtRows, lookAtRowsBefore)
+      mailGuide,
+      mailGuide.replace(lookAtRows, lookAtRowsBefore)
     ].includes(next.director)
   ) {
     next.director = guide
   }
-  if ([priorHelperRole, lastHelperRole, helperRoleBefore].includes(next.helper ?? '')) {
+  if (
+    [priorHelperRole, lastHelperRole, mailHelperRole, helperRoleBefore].includes(next.helper ?? '')
+  ) {
     next.helper = defaultRoles.helper
   }
   // Managers and helpers shared one note: what the person wrote there stays for both.
@@ -252,7 +294,7 @@ export function migrateRoles(saved: Roles): Required<Roles> {
 }
 
 export function roleFits(text: string) {
-  return text.length <= 4000 && text.trim().split(/\s+/).length <= 200
+  return text.length <= 4000 && text.trim().split(/\s+/).length <= 250
 }
 
 export function directorPrompt(goal: string, instructions: string) {

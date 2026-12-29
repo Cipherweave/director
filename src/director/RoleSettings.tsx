@@ -53,7 +53,7 @@ export function RoleSettings({ view }: { view: View }) {
           per new session
         </p>
       </section>
-      {!off && !valid && <p>Use up to 200 words per role to save changes.</p>}
+      {!off && !valid && <p>Use up to 250 words per role to save changes.</p>}
       <Button
         variant="outline"
         disabled={!off && roles.every((role) => notes[role] === defaults[role])}

@@ -106,7 +106,25 @@ describe('naming a process', () => {
       top: true,
       cmd: 'curl -H "Authorization: Bearer sk-abcdefghijklmnopqrstuvwxyz0123456789" https://x.test'
     })?.about
-    expect(about).toBe('curl -H Authorization: Bearer … https://x.test')
+    expect(about).toBe('curl -H Authorization: …')
+    // Its quotes are gone on the map: a value of two words is hidden before that.
+    const two = job({ pid: 9, top: true, cmd: 'tool --password "Wo rt1" run --user me' })?.about
+    expect(two).toBe('tool --password …')
+  })
+  it.each([
+    'bash deploy.sh --password Wort1.sh now',
+    'env API_KEY="Wo rt1.sh" tool run',
+    `API_KEY='Wo rt1.sh' node Wort1.js`,
+    'DB_PW=Wort1 API_KEY=x tool run',
+    'bash -c "tool --token Wort1.sh"',
+    'run.sh --password Wort1.sh',
+    'codex exec --api-key "Wo rt1 and a long sentence" "short words"',
+    'codex exec --token Wort1 -m Wort1',
+    'claude -p --password "Wo rt1 and more" go'
+  ])('shows neither in its name nor in its line what %s hides', (cmd) => {
+    const seen = job({ pid: 8, top: true, cmd })
+    expect(seen).toBeDefined()
+    expect(JSON.stringify(seen)).not.toMatch(/ort1|rt1|sentence|and more/)
   })
 })
 

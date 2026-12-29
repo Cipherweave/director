@@ -26,8 +26,7 @@ it.each([
     (k) => (k as { data?: string }).data?.endsWith('\r') && log.push('ENTER'),
     () => false,
     (r) => log.push(`${Date.now() - at} (${r})`),
-    'claude',
-    true
+    'claude'
   )
   const show = async (box: string | undefined) => {
     guard.feed(Buffer.from(page(box)))
@@ -61,8 +60,7 @@ it('types nothing while no input box is there, and says when it is', async () =>
     (k) => 'data' in k && keys.push(String(k.data)),
     () => false,
     () => {},
-    'claude',
-    true
+    'claude'
   )
   const show = async (box: string | undefined) => {
     guard.feed(Buffer.from(page(box)))

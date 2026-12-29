@@ -6,8 +6,8 @@ import (
 	"unicode/utf8"
 )
 
-// ours finds the id that the app gave to a message of another agent (inbox.ts).
-var ours = regexp.MustCompile(`^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message [^\n]*>\n[^\n]*\(message ([0-9a-f]{8})\):\n`)
+// others knows a message that nobody typed: the same rule as brought() in writer.ts.
+var others = regexp.MustCompile(`^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\s`)
 
 func hookData(event map[string]any, raw any) ([]byte, error) {
 	if prompt, ok := raw.(string); ok {
@@ -23,8 +23,8 @@ func hookData(event map[string]any, raw any) ([]byte, error) {
 		}
 		delete(event, "prompt")
 		event["prompt_omitted"] = true
-		if id := ours.FindStringSubmatch(prompt); id != nil {
-			event["prompt_message"] = id[1]
+		if others.MatchString(prompt) {
+			event["prompt_other"] = true
 		}
 	}
 	return json.Marshal(event)
@@ -32,6 +32,12 @@ func hookData(event map[string]any, raw any) ([]byte, error) {
 
 func hookFields(raw map[string]any) map[string]any {
 	event := map[string]any{}
+	if raw["director_at"] != nil {
+		event["at"] = raw["director_at"]
+	}
+	if raw["director_phone"] == true {
+		event["phone"] = true
+	}
 	if raw["hook_event_name"] == nil {
 		if context, ok := raw["context_window"].(map[string]any); ok {
 			event["hook_event_name"] = "StatusLine"
@@ -62,6 +68,10 @@ func hookFields(raw map[string]any) map[string]any {
 		if value, ok := raw[k].(string); ok && len(value) <= 16000 {
 			event[k] = value
 		}
+	}
+	// Too long to go along: the app reads it in the saved chat, and knows it by its length.
+	if value, ok := raw["last_assistant_message"].(string); ok && len(value) > 16000 {
+		event["answer_bytes"] = len(value)
 	}
 	// Why a turn failed (usage limit, sign in). The error of a tool is its output: it stays out.
 	if value, ok := raw["error"].(string); ok && raw["hook_event_name"] == "StopFailure" && len(value) <= 64 {

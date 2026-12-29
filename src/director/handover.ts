@@ -1,12 +1,13 @@
 import { candidateStart, replacement } from './handover-start'
+import { startsAs } from './program-options'
 import { randomUUID } from 'node:crypto'
 import { roleFor } from '../shared/agent-map/roles'
 import { roleText } from './runtime'
 import { provider, type Event } from './provider'
 import type { Chat, View } from './shared'
-import { hooksOf } from './hooks'
-import { unsafe, workingHelpers } from './reload-wait'
+import { interrupted, unsafe, workingHelpers } from './reload-wait'
 import { clearAttempts } from './health'
+import { newChat } from './worktime'
 import { properties } from './stream'
 import { callerMark } from './heavy-owner'
 import { record } from './handover-record'
@@ -27,10 +28,6 @@ export type Host = {
   root: string
 }
 
-/** A reload that new work keeps cancelling stops here and says so. */
-const TRIES = 3
-const ROOM_WAIT = 600000
-
 export function reload(n: Chat, host: Host, options?: View['preference'], stop = false) {
   const { swaps, preparing, clients, view, update } = host
   const current = clients.get(n.id)
@@ -42,6 +39,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
   host.verify()
   const next = randomUUID()
   const original = n.conversation
+  const began = Date.now()
   let fresh: Client | undefined
   let launch: ReturnType<typeof candidateStart> | undefined
   let committed = false
@@ -60,19 +58,16 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     finish()
     launch?.cancel()
     fresh?.stop()
-    const again = reason === WORKING_AGAIN && !options && n.conversation === original
-    if (again) {
-      n.reloadTries = (n.reloadTries ?? 0) + 1
+    // Pressed with another model it is not asked again: that choice belongs to its own dialog.
+    if (reason === WORKING_AGAIN && !options) {
+      interrupted(n, began)
+      return update()
     }
-    if (again && n.reloadTries! < TRIES) {
-      n.reloadWhenFree = true
-    } else if (again) {
-      n.reloadTries = undefined
-      n.reloadError =
-        'Reload cancelled. New work kept starting while it ran. Press Reload when this chat is quiet.'
-    } else {
-      n.reloadError = `Reload cancelled. ${reason}`
-    }
+    n.reloadAgain = undefined
+    n.reloadError =
+      reason === WORKING_AGAIN
+        ? 'Reload cancelled. New work started while it ran. Press Reload when this chat is quiet.'
+        : `Reload cancelled. ${reason}`
     update()
     if (
       reason !== 'The session changed.' &&
@@ -91,12 +86,12 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     n.reloading = 'Checking the handover'
     try {
       update()
-      const check = await record(view, n, host.root, next, notes, options?.model)
+      const check = await record(view, n, host.root, next, notes, role, options?.model)
       if (!active()) {
         return
       }
       if (busy() || original !== n.conversation) {
-        return cancel('The chat changed.')
+        return cancel(original === n.conversation ? WORKING_AGAIN : 'The chat changed.')
       }
       clearTimeout(timer)
       timer = setTimeout(() => cancel('The new chat did not answer.'), 180000)
@@ -107,9 +102,10 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         set: (obj, key, value) => Reflect.set(committed ? n : obj, key, value)
       })
       const read = answer()
-      const prompt = n.interactive ? check.prompt : [role, check.prompt].filter(Boolean).join('\n')
+      const { prompt } = check
       let verified = false
       let arrived = false
+      let renaming: 'asked' | 'done' | undefined
       function event(e: Event) {
         if (committed) {
           if (clients.get(n.id) === fresh) {
@@ -122,7 +118,13 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         }
         // Its screen may still show the finished turn for a moment: only new words mean new work.
         if (failed(e) || (verified && (e.user || e.woken))) {
-          return cancel('The new chat could not complete verification.')
+          // What the program itself asks before it starts, such as whether it may trust this folder.
+          const asks = e.asks?.split('. ')[0]
+          return cancel(
+            asks
+              ? `${asks}. Answer it in a new chat in this folder, or press Reload again later.`
+              : 'The new chat could not complete verification.'
+          )
         }
         if (e.conversation) {
           if (
@@ -158,7 +160,11 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           }
           verified = true
         }
-        if (!verified || (n.interactive && e.screenState !== 'ready')) {
+        // The command has run: Claude wrote it into the chat's file (program-screen.ts, ran).
+        if (renaming === 'asked' && e.local) {
+          renaming = 'done'
+        }
+        if (!verified || (n.interactive && e.screenState !== 'ready' && renaming !== 'done')) {
           return
         }
         if (
@@ -168,13 +174,28 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           busy() ||
           !check.unchanged()
         ) {
-          return cancel('The chat or its assignments changed.')
+          const same = clients.get(n.id) === current && n.conversation === original
+          return cancel(same ? WORKING_AGAIN : 'The chat or its assignments changed.')
+        }
+        // Until here a report goes to the old chat, and the reload begins again. From here on it is
+        // refused until the old one is gone: so the name is the last step before that.
+        if (candidate.address && renaming !== 'done') {
+          if (!renaming) {
+            renaming = 'asked'
+            try {
+              fresh.ask(`/rename ${candidate.address}`)
+            } catch {
+              return cancel('The new chat did not take its name.')
+            }
+          }
+          return
         }
         const before = { ...n }
         const preference = view.preference
-        Object.assign(n, options, {
+        Object.assign(n, options, newChat(n), {
           session: next,
           screen: fresh.screen,
+          address: candidate.address,
           conversation: candidate.conversation,
           transcript: candidate.transcript,
           transcriptCursor: candidate.transcriptCursor,
@@ -190,6 +211,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           step: undefined,
           swapped: Date.now(),
           reloading: undefined,
+          reloadAgain: undefined,
           restored: false,
           ready: !!n.interactive,
           line: 'Ready'
@@ -210,7 +232,6 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           return cancel('Could not save the new chat.')
         }
         clearAttempts(n)
-        n.reloadTries = undefined
         launch!.commit(n.id, fresh)
         committed = true
         finish()
@@ -219,45 +240,32 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         host.release(n)
         host.deliver(n)
       }
-      let waiting = false
       launch = candidateStart(
         view,
         candidate,
         () => {
           if (!active() || busy() || original !== n.conversation) {
-            throw new Error('The chat changed while waiting for room.')
+            throw new Error('The chat changed meanwhile.')
           }
           candidate.coming = undefined
           n.reloading = 'Checking the handover'
           clearTimeout(timer)
           timer = setTimeout(() => cancel('The new chat did not answer.'), 180000)
+          candidate.address = startsAs(candidate)
           fresh = provider(
             folder,
             target,
             prompt,
             event,
             undefined,
-            role,
             [],
-            hooksOf(view, n, update),
+            () => view.settings,
             view.settings?.codexAutoReview
           )
           return fresh
         },
         cancel,
         () => {
-          if (candidate.coming === 'queued') {
-            n.reloading = candidate.line
-            // Waiting for room is not silence: the new chat has not been asked anything yet.
-            if (!waiting) {
-              waiting = true
-              clearTimeout(timer)
-              timer = setTimeout(() => {
-                const why = candidate.line.replace(/^Queued\. /, '')
-                cancel(`The new chat could not start. ${why}`)
-              }, ROOM_WAIT)
-            }
-          }
           update()
         }
       )

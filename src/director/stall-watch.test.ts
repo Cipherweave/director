@@ -76,11 +76,16 @@ it('says all the jobs a standstill was made of, each with its own time, and what
     ).toThrow('as it is')
     block(250)
   }, 0)
-  await wait(2200)
+  // The line comes from another thread, on a busy computer late: it is waited for, not a set time.
+  const lines = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n') : [])
+  const over = () => lines().filter((l) => / blocked \d+ ms in /.test(l))
+  await wait(1500)
+  for (let i = 0; i < 80 && !over().length; i++) {
+    await wait(100)
+  }
+  await wait(300)
   stop()
-  const ends = readFileSync(log, 'utf8')
-    .split('\n')
-    .filter((l) => / blocked \d+ ms in /.test(l))
+  const ends = over()
   expect(ends).toHaveLength(1)
   const [, made] = ends[0].match(/ \| made of: ([^|]*) \| /)!
   const ms = Object.fromEntries(
@@ -124,6 +129,37 @@ it('has the freeze in the log while it lasts, so an app ended from outside durin
   }
 }, 40000)
 
+it('has a stop in the log that its watcher slept through, once', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'stall-'))
+  const log = join(dir, 'signals.log')
+  const program = `require(${JSON.stringify(join(__dirname, 'stall-watch.ts'))}).watchStalls(${JSON.stringify(log)})
+    setInterval(() => {}, 1000); setTimeout(() => console.log('up'), 700)`
+  const child = spawn(process.execPath, ['--experimental-strip-types', '-e', program], {
+    stdio: ['ignore', 'pipe', 'ignore']
+  })
+  try {
+    await new Promise((up) => child.stdout.once('data', up))
+    // The whole program stands still, as when its memory comes back from the disk.
+    child.kill('SIGSTOP')
+    await wait(1700)
+    child.kill('SIGCONT')
+    const read = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
+    for (let t = 0; t < 60 && !read(); t++) {
+      await wait(100)
+    }
+    await wait(500)
+    const lines = read().trim().split('\n')
+    expect(lines).toHaveLength(1)
+    const [, ms, late] = lines[0].match(
+      / stall: main process blocked (\d+) ms in a time its watcher stood still too \| .* \| watcher late by ([\d.]+) s/
+    )!
+    expect(+ms).toBeGreaterThan(1300)
+    expect(+late).toBeGreaterThan(1)
+  } finally {
+    child.kill('SIGKILL')
+  }
+}, 20000)
+
 /** A main thread that never comes back, ended from outside after `line` is in the log. */
 async function frozen(block: string, line: RegExp) {
   dir = mkdtempSync(join(tmpdir(), 'stall-'))
@@ -135,14 +171,18 @@ async function frozen(block: string, line: RegExp) {
     setTimeout(freeze, 300)
     setInterval(() => {}, 1000)`
   const child = spawn(process.execPath, ['--experimental-strip-types', '-e', program], {
-    stdio: 'ignore'
+    stdio: ['ignore', 'ignore', 'pipe']
   })
+  let said = ''
+  child.stderr.on('data', (d) => (said += d))
+  child.on('exit', (code, signal) => (said += `ended: ${code ?? signal}`))
   try {
     const read = () => (existsSync(log) ? readFileSync(log, 'utf8') : '')
     for (let t = 0; t < 48 && !line.test(read()); t++) {
       await wait(250)
     }
-    return read()
+    // Without its line: what the program itself said.
+    return line.test(read()) ? read() : `${read()}\nNO LINE. ${said}`
   } finally {
     child.kill('SIGKILL')
   }
@@ -173,13 +213,15 @@ it('names who called out when the main thread sits in work outside JavaScript', 
 // What a line says the app waited for, once the standstill is over.
 async function ended(block: string) {
   const line = /stall: main process blocked \d+ ms in [^\n]*\n/
-  return (await frozen(block, line)).match(line)?.[0] ?? ''
+  const text = await frozen(block, line)
+  return text.match(line)?.[0] ?? text
 }
 
 it('says a blocked file read, without the name of the file', async () => {
   const pipe = join(mkdtempSync(join(tmpdir(), 'fifo-')), 'secret-name.json')
   execFileSync('mkfifo', [pipe])
-  const writer = spawn('sh', ['-c', `sleep 2.2; echo x > ${pipe}`], { stdio: 'ignore' })
+  // Opening it waits for the reader: the 2.2 s begin with the read, however late the program starts.
+  const writer = spawn('sh', ['-c', `exec 3> ${pipe}; sleep 2.2; echo x >&3`], { stdio: 'ignore' })
   const line = await ended(
     `function freeze() { require('node:fs').readFileSync(${JSON.stringify(pipe)}) }`
   )

@@ -1,6 +1,6 @@
 import { statfs } from 'node:fs/promises'
 import { dirname } from 'node:path'
-import { DISK_KEEP, type Usage } from '../shared/agent-map/resources'
+import type { Usage } from '../shared/agent-map/resources'
 import { hostPath } from './claims'
 import { root } from './runtime'
 

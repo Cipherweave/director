@@ -97,32 +97,6 @@ export const DISK_KEEP = 5 * gib
 
 /** The agent about to start: its program, and its model when known. */
 export type Who = { agent?: string; model?: string }
-const ACCOUNTS: Record<string, string> = { claude: 'Claude', codex: 'OpenAI' }
-const plain = (text: string) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
-
-/** A window like "This week, Fable" is only for models of that name. */
-function applies(l: Limit, model = '') {
-  const name = plain(
-    l.window.replace(/^(?:This (?:week|month)|Today|\d+ (?:days|hours|min))(?:, )?/, '')
-  )
-  return !name || (!!model && plain(model).includes(name))
-}
-
-/**
- * The tightest window of the plan this agent will use. An old number still counts as "no more than
- * this" until its window starts again; undefined = nothing is known about that plan.
- */
-export function plan(c: Computer, who: Who) {
-  const account = ACCOUNTS[who.agent ?? '']
-  return c.limits
-    .filter(
-      (l) =>
-        (l.account === account || l.account === `${account} 1`) &&
-        applies(l, who.model) &&
-        (!l.stale || (l.reset != null && l.reset > c.at))
-    )
-    .sort((a, b) => a.left - b.left)[0] as Limit | undefined
-}
 
 /** What the app knows about the next start and about what is running already. */
 export type Need = Who & {
@@ -144,10 +118,6 @@ export type Need = Who & {
   side?: Side
   /** The start makes a copy of the project of so many bytes. */
   copy?: number
-  /** Percent of every limit that stays for the person. */
-  keep?: number
-  /** Places left under the person's own "at most N agents". */
-  seats?: number
 }
 const gb = (n: number) => `${(n / gib).toFixed(1).replace('.0', '')} GB`
 
@@ -229,31 +199,10 @@ export function fit(c: Computer, need: Need = {}) {
       })
     }
   }
-  const keep = need.keep ?? 0
-  const limit = need.agent ? plan(c, need) : undefined
-  // With no share kept nothing waits for a plan: an empty one says so itself, in the program.
-  if (keep > 0 && limit && limit.left <= keep) {
-    caps.push({ n: 0, reason: 'limits', why: limitWords(limit, keep) })
-  } else if (keep > 0 && !need.agent && plansEmpty(c, keep)) {
-    caps.push({ n: 0, reason: 'limits', why: 'No usage left on the available plans.' })
-  }
-  if (need.seats != null) {
-    caps.push({
-      n: need.seats,
-      reason: 'your own limit',
-      why: 'The number of agents you allowed is reached.'
-    })
-  }
   const least = caps.reduce((a, b) => (b.n < a.n ? b : a))
   const room = Math.max(0, least.n)
   return { room, reason: least.reason, why: room ? '' : least.why }
 }
-function limitWords(l: Limit, keep: number) {
-  return l.left <= 0
-    ? `No usage left on the ${l.account} plan (${l.window}).`
-    : `The ${l.account} plan has ${Math.floor(l.left)}% left (${l.window}); ${keep}% stays for you.`
-}
-
 export function assess(c: Computer, need: Need = {}): Resources {
   const { room, reason } = fit(c, need)
   return {
@@ -262,11 +211,6 @@ export function assess(c: Computer, need: Need = {}): Resources {
     reason,
     summary: `Room for ${room} more ${room === 1 ? 'agent' : 'agents'} · ${reason}`
   }
-}
-/** Every plan with numbers is used up: only then nothing at all can start. */
-function plansEmpty(c: Computer, keep = 0) {
-  const known = ['claude', 'codex'].map((agent) => plan(c, { agent })).filter((l) => !!l)
-  return known.length > 0 && known.every((l) => l.left <= keep)
 }
 export function alarms(s: Resources) {
   const a = new Map<string, string>()
@@ -291,29 +235,28 @@ export function alarms(s: Resources) {
   return a
 }
 
-function availableMemory(data: Resources, started: number) {
+type StartReading = Pick<Computer, 'memory' | 'wsl' | 'windows' | 'disk'>
+
+function availableMemory(data: StartReading, started: number) {
   const free = [data.memory, data.wsl, data.windows]
     .filter((u): u is Usage => !!u)
     .map((u) => u.free)
   return free.length ? Math.min(...free) - started * START_COST : undefined
 }
 
-/**
- * Why the person's own start must not go on now ('' = it may). The reserve is theirs to use, so
- * only a computer that is really full stops them. A start by an agent asks `fit`.
- */
-export function capacity(data: Resources, started = 0, who: Who = {}) {
+const mb = (bytes: number) => Math.max(0, Math.floor(bytes / mib))
+
+/** Why a start must stop, using the same thresholds for everyone. */
+export function capacity(data: StartReading, started = 0) {
   const memory = availableMemory(data, started)
-  if (memory == null) {
-    return 'Waiting for a memory reading before starting another agent.'
-  }
-  if (memory < MEMORY_REFUSE) {
-    return 'Not enough free memory for another agent.'
+  if (memory != null && memory < MEMORY_REFUSE) {
+    return `Not enough free memory. ${mb(memory)} MB available. At least ${mb(MEMORY_REFUSE)} MB needed.`
   }
   if (data.disk && data.disk.free < gib) {
-    return 'Free up disk space before starting another agent.'
+    const folder = data.disk.folder ? ` Check ${data.disk.folder}.` : ''
+    return `Not enough disk space. ${mb(data.disk.free)} MB free. At least ${mb(gib)} MB needed.${folder}`
   }
-  return ''
+  return memory == null ? 'Waiting for a memory reading before starting another agent.' : ''
 }
 
 /** A warning (never a refusal) when memory is between 700 MB and 1.5 GB available. */

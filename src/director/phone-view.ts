@@ -1,3 +1,4 @@
+import { waitsFor } from './waits-for'
 import { shownMark, stepWords, type RowMark } from '../shared/agent-map/layers'
 import type { ItemMark } from '../shared/agent-map/types'
 import { readBoardFacts } from './board-index'
@@ -64,16 +65,17 @@ export function phoneView(view: View, open?: string): PhoneView {
     for (const n of here) {
       const above = n.parent && ids.has(n.parent) ? n.parent : undefined
       if (above === parent && depth < 16) {
-        const mark = shownMark(n)
-        const line = (stepWords(n)?.line ?? n.line).slice(0, 200)
+        const waits = waitsFor(board, n)
+        const mark = shownMark({ ...n, waits: waits?.short })
+        const line = (waits?.why ?? stepWords(n)?.line ?? n.line).slice(0, 200)
         team.push({ id: n.id, name: called(n), depth, model: modelLabel(n.model), mark, line })
         walk(n.id, depth + 1)
       }
     }
   }
-  walk(undefined, 0)
-  const list = readBoardFacts(board, () =>
-    board.areas.map((area) => {
+  const list = readBoardFacts(board, () => {
+    walk(undefined, 0)
+    return board.areas.map((area) => {
       const items = area.checks.map((c) => ({
         id: c.id,
         text: c.text,
@@ -88,7 +90,7 @@ export function phoneView(view: View, open?: string): PhoneView {
         items: left
       }
     })
-  )
+  })
   const node = here.find((n) => n.id === open)
   return { team, list, chat: node && chat(node) }
 }

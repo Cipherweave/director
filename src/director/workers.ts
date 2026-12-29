@@ -1,31 +1,32 @@
 import { job } from './job-marks'
 import { programOf } from './program-options'
 import { attachManager, shortModel } from '../shared/agent-map/layers'
+import { answersTo } from '../shared/agent-map/names'
 import { closers } from './worker-close'
 import { controls, managerNamed } from './control'
 import { effortFor, namedModel, startModel } from './model-choices'
 import { randomUUID } from 'node:crypto'
-import { ASK, HAND_IN, settleTasks } from './task'
-import type { By } from './inbox'
-import { firstTasks } from './first-task'
+import { closeFinished } from './task'
+import { roleFor } from '../shared/agent-map/roles'
+import { CODEX_HAND_IN, HAND_IN } from '../shared/agent-map/checklist-words'
+import { roleText } from './runtime'
 import { inTerminal, presetFolder } from './preferences'
-import type { notices } from './notices'
-import { enter, leave, open, startQueue, type Entered } from './starts'
+import { questionsAsked } from './notices'
+import { enter, open } from './starts'
+import { releaseSlot } from './capacity'
 import { add, tell, type Chat, type Command, type Program, type Stored, type View } from './shared'
 import { itemFor, rowLine } from './item-given'
-import { timers } from './timers'
-import { audit } from './signals'
-import { wakeIdle } from './wake-idle'
 import { showSteps } from './heavy-owner'
-import { tellEnds } from './heavy-ended'
 import { remover } from './worker-remove'
-import { keeper, shownIn } from './receipts'
-import { codexWaker } from './codex-waker'
-import { transcriptPath } from './program-events'
-import { quoted } from './quoted'
 import { plainWords } from './queue'
 import type { provider } from './provider'
 import type { flags } from './commands'
+
+/** A program that has not taken its first task by then shows so. */
+const SLOW = 180000
+/** A start answers at once; whether the program took its task is known only later. */
+const UNPROVEN = (name: string) =>
+  `Not taken yet. team --name "${name}" shows it working once it has its task, and "task not confirmed" if the start failed: then worker-resume gives it the task again.`
 
 export function makeChat(name: string, agent: Program, model: string, parent?: Chat): Chat {
   return {
@@ -42,6 +43,10 @@ export function makeChat(name: string, agent: Program, model: string, parent?: C
     line: 'Starting'
   }
 }
+/** Codex has no way of its own to write to the agent who started it. */
+const SILENT_CODEX =
+  'Codex cannot write to you. Its answer reaches you through a file that your task names (see help).'
+
 export function workers(
   view: View,
   update: () => void,
@@ -53,33 +58,33 @@ export function workers(
     files?: Stored[],
     force?: boolean
   ) => void,
-  say: (node: Chat, text: string, from?: string, files?: [], by?: By) => { queued: boolean },
   close: (n: Chat) => void,
   changing: (id: string) => boolean,
-  reload: (n: Chat) => unknown,
-  report: ReturnType<typeof notices>,
-  /** Resolves once the state of now is in the file. */
-  saved: () => Promise<void> = () => Promise.resolve()
+  reload: (n: Chat) => unknown
 ) {
   const crew = (manager: Chat) =>
     view.board.nodes.filter((n) => n.parent === manager.id && !n.archived)
   const count = (manager: Chat, under = crew(manager)) =>
-    under.reduce(
-      (sum, n) => sum + (clients.has(n.id) ? 1 : 0) + (n.tasks ?? 0),
-      (manager.wake ? 1 : 0) + (manager.tasks ?? 0)
-    )
+    under.reduce((sum, n) => sum + (clients.has(n.id) ? 1 : 0) + (n.tasks ?? 0), manager.tasks ?? 0)
   /** The person reads the short line; what an agent was told stands only in the Director's notes. */
   function announce(text: string, task = '') {
     const director = view.board.nodes[0]
     tell(director, text)
     ;(director.notes ??= []).push(`${text} ${task}`.trim())
   }
-  const end = closers(view, clients, update, close, changing, report.tell)
+  const end = closers(view, clients, update, close, changing)
   open.add(view)
-  function run(n: Chat, { data }: Entered, said: { text: string; from: string }) {
-    const spec = n.task?.wish?.spec ?? n.first?.text ?? said.text
-    n.slot = data?.slot
-    n.startSide = data?.side
+  function run(
+    n: Chat,
+    data: Awaited<ReturnType<typeof enter>>,
+    said: { text: string; from: string }
+  ) {
+    const task = n.task?.wish?.spec ?? n.first?.text ?? said.text
+    // Its first words are its guide and its task, as a person would type them. Nothing follows later.
+    const role = n.interactive ? roleText(roleFor(view.roles, n), n.folder || view.folder) : ''
+    const spec = [role, task].filter(Boolean).join('\n\n')
+    n.slot = data.slot
+    n.startSide = data.side
     n.start = Date.now()
     if (n.task) {
       n.task.at = n.start
@@ -89,24 +94,12 @@ export function workers(
     } else {
       add(n, said.text, said.from)
     }
-    if (!data?.memory) {
+    if (!data.memory) {
       add(n, 'Started without a memory reading.', 'Director app')
     }
     n.first = n.interactive ? { text: spec, at: Date.now() } : undefined
     launch(n, spec)
   }
-  const queue = startQueue(
-    view,
-    {
-      start: (n, got) => run(n, got, n.task!.wish!),
-      failed: (n, why) => {
-        Object.assign(n, { state: 'Failed', line: why })
-        report.tell(n, `could not start. ${quoted(why)}`)
-        update()
-      }
-    },
-    update
-  )
   async function start(actor: Chat, request: Command, token?: string, boss = actor) {
     if (!actor || actor.depth >= 2 || actor.closing || actor.archived) {
       throw new Error('Only active Directors and Managers can start workers.')
@@ -114,7 +107,7 @@ export function workers(
     const { name, agent, model, effort, text } = request
     if (
       !name?.trim() ||
-      /[\r\n\u2028\u2029]/.test(name) ||
+      /[\p{Cc}\u2028\u2029]/u.test(name) ||
       // Words from "You" are the person's own.
       /^you$/i.test(name.trim()) ||
       !text?.trim() ||
@@ -130,13 +123,11 @@ export function workers(
     }
     const here = () => {
       // Asked again after the wait below: two starts may run at once.
+      // The name is its address for the others (program-options.ts): nobody shares one.
       if (
-        !actor.depth &&
-        view.board.nodes.some(
-          (n) => !n.archived && n.name.toLowerCase() === name.trim().toLowerCase()
-        )
+        view.board.nodes.some((n) => !n.archived && !n.observed && !n.helper && answersTo(n, name))
       ) {
-        throw new Error('Choose another name or message the existing Manager.')
+        throw new Error('Another agent has that name. Choose another one, or write to that agent.')
       }
       if (
         !view.board.nodes.includes(actor) ||
@@ -157,7 +148,8 @@ export function workers(
     const give = keep ? undefined : itemFor(view.board, boss, request)
     const director = view.board.nodes[0]
     const inherit = agent === director.agent ? director : agent === actor.agent ? actor : undefined
-    const { moved, ...chosen } = startModel(request, manual, inherit)
+    // Settings says "Parent model" where none is chosen.
+    const chosen = startModel({ ...request, model: request.model || undefined }, inherit)
     const worker = Object.assign(makeChat(name.trim(), agent, chosen.model, boss), chosen)
     if (!manual && !inherit && !model?.trim() && !request.chosen) {
       throw new Error('Specify --model when changing providers.')
@@ -174,22 +166,17 @@ export function workers(
     if (keep) {
       Object.assign(worker, { brief: text, first: { text: words, at: Date.now() } })
     } else {
-      // Its commits stay in the project when a worktree goes; a file the task named would not.
-      const own =
-        'You can take your own git worktree if you need one; use the same one for every step. Commit your work there on a branch and remove that worktree, both before you hand in. Leave everything the task names or asks for, however large. Of large temporary folders only those that were your own idea go too.'
-      const spec = `${words}\n\n${own}\n\nWhen it is finished: ${HAND_IN}`
+      const spec = `${words}\n\nWhen it is finished: ${agent === 'codex' ? CODEX_HAND_IN : HAND_IN}`
       worker.task = { state: 'open', at: worker.start, wish: { spec, text, from } }
     }
     const force = manual && (request.force || view.settings?.force)
-    const got = await enter(view, worker, { manual, force })
+    const data = await enter(view, worker, manual, force)
     try {
       here()
+      run(worker, data, { text, from })
     } catch (e) {
-      leave(worker, got)
+      releaseSlot(data.slot)
       throw e
-    }
-    if (got) {
-      run(worker, got, { text, from })
     }
     view.board.nodes.push(worker)
     give?.(worker)
@@ -214,10 +201,10 @@ export function workers(
       name: worker.name,
       ...(row && { row }),
       model: shortModel(worker.model) || `${agent}’s own default`,
-      ...moved,
+      ...(!manual && agent === 'codex' && { note: SILENT_CODEX }),
       ...(worker.effort && { effort: worker.effort }),
-      ...(!got && { waiting: worker.line }),
-      ...(got && { resources: got.data?.summary ?? 'Memory unavailable' })
+      ...(worker.interactive && { task: UNPROVEN(worker.name) }),
+      resources: data.memory ? data.summary : 'Memory unavailable'
     }
   }
   const remove = remover(view, clients, { update, close, changing, announce, crew, count })
@@ -225,13 +212,11 @@ export function workers(
     clients,
     update,
     launch,
-    say,
     close,
     changing,
     remove,
     finish: end.finish,
-    reload,
-    saved
+    reload
   })
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
     if (op === 'worker-start' || op === 'manager-start') {
@@ -266,25 +251,12 @@ export function workers(
     }
     return team.route(actor, op, arg)
   }
-  const chatOf = async (n: Chat) =>
-    n.transcript &&
-    transcriptPath(n, n.folder || view.folder, {
-      session_id: n.transcript.session,
-      transcript_path: n.transcript.path
-    })
-  const receipts = keeper(() => view.board, chatOf, update)
-  const codex = codexWaker(view, (id) => clients.has(id) && !changing(id), update)
   let looked = Date.now()
   /** After sleep or a long stop no host has spoken yet: that is not the end of the steps. */
   const slept = (now: number) => {
     const gap = now - looked
     looked = now
     return gap > 10000
-  }
-  const shown = async (n: Chat, line: string, at: number) => {
-    const path = await chatOf(n)
-    const seen = path && (await shownIn(path, [{ lines: [line], at, sent: at, tries: 1 }]))
-    return seen ? !!seen.gone.length : undefined
   }
   function tick() {
     job('tick', look)
@@ -293,49 +265,31 @@ export function workers(
     if (!slept(Date.now()) && showSteps(view.board.nodes, Date.now())) {
       update()
     }
-    const open = (id: string) => clients.has(id) && !changing(id)
-    if (tellEnds(view.board.nodes, { open, say, log: audit, saved, shown }, Date.now())) {
-      update()
-    }
-    report.tick(Date.now())
-    void receipts(Date.now())
-    void codex(Date.now())
-    void queue(Date.now())
-    firstTasks(view.board.nodes, Date.now(), {
-      tell: report.tell,
-      again: (n, text) => {
-        const { outgoing, queued } = n
-        close(n)
-        // It goes in with the start again, so it does not wait as well.
-        Object.assign(n, { queued, outgoing: outgoing && { ...outgoing, failed: undefined } })
-        tell(n, 'Its program did not take the task. Started once more.')
-        launch(n, text)
+    questionsAsked(view, Date.now())
+    for (const n of view.board.nodes) {
+      // Shown on the map, and left to whoever started it.
+      if (
+        n.first &&
+        !n.first.told &&
+        !n.deferred &&
+        !n.question &&
+        Date.now() - n.first.at > SLOW
+      ) {
+        n.first.told = true
+        n.state = 'Failed'
+        n.line = 'Did not take its task'
         update()
       }
+    }
+    closeFinished(view, Date.now(), (n) => {
+      void end.finish(n, 'Completed', true).catch(() => update())
     })
-    settleTasks(view, Date.now(), {
-      close: (n) => {
-        const plan = view.plan
-        if (
-          plan &&
-          !plan.done &&
-          ((!plan.ready && !plan.outcome) || plan.eligible.includes(n.session!))
-        ) {
-          return
-        }
-        void end.finish(n, 'Completed', true).catch(() => update())
-      },
-      ask: (n) => report.ask(n, ASK)
-    })
-    timers(view, changing, say, update)
-    wakeIdle(view, changing, say, update, Date.now())
   }
   return {
     start,
     route,
     count,
     tick,
-    tell: report.tell,
     handed: end.handed,
     finish: end.finish,
     control: team

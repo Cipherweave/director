@@ -30,3 +30,16 @@ func TestOverLongMCPLineGetsAnAnswer(t *testing.T) {
 		t.Fatalf("no answer to an over-long line: %q", out.String())
 	}
 }
+
+func TestOrchestrationMcpDescribesTheToolWithoutStartupInstructions(t *testing.T) {
+	start := orchestrationReply("must-not-run", []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize"}`))
+	if _, ok := start["result"].(map[string]any)["instructions"]; ok {
+		t.Fatal("initialization includes instructions")
+	}
+	list := orchestrationReply("must-not-run", []byte(`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`))
+	tool := list["result"].(map[string]any)["tools"].([]any)[0].(map[string]any)
+	description := tool["description"].(string)
+	if !strings.Contains(description, "Director delivers nothing") || !strings.Contains(description, "help command") {
+		t.Fatalf("tool description is missing command information: %q", description)
+	}
+}

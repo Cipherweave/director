@@ -5,6 +5,21 @@ import { spawnNativeProcess } from './native-process-spawn'
 import type { NativeExecutableSelection } from './native-executable-resolution'
 import type { LaunchedProcess, PipedProcessSpec, ProcessSpec } from './process-spec'
 
+/** One that has not begun can be called off; `kill` would end it before its own programs are found. */
+type Pending = ChildProcess & { withdraw?: () => boolean }
+let starter: ((spec: ProcessSpec) => ChildProcess | undefined) | undefined
+
+/** Main installs one that starts programs off its thread; undefined from it starts them here. */
+export function setProcessStarter(next?: typeof starter): void {
+  starter = next
+  defaultLauncher = next
+    ? (spec) => {
+        const child: Pending | undefined = next(spec)
+        return child ? { child, withdrawPendingLaunch: () => void child.withdraw?.() } : null
+      }
+    : null
+}
+
 /** Callers own stream error handling; unhandled stream errors can crash the host process.
  * A selection from resolveAsync spares this thread the synchronous PATH lookup. */
 export function spawnProcess(
@@ -16,6 +31,10 @@ export function spawnProcess(
   spec: ProcessSpec,
   selection?: NativeExecutableSelection
 ): ChildProcess {
+  const aside = selection ? undefined : starter?.(spec)
+  if (aside) {
+    return aside
+  }
   const resolved = resolveSpawn(spec, process.platform)
   return spawnNativeProcess(
     resolved.file,

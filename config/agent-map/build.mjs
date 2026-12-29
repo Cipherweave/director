@@ -21,7 +21,12 @@ const graph = await bundle({
     'process.env.DIRECTOR_DEV': JSON.stringify(dev ? '1' : '0'),
     'process.env.DIRECTOR_PACKAGED': JSON.stringify(process.argv[3] === '--portable' ? '1' : '0')
   },
-  entryPoints: ['src/director/main.ts', 'src/director/preload.ts', 'src/director/cli.ts'],
+  entryPoints: [
+    'src/director/main.ts',
+    'src/director/start-aside-worker.ts',
+    'src/director/preload.ts',
+    'src/director/cli.ts'
+  ],
   outdir,
   platform: 'node',
   bundle: true,

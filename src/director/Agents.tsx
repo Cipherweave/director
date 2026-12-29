@@ -8,13 +8,15 @@ import { Logo, Mark, MEANS } from '../../design/agent-map/Rows'
 import { called } from '../shared/agent-map/names'
 import {
   duration,
-  rowMark,
   rowTime,
+  timeWords,
   shownMark,
+  rowMark,
   stepWords,
   type RowMark
 } from '../shared/agent-map/layers'
 import { command, report, send } from './client'
+import { withWaits } from './waits-for'
 import type { Chat, View } from './shared'
 import './agents.css'
 import { useUnsent } from './unsent'
@@ -24,7 +26,7 @@ const NAMES: Record<RowMark | 'all', string> = { all: 'All', ...MEANS }
 
 const memory = (n: Chat) => (n.run?.memory ? `${(n.run.memory / 1024 ** 3).toFixed(1)} GB` : '–')
 const lastStep = (n: Chat) =>
-  (stepWords(n)?.line || n.line || n.steps?.at(-1) || n.output || '').trim()
+  (n.waitsFor || stepWords(n)?.line || n.line || n.steps?.at(-1) || n.output || '').trim()
 
 export function Agents({
   view,
@@ -42,7 +44,7 @@ export function Agents({
   const { unsent, keep } = useUnsent()
   const box = (n: Chat) => `List, ${n.id}`
   const nodes = view.board.nodes
-  const rows = nodes.filter(
+  const listed = nodes.filter(
     (n) =>
       (n.agent as string) !== 'task' &&
       (n.agent as string) !== 'more' &&
@@ -51,6 +53,7 @@ export function Agents({
       !n.retired &&
       n.parent !== null
   )
+  const rows = withWaits(view.board, listed)
   const count = (f: RowMark | 'all') => rows.filter((n) => f === 'all' || shownMark(n) === f).length
   const shown = rows.filter((n) => filter === 'all' || shownMark(n) === filter)
   const by = (id: string | null) => nodes.find((n) => n.id === id)
@@ -120,12 +123,10 @@ export function Agents({
                 {n.remote ? <small> · {n.remote}</small> : null}
               </span>
               <span role="cell">
-                {n.stopped
-                  ? 'Stopped'
-                  : n.state === 'Waiting'
-                    ? 'Queued'
-                    : (step?.state ?? MEANS[mark])}
-                {rowMark(n) === 'working' && <small> · {duration(rowTime(n, now))}</small>}
+                {n.stopped ? 'Stopped' : (n.waits ?? step?.state ?? MEANS[mark])}
+                {rowMark(n) === 'working' && !n.waits && (
+                  <small title={timeWords(n, now)}> · {duration(rowTime(n, now))}</small>
+                )}
               </span>
               <span role="cell" title={n.item}>
                 {n.item || '–'}

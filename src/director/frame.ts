@@ -1,5 +1,4 @@
 import type { Chat } from './shared'
-import type { By } from './inbox'
 import type { observe } from './usage'
 export type Frame = {
   type?: string
@@ -91,10 +90,6 @@ export type Event = {
   lost?: 'once' | 'again'
   /** Something stands over Claude's input box, or it is free again. */
   covered?: boolean
-  /** Messages were just handed to a working agent: the window shows them as sent. */
-  handed?: boolean
-  /** Messages of which nobody knows whether they arrived: who sent them is told. */
-  unsure?: { text: string; by?: By }[]
   /** The program began an empty conversation of its own (/clear). */
   cleared?: boolean
   compacted?: boolean
@@ -113,7 +108,6 @@ export type Event = {
   asks?: string
   rejected?: boolean
   /** The terminal host died at once with nothing shown: the start may be tried once more. */
-  restart?: boolean
   delta?: string
   stepCommand?: string
   /** Claude's terminal: the delta is all that can be shown so far of this one message. */
