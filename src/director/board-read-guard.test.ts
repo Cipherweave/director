@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs'
 import * as items from './item-state'
 import * as board from './board'
 import * as team from './team'
-import * as notes from './team-note'
 import { board as fixture } from './small-board-fixture'
 import type { View } from './shared'
 
@@ -66,8 +65,7 @@ test('every exported indexed reader accepts a deeply frozen board without writin
   const modules = {
     'item-state': items,
     board,
-    team,
-    'team-note': notes
+    team
   }
   let checked = 0
   for (const [file, exports] of Object.entries(modules)) {

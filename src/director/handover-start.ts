@@ -14,7 +14,6 @@ export function candidateStart(
   scheduleCheckedStart(candidate, {
     check: () => queuedReason(false, view, candidate),
     start,
-    silent: () => fail('The replacement program did not open.'),
     failed: (e) => fail(e instanceof Error ? e.message : 'Could not start the replacement.'),
     update
   })
@@ -45,7 +44,6 @@ export function replacement(n: Chat, next: string, options?: View['preference'])
     connectors: undefined,
     reported: undefined,
     queued: undefined,
-    sent: undefined,
     messages: [],
     ready: false,
     tasks: 0

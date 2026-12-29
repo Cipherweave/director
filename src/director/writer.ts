@@ -51,6 +51,10 @@ export function writer(row: Data): 'person' | 'other' {
   return row.promptSource === 'system' || programText(rowText(row)) ? 'other' : 'person'
 }
 
+/** Another Claude session sent it: Claude Code's own words round a message (hook_text.go has the same rule). */
+export const brought = (prompt = '') =>
+  /^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\s/.test(prompt)
+
 type Message = Chat['messages'][number]
 /** What Chat shows: the person's words, the agent's words and steps, and what the app tells them. */
 export function shown(m: Message, name: string) {

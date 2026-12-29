@@ -1,4 +1,5 @@
 import { isSettled } from './settled'
+import { waitStep } from './waits-for'
 import type { View } from './shared'
 
 export function windowBoard(view: View) {
@@ -14,6 +15,7 @@ export function windowBoard(view: View) {
         : {
             ...n,
             messages: n === node ? n.messages : [],
+            waitStep: n === node ? undefined : waitStep(n),
             messagePreview: n.messages[0]?.text.slice(0, 54)
           }
     )

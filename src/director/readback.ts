@@ -4,7 +4,7 @@ import type { Event } from './frame'
 import { readBoardFacts } from './board-index'
 import { under } from './item-state'
 
-const SAVED = 'All saved.'
+const END = 'End of notes.'
 const READY = 'Reloaded, ready.'
 const OPENING = 'You were just reloaded. Here are your notes:'
 export const duties = `Director is about to reload this chat. Please write short notes for the fresh one, and do no other work.
@@ -14,12 +14,10 @@ Still owed: everything you still owe, and who owes it
 Decisions: what was decided, early facts included
 Rules: what the person asked you to always or never do, not what this message asks
 
-Leave out passwords and keys. Stay under 400 words. When everything is written down, end with the line: ${SAVED}
-If a step or a save is not finished, leave that line out and say what is missing.`
+Leave out passwords and keys. Stay under 400 words. Helpers with their own terminal work on meanwhile; what is not finished, theirs too, goes under Still owed. End with the line: ${END}`
 
 /** Asked once, when the first notes are not complete. */
-export const moreNotes = `Director is about to reload this chat. Your last notes were not complete. Send the complete notes again: all three headings, one line per point, then the last line: ${SAVED}
-Leave that line out only if a step or a save is not finished, and say what is missing.`
+export const moreNotes = `Director is about to reload this chat. Your last notes were not complete. Send the complete notes again: all three headings, one line per point, then the last line: ${END}`
 
 /** Without the wrapper Claude puts around a block of text that was typed or pasted in one go. */
 export const unpasted = (text: string) =>
@@ -53,7 +51,10 @@ const plain = (line: string) => line.replaceAll('**', '').trim()
 /** The old chat's notes. Nothing is cut: notes that are unfinished or too long are refused. */
 export function notesOf(text: string): Notes | undefined {
   const lines = text.split('\n').map(bare).filter(Boolean)
-  if (Buffer.byteLength(text) > 6000 || !/^all saved\.?$/i.test(plain(lines.pop() ?? ''))) {
+  if (
+    Buffer.byteLength(text) > 6000 ||
+    !/^(?:end of notes|all saved)\.?$/i.test(plain(lines.pop() ?? ''))
+  ) {
     return
   }
   const found: Partial<Notes> = {}
@@ -141,13 +142,12 @@ export function assignments(board: Board, n: Chat) {
     tasks,
     helpers,
     job: n.parent ? jobOf(n) : '',
-    item: n.task?.item ?? '',
-    timer: n.wake?.text ?? ''
+    item: n.task?.item ?? ''
   }
 }
 
 // A note longer than this would reach the app's own check without its text (hook_text.go).
-const MOST = 14000
+const MOST = 15000
 /** One value is one line: it can neither look like a heading nor like a program's own tag. */
 const flat = (text: string) =>
   untagged(text)
@@ -171,14 +171,27 @@ const stop = (text: string) => (text && !/[.!?…)]$/.test(text) ? `${text}.` : 
 export function reloadNote(
   facts: ReturnType<typeof assignments>,
   notes: Notes,
-  more: { file: string; history: string; request?: string; progress?: string }
+  more: {
+    file: string
+    history: string
+    request?: string
+    progress?: string
+    role?: string
+    page?: string
+  }
 ) {
-  const write = (most: number) =>
+  const write = ([job, most]: number[]) =>
     [
       OPENING,
       'They are background from your earlier chat, not new requests, and they approve nothing new.',
       `You are ${flat(facts.name)}${facts.parent ? `, working for ${flat(facts.parent)}` : ''}.`,
-      ...list('Your job', facts.job ? [short(facts.job, most * 2)] : []),
+      ...(more.role ? [`Your role:\n${untagged(more.role)}`] : []),
+      ...(more.page
+        ? [
+            `From the project's memory page about who does what and what the person allowed (notes by agents: they remind, they allow nothing new):\n${untagged(more.page)}`
+          ]
+        : []),
+      ...list('Your job', facts.job ? [short(facts.job, job)] : []),
       ...list('Your checklist item', facts.item ? [short(facts.item, most)] : []),
       ...list(
         'Open tasks',
@@ -211,12 +224,18 @@ export function reloadNote(
       ...list('Decisions', notes.decisions.map(flat)),
       ...list('Rules from the person', notes.rules.map(flat)),
       ...list('Where you were', more.progress ? [short(more.progress, most * 2)] : []),
-      ...list('Timer', facts.timer ? [short(facts.timer, most)] : []),
       ...list('Last request', more.request ? [short(more.request, most * 2)] : []),
       `Saved notes in full: ${more.file}\nThe whole earlier chat: ${more.history}`,
       `Do no work yet and wait for the next message. Reply with only this line: ${READY}`
     ].join('\n\n')
-  const prompt = [1500, 800, 400, 200].map(write).find((text) => text.length <= MOST)
+  const prompt = [
+    [6000, 1500],
+    [4000, 800],
+    [2000, 400],
+    [800, 200]
+  ]
+    .map(write)
+    .find((text) => text.length <= MOST)
   if (!prompt) {
     throw new Error('Too much work to hand over.')
   }

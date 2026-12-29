@@ -511,6 +511,23 @@ html[data-welcome] body,
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
 }
+/* What the app sees by itself: small and quiet. Only a line older than the work is marked. */
+.am-team .am-list .am-task .am-words {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.am-facts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  font-size: 12px;
+  line-height: 16px;
+  color: var(--muted-foreground);
+  overflow-wrap: anywhere;
+}
+.am-facts [data-fact='old'] {
+  color: var(--status-warning-text);
+}
 .am-team .am-list .am-task > small {
   flex: none;
   max-width: 45%;

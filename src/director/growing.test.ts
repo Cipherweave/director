@@ -223,6 +223,19 @@ describe('in the Chat', () => {
     expect(texts(n)).toEqual(['Part one.\n', 'Go on', 'Part one. And more.'])
     vi.useRealTimers()
   })
+  it('keeps one copy when the next question is there before the end of the turn is told', () => {
+    const n = chat()
+    const ask = (text: string) => n.messages.push({ at: 1, from: 'You', text })
+    ask('Is it ready?')
+    lines('a', 'Not ready.').forEach((e) => output(n, e))
+    ask('Why?')
+    // Claude told the end of the first turn 27 seconds late, with the next question already taken.
+    output(n, { say: 'Not ready.' })
+    expect(texts(n)).toEqual(['Is it ready?', 'Not ready.', 'Why?'])
+    lines('b', 'Not ready.').forEach((e) => output(n, e))
+    output(n, { say: 'Not ready.' })
+    expect(texts(n)).toEqual(['Is it ready?', 'Not ready.', 'Why?', 'Not ready.'])
+  })
   it('says the same short thing twice when it was said twice', () => {
     const n = chat()
     play(n, [...lines('a', 'Done.'), { say: 'Done.', beforeTool: 't1' }, step('t1')])

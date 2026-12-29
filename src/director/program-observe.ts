@@ -28,7 +28,7 @@ export function programObserver(
 ) {
   const sub = subagents()
   const known = commandCalls()
-  const follow = jobs(known)
+  const follow = jobs(known, node.agent === 'codex')
   const calls = shellCalls()
   const born = Date.now()
   let spoken = ''

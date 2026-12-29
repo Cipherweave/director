@@ -9,6 +9,8 @@ import {
   rowMark,
   shortModel,
   rowTime,
+  timeWords,
+  totalTime,
   duration,
   sameName
 } from './layers'
@@ -66,6 +68,18 @@ describe('map row words', () => {
     expect(rowTime({ start: 0, worked: 42000, workingSince: 90000 }, now)).toBe(52000)
     // A sample row of the drawing has a start and an end only.
     expect(rowTime({ start: 40000, end: 70000 }, now)).toBe(30000)
+  })
+  it('counts the present chat on the timer, and all its chats in the total', () => {
+    const n = { start: 0, worked: 72_000_000, workedBefore: 71_000_000, workingSince: 90000 }
+    expect(rowTime(n, 100000)).toBe(1_010_000)
+    expect(totalTime(n, 100000)).toBe(72_010_000)
+    expect(timeWords(n, 100000)).toBe('worked 16m 50s in this chat, 20h 0m in all its chats')
+    // The row of a chat that has only just begun still tells the total.
+    expect(timeWords({ start: 0, worked: 60000, workedBefore: 60000 }, 100000)).toBe(
+      'worked 0s in this chat, 1m 0s in all its chats'
+    )
+    expect(timeWords({ start: 0, worked: 60000 }, 100000)).toBe('worked 1m 0s')
+    expect(timeWords({ start: 0, worked: 0 }, 100000)).toBe('')
   })
   it('keeps the model short and never prints "Default"', () => {
     expect(rowFacts({ name: 'A', agent: 'claude', model: 'Opus 5.5' }).model).toBe('Opus 5.5')
@@ -167,7 +181,7 @@ describe('memory guard', () => {
   it('counts agents started since the last reading', () => {
     expect(run(1.2 * gib, 2).refuse).toMatch(/free memory/)
   })
-  it('lets a person use the reserve, but never an agent', () => {
+  it('estimates room separately from the minimum free memory for a start', () => {
     // 1 GB stays free in both, and one agent is taken to need 500.
     const pc = (free: number) =>
       assess({
@@ -186,41 +200,5 @@ describe('memory guard', () => {
     const r = assess({ ...host(8 * gib), wsl: { total: 12 * gib, free: 500 * mib } })
     expect(capacity(r)).toMatch(/free memory/)
     expect(r.room).toBe(0)
-  })
-})
-
-describe('the limit of the plan the agent will use', () => {
-  const limit = (account: string, window: string, left: number, more = {}) => ({
-    account,
-    window,
-    left,
-    reset: 1000,
-    at: 1,
-    stale: false,
-    ...more
-  })
-  const ask = (limits: Computer['limits'], agent: string, model = '', keep = 5) =>
-    fit({ ...host(20 * gib), limits }, { agent, model, keep }).why
-  it('never waits for a plan when the person keeps no share', () => {
-    const empty = [limit('Claude', '5 hours', 0), limit('OpenAI', 'This week', 0)]
-    expect(['claude', 'codex', ''].map((agent) => ask(empty, agent, '', 0))).toEqual(['', '', ''])
-  })
-  it('refuses Claude at 0 although OpenAI has 80 left, and starts OpenAI', () => {
-    const limits = [limit('Claude', '5 hours', 0), limit('OpenAI', 'This week', 80)]
-    expect(ask(limits, 'claude')).toBe('No usage left on the Claude plan (5 hours).')
-    expect(ask(limits, 'codex')).toBe('')
-  })
-  it('looks at the tightest window of that plan', () => {
-    const limits = [limit('Claude', '5 hours', 90), limit('Claude', 'This week', 0)]
-    expect(ask(limits, 'claude')).toMatch(/This week/)
-  })
-  it('counts the window of one model only for that model', () => {
-    const limits = [limit('Claude', 'This week', 60), limit('Claude', 'This week, Fable', 0)]
-    expect(ask(limits, 'claude', 'claude-fable-5-2')).toMatch(/Fable/)
-    expect(ask(limits, 'claude', 'claude-opus-5-5')).toBe('')
-  })
-  it('keeps an empty window empty until it starts again, however old the number is', () => {
-    expect(ask([limit('Claude', '5 hours', 0, { stale: true })], 'claude')).not.toBe('')
-    expect(ask([limit('Claude', '5 hours', 0, { stale: true, reset: 0.5 })], 'claude')).toBe('')
   })
 })

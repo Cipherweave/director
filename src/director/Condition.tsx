@@ -45,7 +45,7 @@ export function Condition({
       )}
       {node.state === 'Paused' && (
         <Button size="sm" variant="outline" disabled={opening} onClick={open}>
-          {opening ? <Motion>Opening</Motion> : node.line ? 'Try again' : 'Continue'}
+          {opening ? <Motion>Opening</Motion> : 'Continue'}
         </Button>
       )}
     </>

@@ -20,8 +20,8 @@ import (
 
 // A chat in Ubuntu reaches the app through the session's own owner, which lives as long as the
 // program: the owner listens on a private socket in Ubuntu, and each hook connects to it. The owner
-// passes the call on its error output, where the app already reads its lines, and the answer comes
-// back on its input beside the terminal frames. Before this every hook (several a second while an
+// passes the call on its error output, where the app already reads its lines. The answer to a command
+// comes back on its input beside the terminal frames; a hook gets none. Before this every hook (several a second while an
 // answer is written) started the Windows helper, and Windows checked each start: a busy processor.
 
 // relayWait is how long a hook waits for the app's answer: within the 15 seconds a hook lives.
@@ -144,6 +144,13 @@ func (r *hookRelay) handle(c net.Conn) {
 	} else if json.Unmarshal(line, &input) != nil || len(input.Args) == 0 {
 		answer.Error = "Invalid arguments"
 	} else if input.Caller == r.caller {
+		if input.Args[0] == "--director-hook" {
+			// Only to look at: nobody waits for an answer, and there is none.
+			if line, err := json.Marshal(map[string]any{"call": map[string]any{"id": 0, "args": input.Args}}); err == nil {
+				r.send(line)
+			}
+			return
+		}
 		answer = r.call(input.Args)
 	}
 	json.NewEncoder(c).Encode(answer)

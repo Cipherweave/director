@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { jobList, jobRows, meminfo, reportJob, ubuntuMemory } from './map-computer'
+import { heldInAll } from './linux-reusable'
 import { windowsCounters, windowsReading } from './windows-counters'
 
 describe('the Windows reading', () => {
@@ -103,6 +104,27 @@ describe('memory of Ubuntu inside Windows', () => {
     expect(jobRows.get(9)).toEqual([{ pid: 5, memory: 100, cpu: 2 }])
     expect(ubuntuMemory()).toMatchObject({ ram: { free: 600, total: 1000 }, held: 500 })
     expect(ubuntuMemory(Date.now() + 31000)).toBeUndefined()
+  })
+})
+
+describe('what Ubuntu holds of Windows', () => {
+  const gib = 1024 ** 3
+  // Ubuntu's machine takes 9.6 GB, and most of what it may take is free in there.
+  const inside = { ram: { free: 6.5 * gib, total: 11 * gib }, held: 3.5 * gib }
+  const win = (free: number, ubuntu?: number) => ({ ubuntu, ram: { free, total: 24 * gib } })
+  it('counts what programs in Ubuntu gave back too, as far as its machine shows it', () => {
+    expect(heldInAll(inside, win(4 * gib, 9.6 * gib))! / gib).toBeCloseTo(4.6, 2)
+    // A machine at its full size holds everything that is free in Ubuntu, and never more.
+    expect(heldInAll(inside, win(4 * gib, 12 * gib))).toBe(inside.ram.free)
+  })
+  it('counts the cache alone when the machine is small, not known, or Windows is low', () => {
+    const cases = [win(4 * gib, 5 * gib), win(4 * gib), win(1.4 * gib, 11 * gib), {}]
+    expect(cases.map((w) => heldInAll(inside, w))).toEqual(cases.map(() => inside.held))
+    expect(heldInAll(undefined, win(4 * gib, 9 * gib))).toBeUndefined()
+  })
+  it('reads the size of the machine from the Windows line, and nothing else for it', () => {
+    const of = (ubuntu: unknown) => windowsReading(JSON.stringify({ ubuntu })).ubuntu
+    expect([5e9, null, 0, -1, 'x'].map(of)).toEqual([5e9, ...Array(4).fill(undefined)])
   })
 })
 

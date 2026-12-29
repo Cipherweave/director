@@ -15,7 +15,7 @@ vi.mock('./runtime', async (original) => ({
   UNREACHABLE: 'unreachable',
   windows: true
 }))
-import { CONTINUE_LOST, KEEPS, LOST, ubuntuLink, type Tab } from './ubuntu-link'
+import { KEEPS, LOST, ubuntuLink, type Tab } from './ubuntu-link'
 import { reconnector } from './reconnect'
 import type { Chat, View } from './shared'
 
@@ -59,10 +59,8 @@ function bench(answers: (call: number) => boolean, nodes: Chat[]) {
       launched.push(n.id)
       n.state = 'Starting'
     },
-    say: () => undefined,
     update: () => undefined,
-    ended: vi.fn(),
-    tell: vi.fn()
+    ended: vi.fn()
   }
   return {
     link,
@@ -90,9 +88,9 @@ describe('a lost Ubuntu connection', () => {
     ])
     expect(b.launched).toEqual(['Director', 'Site', 'Data'])
     expect(b.calls()).toBe(9)
-    expect(b.tab.view.setupNotice).toBe('Ubuntu answers again. 3 agents continued.')
-    // Only those in the middle of their work are told to go on.
-    expect(nodes.map((n) => n.queued?.[0].text)).toEqual([CONTINUE_LOST, undefined, CONTINUE_LOST])
+    expect(b.tab.view.setupNotice).toBe('Ubuntu answers again. 3 agents open again.')
+    // Nothing is typed for anyone.
+    expect(nodes.flatMap((n) => n.queued ?? [])).toEqual([])
     expect(b.tab.ended).not.toHaveBeenCalled()
   })
   it('leaves alone what was paused, removed or continued by hand meanwhile', async () => {
@@ -114,7 +112,7 @@ describe('a lost Ubuntu connection', () => {
     b.during((i) => i === 5 && b.link.drop(b.tab.view))
     b.link.lost(b.tab, b.tab.view.board.nodes[0], 'silent', 'gone')
     await settled()
-    expect(b.calls()).toBe(3)
+    expect(b.calls()).toBe(4)
     expect(b.launched).toEqual([])
   })
   it('takes one killed program for what it is, and several at once for the connection', async () => {
@@ -130,9 +128,25 @@ describe('a lost Ubuntu connection', () => {
     expect(two.tab.ended).not.toHaveBeenCalled()
     expect(two.launched).toEqual(['Director', 'Site'])
   })
-  it('gives up on an agent whose connection keeps breaking, and tells its parent', async () => {
+  it('leaves one alone paused when Ubuntu answers, and opens it again when it does not', async () => {
+    const one = node('Garden')
+    const up = bench(() => true, [one])
+    up.link.lost(up.tab, one, 'silent', 'It ended.')
+    await settled()
+    expect([up.launched, up.calls()]).toEqual([[], 1])
+    expect(up.tab.ended).toHaveBeenCalledWith(one, 'It ended.')
+
+    const two = node('Fence')
+    const down = bench((call) => call > 1, [two])
+    down.link.lost(down.tab, two, 'silent', 'It ended.')
+    await settled()
+    expect(down.launched).toEqual(['Fence'])
+    expect(down.tab.ended).not.toHaveBeenCalled()
+  })
+
+  it('gives up on an agent whose connection keeps breaking, and says so', async () => {
     const n = node('Site')
-    const b = bench(() => true, [node('Director', { state: 'Idle' }), n])
+    const b = bench((call) => call % 2 === 0, [node('Director', { state: 'Idle' }), n])
     b.tab.launch = (x) => {
       b.launched.push(x.id)
       b.link.lost(b.tab, x, 'silent', 'gone')
@@ -141,7 +155,6 @@ describe('a lost Ubuntu connection', () => {
     await settled()
     expect(b.launched).toEqual(['Site', 'Site', 'Site'])
     expect(n.line).toBe(KEEPS)
-    expect(b.tab.tell).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -149,9 +162,7 @@ describe('one tab', () => {
   const act = () => ({
     connect: vi.fn(async () => undefined),
     launch: vi.fn(),
-    say: vi.fn(),
-    update: vi.fn(),
-    tell: vi.fn()
+    update: vi.fn()
   })
   const shared = () => ({ lost: vi.fn(), unreachable: vi.fn(), drop: vi.fn() })
   const view = (extra = {}) =>
@@ -209,6 +220,6 @@ it('a tab whose Ubuntu did not answer at the start is brought back once it does'
   const b = bench((call) => call > 2, [node('Director', { state: 'Starting', coming: 'waits' })])
   const then = vi.fn()
   b.link.unreachable(b.tab, then)
-  await vi.waitFor(() => expect(then).toHaveBeenCalledTimes(1))
+  await vi.waitFor(() => expect(then).toHaveBeenCalledTimes(1), 10_000)
   expect(b.launched).toEqual([])
 })

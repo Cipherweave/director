@@ -8,14 +8,18 @@ import { Worker } from 'node:worker_threads'
 const text = Buffer.from(new SharedArrayBuffer(600))
 const call = new Int32Array(new SharedArrayBuffer(12)) // [bytes of text, 1 while inside, version]
 /** [start of the noted call, longest one: ms, its end, bytes of its words, processor time of the
- *  main thread at the last beat (-1: the system does not say), the beat before what `made` tells] */
-const times = new Float64Array(new SharedArrayBuffer(48))
+ *  main thread at the last beat (-1: the system does not say), the beat before what `made` tells,
+ *  the beat before the last standstill as the main thread itself measured it, how long that was] */
+const times = new Float64Array(new SharedArrayBuffer(64))
 const longest = Buffer.from(new SharedArrayBuffer(80))
 /** What the last standstill was made of (job-marks.ts), and how many bytes that is. */
 const made = Buffer.from(new SharedArrayBuffer(600))
 const size = new Int32Array(new SharedArrayBuffer(4))
 /** A shorter call explains no standstill: only one this long is kept. */
 const LONG = 50
+/** Milliseconds by a clock that both threads share and nobody sets: Ubuntu under Windows puts its
+ *  time of day back by a second or two every half minute, and a standstill then was not seen. */
+const clock = () => Number(process.hrtime.bigint()) / 1e6
 let ticked = 0
 /** Free memory of Ubuntu and when it was read; only the main thread's readings know it. */
 const ubuntu = new Float64Array(new SharedArrayBuffer(16))
@@ -52,7 +56,7 @@ export const STEADY = `const steady = (version, read) => {
 /** Keeps the longest call out of the time since the last beat. */
 function keep(name: string, arg: unknown, start: number) {
   try {
-    const end = Date.now()
+    const end = clock()
     const ms = end - start
     // No start: this call was not noted, so nothing is said of it.
     if (start && ms >= LONG && (ms > times[1] || times[2] < ticked)) {
@@ -120,7 +124,7 @@ function note(name: string, arg: unknown, below: (...args: never[]) => unknown) 
     Atomics.add(call, 2, 1)
     try {
       call[0] = text.write(`${name} ${safe(name, arg)}\n${from}`)
-      times[0] = Date.now()
+      times[0] = clock()
       Atomics.store(call, 1, 1)
     } finally {
       Atomics.add(call, 2, 1)
@@ -176,13 +180,14 @@ const { appendFileSync } = require('node:fs')
 const { Session } = require('node:inspector')
 const { cpus, freemem } = require('node:os')
 const beat = new BigInt64Array(d.beat)
+const clock = () => Number(process.hrtime.bigint()) / 1e6
 d.text = Buffer.from(d.text.buffer)
 d.longest = Buffer.from(d.longest.buffer)
 d.made = Buffer.from(d.made.buffer)
 ${STEADY}
 const session = new Session()
 session.connectToMainThread()
-let since = 0, cost, main = -1, where = '', now_in = '', pending = false, last = Date.now(), told = 0, owed = ''
+let since = 0, cost, main = -1, where = '', now_in = '', pending = false, last = clock(), told = 0, owed = '', noted = 0, slept = 0, sleptAt = 0
 const marks = [2000, 5000, 15000, 60000]
 const gb = (bytes) => (bytes / 1073741824).toFixed(1) + ' GB'
 function extra() {
@@ -205,7 +210,7 @@ const look = () => {
       load.busy += kind === 'idle' ? 0 : ms
     }
   }
-  return { at: Date.now(), load, ram: process.memoryUsage.rss() }
+  return { at: clock(), load, ram: process.memoryUsage.rss() }
 }
 let before = look(), least = 0, late = 0
 const state = () => {
@@ -256,7 +261,7 @@ session.on('Debugger.paused', ({ params }) => {
   session.post('Debugger.resume')
 })
 setInterval(() => {
-  const now = Date.now(), seen = Number(Atomics.load(beat, 0))
+  const now = clock(), seen = Number(Atomics.load(beat, 0))
   if (owed) write('')
   // This thread slept too: the whole computer paused, not the app.
   const asleep = now - last > d.limit
@@ -265,6 +270,11 @@ setInterval(() => {
     least = Math.min(least, process.memoryUsage.rss())
   } else if (now - seen < 2 * d.every && now - before.at >= 1000) {
     before = look()
+  }
+  // Which of the two threads wakes first is chance: kept for the look that tells of it.
+  if (asleep || now - sleptAt > 2000) {
+    slept = Math.max(0, now - last - 100)
+    sleptAt = now
   }
   last = now
   if (!since && now - seen < 2 * d.every) main = d.times[4]
@@ -285,7 +295,7 @@ setInterval(() => {
       const after = 'stall: main process still blocked after ' + Math.round(long / 1000) + ' s in '
       ask()
       // The answer comes within a moment when JavaScript runs; the line never waits longer.
-      setTimeout(() => write(after + (now_in || 'work outside JavaScript') + spent(Date.now()) + extra()), 200)
+      setTimeout(() => write(after + (now_in || 'work outside JavaScript') + spent(clock()) + extra()), 200)
     }
   } else if (since) {
     const ms = seen - since - d.every
@@ -294,7 +304,19 @@ setInterval(() => {
       ' | made of: ' + (d.times[5] === since ? d.made.subarray(0, Atomics.load(d.size, 0)).toString() : 'not known') + extra())
     pending = false
     session.post('Debugger.disable')
+    noted = since
     since = 0
+  } else if (d.times[6] && d.times[6] !== noted) {
+    // Over before this thread looked, or this one stood still as well: the main thread measured it.
+    // A minute and more is a computer that slept.
+    noted = d.times[6]
+    late = slept
+    least = before.ram
+    if (d.times[7] < 60000) {
+      write('stall: main process blocked ' + Math.round(d.times[7]) + ' ms in a time its watcher ' +
+        (slept > d.limit / 2 ? 'stood still too' : 'did not see') + ' | waited for: not known | made of: ' +
+        (d.times[5] === noted ? d.made.subarray(0, Atomics.load(d.size, 0)).toString() : 'not known') + extra())
+    }
   }
 }, 100)
 `
@@ -307,18 +329,24 @@ export function watchStalls(
   { limit = 1000, every = 100, jobs }: { limit?: number; every?: number; jobs?: Jobs } = {}
 ) {
   const beat = new BigInt64Array(new SharedArrayBuffer(8))
+  ticked = clock()
+  times[6] = 0
   const tick = () => {
     // Before the beat: who sees the beat also sees this.
     const used = process.threadCpuUsage?.()
     times[4] = used ? (used.user + used.system) / 1000 : -1
-    const gone = Date.now() - ticked - every
+    const gone = clock() - ticked - every
     if (gone > limit / 2) {
       times[5] = ticked
       Atomics.store(size, 0, made.write(jobs?.of(gone) ?? 'not known'))
     } else {
       jobs?.forget()
     }
-    Atomics.store(beat, 0, BigInt((ticked = Date.now())))
+    if (gone > limit) {
+      times[7] = gone
+      times[6] = ticked
+    }
+    Atomics.store(beat, 0, BigInt((ticked = Math.round(clock()))))
   }
   tick()
   const restore = noteCalls()

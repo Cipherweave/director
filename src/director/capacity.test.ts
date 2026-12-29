@@ -12,63 +12,52 @@ const ram = (free: number, more: Partial<Computer> = {}): Computer => ({
   agents: [],
   ...more
 })
-/** One Claude was seen to open here before, so the next ones may open side by side. */
-async function seenOne() {
-  const { rooms } = await import('./room-state')
-  const from = Date.now() - 60000
-  rooms.start({ id: 'seen', agent: 'claude', side: 'own' }, from)
-  for (let s = 0; s <= 40; s += 2) {
-    const memory = Math.min(s * 50, 200) * 1024 ** 2
-    const seen = { id: 'seen', name: '', since: from, measured: true, memory, cpu: 0 }
-    rooms.reading(from + s * 1000, [{ ...seen, processes: [] }])
-  }
-  rooms.reading(from + 42000, [])
-}
 describe('the door every start goes through', () => {
   beforeEach(() => vi.resetModules())
   it('lets ten agents that start at once share no place', async () => {
     const { checkStart, releaseSlot, CapacityError } = await import('./capacity')
-    await seenOne()
     now.c = ram(3 * gib)
     const all = await Promise.allSettled(
       Array.from({ length: 10 }, () => checkStart(false, false, { agent: 'claude' }))
     )
     const ok = all.filter((r) => r.status === 'fulfilled')
-    expect(ok).toHaveLength(4)
-    expect(new Set(ok.map((r) => r.value?.slot)).size).toBe(4)
+    expect(ok).toHaveLength(5)
+    expect(new Set(ok.map((r) => r.value?.slot)).size).toBe(5)
     await expect(checkStart(false, false)).rejects.toBeInstanceOf(CapacityError)
     releaseSlot(ok[0].value?.slot)
-    await expect(checkStart(false, false)).resolves.toMatchObject({ room: 0 })
+    await expect(checkStart(false, false)).resolves.toHaveProperty('slot')
   })
-  it("forces only the person's own click, which may also use the reserve", async () => {
+  it('uses the same free memory threshold and allows an override from the window', async () => {
     const { checkStart } = await import('./capacity')
-    now.c = ram(1.3 * gib)
-    await expect(checkStart(true, false)).resolves.toBeTruthy()
-    await expect(checkStart(true, false)).rejects.toThrow(/1 GB stays free/)
-    await expect(checkStart(false, true)).resolves.toBeTruthy()
-    vi.resetModules()
-    const again = await import('./capacity')
-    now.c = ram(0.5 * gib)
-    await expect(again.checkStart(false, true)).rejects.toThrow(/free memory/)
-    await expect(again.checkStart(true, true)).resolves.toBeTruthy()
+    now.c = ram(600 * 1024 ** 2)
+    const reason = 'Not enough free memory. 600 MB available. At least 700 MB needed.'
+    await expect(checkStart(false, false)).rejects.toThrow(reason)
+    await expect(checkStart(true, false)).rejects.toThrow(reason)
+    await expect(checkStart(false, true)).rejects.toThrow(reason)
+    await expect(checkStart(true, true)).resolves.toBeTruthy()
   })
-  it('lets no agent start on a reading without memory, but the person may', async () => {
+  it('reports a measured disk shortage even without a memory reading', async () => {
+    const { checkStart } = await import('./capacity')
+    now.c = ram(0, { memory: undefined, disk: { total: 100 * gib, free: gib / 2 } })
+    await expect(checkStart(false, false)).rejects.toThrow(
+      'Not enough disk space. 512 MB free. At least 1024 MB needed.'
+    )
+  })
+  it('allows starts for both callers when memory is unknown and disk has space', async () => {
     const { checkStart } = await import('./capacity')
     now.c = ram(9 * gib, { memory: undefined })
-    await expect(checkStart(false, false)).rejects.toThrow(/Waiting/)
-    await expect(checkStart(false, true)).resolves.toBeTruthy()
+    await expect(checkStart(false, false)).resolves.toHaveProperty('slot')
+    await expect(checkStart(false, true)).resolves.toHaveProperty('slot')
   })
-  it('counts the limits as they are now, not as they were at the last memory reading', async () => {
+  it('reports plan limits without using them to refuse a start', async () => {
     const { checkStart } = await import('./capacity')
     const { observeStatusLimits } = await import('./usage')
-    const week = (used_percentage: number) =>
-      observeStatusLimits({ seven_day: { used_percentage, resets_at: Date.now() / 1000 + 86400 } })
-    await seenOne()
     now.c = ram(9 * gib)
-    week(84)
-    await expect(checkStart(false, false, { agent: 'claude' })).resolves.toBeTruthy()
-    week(86)
-    await expect(checkStart(false, false, { agent: 'claude' })).rejects.toThrow(/14% left/)
+    observeStatusLimits({
+      seven_day: { used_percentage: 100, resets_at: Date.now() / 1000 + 86400 }
+    })
+    const started = await checkStart(false, false, { agent: 'claude' })
+    expect(started.limits).toContainEqual(expect.objectContaining({ account: 'Claude', left: 0 }))
   })
   it.each([
     ['Windows, a folder on Windows, an Ubuntu runs for something else', true, false, true, 'own'],

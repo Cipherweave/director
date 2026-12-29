@@ -72,16 +72,26 @@ export function placed<T extends Node>(nodes: T[], mapWidth: number, halves: Hal
   const cells: Cell<T>[] = []
   const ids = new Set(nodes.map((n) => n.id))
   const seen = new Set<string>()
+  const children = new Map<string, T[]>()
+  const strays: T[] = []
+  for (const n of nodes) {
+    if (n.parent && ids.has(n.parent)) {
+      const own = children.get(n.parent)
+      if (own) own.push(n)
+      else children.set(n.parent, [n])
+    } else if (n !== nodes[0]) {
+      strays.push(n)
+    }
+  }
   const px = (w: Part) => w.share * mapWidth + w.px
   /** Places an agent and all under it; gives back the first free row below. */
   const add = (cell: Cell<T>): number => {
     const { node, level, line, left, width, indent } = cell
     seen.add(node.id)
     cells.push(cell)
-    const own = nodes.filter((n) => n.parent === node.id && !seen.has(n.id))
+    const own = (children.get(node.id) ?? []).filter((n) => !seen.has(n.id))
     // Whoever lost its parent still belongs to somebody: the first agent.
-    const strays = level ? [] : nodes.filter((n) => !seen.has(n.id) && !known(n))
-    const below = [...own, ...strays]
+    const below = level ? own : [...own, ...strays]
     const two = level > 0 && pairs(px(width), level + 1)
     const half = { share: width.share / 2, px: (width.px - GAP) / 2 }
     const right = { share: left.share + half.share, px: left.px + half.px + GAP }
@@ -133,7 +143,6 @@ export function placed<T extends Node>(nodes: T[], mapWidth: number, halves: Hal
     }
     return end
   }
-  const known = (n: T) => !!n.parent && ids.has(n.parent)
   const whole = { left: { share: 0, px: 0 }, width: { share: 1, px: 0 } }
   const rows = nodes[0]
     ? add({ node: nodes[0], level: 0, line: 0, indent: 0, side: 0, ...whole })

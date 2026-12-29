@@ -6,9 +6,8 @@ import { cli, probe } from './runtime'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:net'
 import { accessSync, constants, chmodSync, existsSync, unlinkSync, lstatSync } from 'node:fs'
-import type { OnDelivery } from './news'
 import { agentJson, untagged } from './quoted'
-import type { Chat, View } from './shared'
+import type { View } from './shared'
 
 export const requestLimit = 256 * 1024
 
@@ -19,7 +18,7 @@ export function tooLong(bytes: number) {
 
 export function serve(
   path: string,
-  execute: (args: string[], caller: string | undefined, delivered: OnDelivery) => Promise<unknown>
+  execute: (args: string[], caller: string | undefined) => Promise<unknown>
 ) {
   if (process.platform !== 'win32' && existsSync(path)) {
     if (!lstatSync(path).isSocket()) {
@@ -28,13 +27,6 @@ export function serve(
     unlinkSync(path)
   }
   const server = createServer((socket) => {
-    const receipts: ((sent: boolean) => void)[] = []
-    const settle = (sent: boolean) => {
-      for (const done of receipts.splice(0)) {
-        done(sent)
-      }
-    }
-    socket.once('close', () => settle(false))
     let line = ''
     let seen = 0
     let refused = false
@@ -66,19 +58,9 @@ export function serve(
           ) {
             throw new Error('Invalid arguments')
           }
-          return execute(input.args, input.caller, (done) => {
-            if (socket.destroyed) {
-              done(false)
-            } else {
-              receipts.push(done)
-            }
-          })
+          return execute(input.args, input.caller)
         })
-        .then((result) => {
-          const reply = agentJson({ ok: true, result })
-          socket.once('finish', () => settle(!!result))
-          socket.end(reply)
-        })
+        .then((result) => socket.end(agentJson({ ok: true, result })))
         .catch((error) => socket.end(JSON.stringify({ ok: false, error: untagged(String(error)) })))
     })
   })
@@ -153,20 +135,14 @@ export const help = {
     'checklist --id ID --drop yes',
     'worker-start --task-title "Review" --spec "Check the change" --item "words of its item" --item "a second one"',
     'heavy -- npm test',
-    'team-size --at-most 4',
-    'go-hold --minutes 10',
     'worker-move --name "Review" --under "Web site"',
-    'worker-message --name "Review" --spec "Report progress"',
+    'worker-resume --name "Review"',
     'worker-stop --name "Review" --reason "Finished"',
     'team --json',
     'team --name "Review"',
     'worker-done --result "What you did and found"',
     'worker-done --result "Built and tested" --in COMMIT --proof "Test passed"',
-    'task-update --note "Checking the notes"',
     'manager-start --name "Review" --spec "Check changes"',
-    'manager-attach --name "Research" --session SESSION_ID',
-    'manager-message --name "Review" --spec "Report progress"',
-    'manager-message --name "Review" --spec "Check progress" --every-minutes 15 --count 32',
     'manager-pause --name "Review"',
     'manager-resume --name "Review"',
     'manager-reload --name "Review"',
@@ -176,13 +152,15 @@ export const help = {
     'checklist --area "Review" --manager "Checks"'
   ],
   notes: [
-    'Directly under the Director stand managers, one per subject, each with its own checklist section. Under a manager stand its helpers.',
+    'Director delivers nothing. Claude agents write to each other with their own SendMessage and ListAgents tools.',
+    'A GPT helper runs in Codex and cannot write to you: name a file in its task for the whole answer.',
+    'Write to it again with the command of Codex itself: codex queue --thread ID --message "text". team --name "Name" shows the ID as thread.',
+    'After an interruption look at the helper before sending again.',
+    'worker-resume opens a paused helper or one that has yet to start. A start that does not fit is refused with the reason.',
     'Every manager- command also works for a helper, and takes --id instead of --name.',
-    'The Director can use them for any agent under it, a manager for its own helpers.',
-    'Pause closes the program and keeps its place. Resume goes on where it was. Stop also drops its waiting messages and timer. Remove takes it off the map. The checklist and the saved chat always stay.',
-    'The person sees a helper by its --task-title: 1 to 3 plain words for the thing itself.',
-    'A start that must wait starts by itself.',
-    '--force yes is needed to stop or remove an agent that is working, and gets one that is stuck to obey.'
+    'The Director can control any agent under it. Managers can control their own helpers.',
+    'Pause closes the program and keeps its chat. Stop also clears unread messages for a manager. Remove takes an agent off the map and keeps its saved chat and checklist.',
+    'Add --force yes to stop or remove an agent while it is working.'
   ]
 }
 export function guidance(op: string, error: unknown) {
@@ -233,37 +211,4 @@ export async function preflight(view: View, probes: Set<string>, timeoutMs = 120
     probes.delete(key)
   }
   throw new Error(helperError)
-}
-
-export function schedule(target: Chat, text: string, arg: ReturnType<typeof flags>) {
-  const when = arg('at', false)
-  const repeat = arg('every-minutes', false)
-  if (repeat || arg('count', false)) {
-    const interval = Number(repeat) * 60000
-    const left = Number(arg('count', false))
-    if (
-      when ||
-      target.wake ||
-      !Number.isInteger(interval) ||
-      interval < 900000 ||
-      interval > 86400000 ||
-      !Number.isInteger(left) ||
-      left < 1 ||
-      left > 96
-    ) {
-      throw new Error(
-        'Use manager-message with --every-minutes 15 to 1440 and --count 1 to 96 when no timer is pending.'
-      )
-    }
-    target.wake = { at: Date.now() + interval, interval, left, text }
-    return true
-  } else if (when) {
-    const at = Date.parse(when)
-    if (!Number.isFinite(at) || at <= Date.now() || target.wake) {
-      throw new Error('Choose a future ISO time with no pending timer.')
-    }
-    target.wake = { at, text }
-    return true
-  }
-  return false
 }

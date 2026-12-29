@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { boxText, REST, running } from './idle-prompt'
 import { programScreen } from './program-screen'
-import { handIn } from './hand-in'
-import { enqueue, holdQueued, rewrite } from './queue'
 import type { Event } from './provider'
-import type { Chat } from './shared'
 import type { CommandRow } from './unread'
 
 const rule = '─'.repeat(40)
@@ -37,7 +34,6 @@ describe('a program at its idle prompt is idle, whatever was or was not reported
       () => false,
       () => {},
       'claude',
-      false,
       { command: async () => chat.row }
     )
     const feed = async (text: string) => {
@@ -126,49 +122,11 @@ describe('a program at its idle prompt is idle, whatever was or was not reported
   })
 })
 
-describe('a message for an agent that works', () => {
-  const node = () => ({ id: 'n', name: 'Prices', messages: [], agent: 'claude' }) as unknown as Chat
-  it('goes in after its step, in order, once, and shows in the chat', () => {
-    const n = node()
-    enqueue(n, 'Use the blue one', 'You')
-    enqueue(n, 'And hurry', 'Director')
-    const given = handIn(n, '/x')!
-    expect(given.text).toContain('The user sent this message')
-    expect(given.text).toContain('Use the blue one')
-    expect(given.text.indexOf('blue')).toBeLessThan(given.text.indexOf('hurry'))
-    expect(n.queued).toBeUndefined()
-    expect(n.messages.map((m) => [m.from, m.text])).toEqual([
-      ['You', 'Use the blue one'],
-      ['Director', 'And hurry']
-    ])
-    expect(handIn(n, '/x')).toBeUndefined()
-  })
-  it('waits while it is edited, when it is a command or comes from a timer, and so does what follows', () => {
-    const n = node()
-    const { at } = enqueue(n, 'One', 'You')
-    enqueue(n, 'Two', 'You')
-    holdQueued(n, at, true)
-    expect(handIn(n, '/x')).toBeUndefined()
-    expect(rewrite(n, at, 'One, better')).toBe(true)
-    expect(handIn(n, '/x')!.taken.map((q) => q.text)).toEqual(['One, better', 'Two'])
-    expect(rewrite(n, at, 'Too late')).toBe(false)
-    for (const [text, from] of [
-      ['/compact', 'You'],
-      ['Check', 'Timer']
-    ]) {
-      enqueue(n, text, from)
-      enqueue(n, 'After it', 'You')
-      expect(handIn(n, '/x')).toBeUndefined()
-      n.queued = undefined
-    }
-  })
-})
-
 describe('an offer of Claude under its empty prompt', () => {
   const tip =
     'Teach auto mode about your environment?\r\n\r\n❯ 1. Yes\r\n  2. Not now\r\n\r\nenter to confirm · esc to cancel'
   const rule = '─'.repeat(40)
-  const open = async (unwatched: boolean) => {
+  const open = async () => {
     vi.useFakeTimers()
     const states: (string | undefined)[] = []
     const keys: object[] = []
@@ -178,8 +136,7 @@ describe('an offer of Claude under its empty prompt', () => {
       (k) => keys.push(k),
       () => false,
       () => {},
-      'claude',
-      unwatched
+      'claude'
     )
     const show = async (below: string) => {
       guard.feed(Buffer.from(`\x1b[2J\x1b[HDone\r\n${rule}\r\n❯ \r\n${rule}\r\n${below}`))
@@ -193,23 +150,8 @@ describe('an offer of Claude under its empty prompt', () => {
     return { guard, states, keys, show }
   }
   afterEach(() => vi.useRealTimers())
-  it('is closed once where nobody looks, and a message goes in after it', async () => {
-    const { guard, states, keys, show } = await open(true)
-    expect(keys).toEqual([{ data: '\x1b' }])
-    expect(states).not.toContain('waiting')
-    await show('footer')
-    guard.ask('Go on')
-    expect(JSON.stringify(keys.at(-1))).toContain('Go on')
-    guard.close()
-  })
-  it('that stays is said like any question, and Escape is not pressed again', async () => {
-    const { guard, states, keys } = await open(true)
-    await vi.advanceTimersByTimeAsync(10000)
-    expect([states.at(-1), keys.length]).toEqual(['waiting', 1])
-    guard.close()
-  })
-  it('is the person’s own in their chat: never closed, messages go in once it is answered', async () => {
-    const { guard, states, keys, show } = await open(false)
+  it('is the person’s: never closed by the app, messages go in once it is answered', async () => {
+    const { guard, states, keys, show } = await open()
     expect([states.at(-1), keys]).toEqual(['waiting', []])
     expect(() => guard.ask('Go on')).toThrow()
     await vi.advanceTimersByTimeAsync(600000)

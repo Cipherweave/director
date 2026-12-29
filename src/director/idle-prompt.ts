@@ -1,8 +1,9 @@
 // The program's own input box, read from its screen. An empty box and a still screen mean the
 // program waits for the next message, whatever the hooks did or did not say.
 import { claudeBox } from './claude-box'
+import { codexBox } from './codex-box'
 import type { Program } from './shared'
-import { terminalDialog } from './terminal-dialog'
+import { oldChatChoice, terminalDialog } from './terminal-dialog'
 import type { usageScreen } from './usage-screen'
 
 /** What stands in the input box; undefined when the screen shows no input box at all. */
@@ -15,11 +16,11 @@ function inputBox(screen: string, agent: Program) {
     return box && { text: box.text.trim(), below: box.below }
   }
   const rows = screen.replaceAll('\u00a0', ' ').split('\n')
-  const start = rows.findLastIndex((row) => /^›(?: |$)/.test(row))
-  const end = rows.findIndex((row, i) => i > start && !row.trim())
-  if (start === -1 || end === -1) {
+  const box = codexBox(rows)
+  if (!box) {
     return
   }
+  const { start, end } = box
   const text = rows
     .slice(start, end)
     .map((row) => row.slice(2).trimEnd())
@@ -27,9 +28,6 @@ function inputBox(screen: string, agent: Program) {
     .trim()
   return { text, below: rows.slice(end).join('\n') }
 }
-
-/** An offer of Claude itself, not a question about the work: closing it decides nothing. */
-const TIP = /^\s*Teach auto mode about your environment\?/m
 
 /** Anything on the screen that says a turn still runs, wherever it stands. */
 export const running = (screen: string) =>
@@ -63,13 +61,17 @@ export function screenReads(parser: ReturnType<typeof usageScreen>, agent: Progr
     // Beside its input box only the rows under it count: a reply may well quote such words.
     veto: () => {
       const box = agent === 'claude' ? inputBox(parser.text(), agent) : undefined
-      return terminalDialog(box ? box.below : parser.text())
+      return terminalDialog(box ? box.below : parser.text(), agent === 'claude')
     },
     /** Claude's own row under its box says so, not words of a helper or of a status line. */
     bypass: () =>
       agent === 'claude' &&
       /^\s*⏵⏵ bypass permissions on\b/m.test(inputBox(parser.text(), agent)?.below ?? ''),
-    tip: () => agent === 'claude' && TIP.test(inputBox(parser.text(), agent)?.below ?? '')
+    /** Which choice is marked in Claude's question about an old chat: it stands in place of the box. */
+    oldChat: () =>
+      agent === 'claude' && !inputBox(parser.text(), agent)
+        ? oldChatChoice(parser.text())
+        : undefined
   }
 }
 

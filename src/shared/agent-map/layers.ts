@@ -134,8 +134,10 @@ export function stepWords(
     ? { state: 'Queued', line: `Waiting for a turn: ${name}`, mark: 'idle' as const }
     : { state: 'Test running', line: `Test running: ${name}`, mark: 'working' as const }
 }
-/** The mark as it is drawn: a step that runs looks like work. */
-export const shownMark = (n: Parameters<typeof stepWords>[0]) => stepWords(n)?.mark ?? rowMark(n)
+/** The mark as it is drawn: a step that runs looks like work, an agent that only waits does not. */
+export const shownMark = (
+  n: Parameters<typeof stepWords>[0] & Pick<AgentNode, 'waits' | 'reloadAgain'>
+) => (n.waits && !n.reloadAgain ? 'idle' : stepWords(n)?.mark) ?? rowMark(n)
 
 /** What an item's mark means, in words: for the note that opens on it and for screen readers. */
 export function itemWords(
@@ -197,43 +199,31 @@ export function itemCounts(marks: ItemMark[]) {
     .join(', ')
 }
 
-export const TASKS = 3
+type Timed = Pick<AgentNode, 'worked' | 'workedBefore' | 'workingSince' | 'start' | 'end'>
 /**
- * A background task belongs to the agent that started it: right under it, before its helpers,
- * three at most and then one row that says how many more there are.
+ * The row's timer in milliseconds: working time in the present chat only, never the time since it
+ * started. A pause or a restart of the app goes on counting; a new chat (a reload) starts at zero.
  */
-export function withTasks<T extends Pick<AgentNode, 'id' | 'parent' | 'agent' | 'name'>>(
-  nodes: T[],
-  open: ReadonlySet<string> = new Set()
-): T[] {
-  const tasks = nodes.filter((n) => n.agent === 'task')
-  const out: T[] = []
-  for (const n of nodes) {
-    if (n.agent === 'task') {
-      continue
-    }
-    out.push(n)
-    const mine = tasks.filter((t) => t.parent === n.id)
-    const shown = open.has(n.id) || mine.length <= TASKS ? mine : mine.slice(0, TASKS)
-    out.push(...shown)
-    if (mine.length > TASKS) {
-      const name = open.has(n.id) ? 'Show fewer' : `${mine.length - TASKS} more`
-      out.push({ ...mine[0], id: `more:${n.id}`, agent: 'more', name })
-    }
-  }
-  return out
-}
+export const rowTime = (node: Timed, now: number) =>
+  Math.max(0, totalTime(node, now) - (node.workedBefore ?? 0))
 
-/** The row's timer in milliseconds: working time only, never the time since it started. */
-export function rowTime(
-  node: Pick<AgentNode, 'worked' | 'workingSince' | 'start' | 'end'>,
-  now: number
-) {
+/** Working time in all chats the agent has had. */
+export function totalTime(node: Timed, now: number) {
   if (node.worked == null && node.workingSince == null) {
     // The drawing's sample rows carry a start and an end only.
     return Math.max(0, (node.end ?? now) - node.start)
   }
   return (node.worked ?? 0) + (node.workingSince == null ? 0 : Math.max(0, now - node.workingSince))
+}
+
+/** The time in words, for the hint: with the total once there was a chat before this one. */
+export function timeWords(node: Timed, now: number) {
+  const total = totalTime(node, now)
+  if (total < 1000) {
+    return ''
+  }
+  const here = `worked ${duration(rowTime(node, now))}`
+  return node.workedBefore ? `${here} in this chat, ${duration(total)} in all its chats` : here
 }
 
 /** First row = logo, name, model (muted, only when known, never "Default"), time. */

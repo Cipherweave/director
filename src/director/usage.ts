@@ -150,6 +150,9 @@ export const claudeSeenAt = (all = false) =>
     ...(state.claude?.buckets ?? []).filter((b) => all || !b.name).map((b) => b.observedAt ?? 0),
     Infinity
   )
+/** When a running agent last brought numbers since the app started; 0 = none has. */
+let brought = 0
+export const claudeBrings = () => brought > 0
 /** Claude's own numbers that arrive with each session's status line. Same window: only up. Older window: ignored. */
 export function observeStatusLimits(status: Status = {}, now = Date.now()) {
   const buckets = [...(state.claude?.buckets ?? [])]
@@ -183,6 +186,7 @@ export function observeStatusLimits(status: Status = {}, now = Date.now()) {
     changed = true
   }
   if (changed) {
+    brought = now
     state.claude = {
       provider: 'claude',
       session: null,

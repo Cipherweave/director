@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest'
 import { pairs, placed, reading, GAP, ROW } from './branches'
-import { withTasks } from './layers'
 
 type N = { id: string; parent: string | null; agent: string; name: string; retired?: boolean }
 const n = (id: string, parent: string | null, extra: Partial<N> = {}): N => ({
@@ -115,15 +114,4 @@ describe('every line starts at something and ends at a mark', () => {
       34
     ])
   })
-})
-
-it('a background task stands under its agent before the helpers, three and then how many more', () => {
-  const nodes = team(
-    1,
-    [1, 2, 3, 4, 5].map((i) => n(`t${i}`, 'm', { agent: 'task' }))
-  )
-  const names = (open?: Set<string>) =>
-    reading(placed(withTasks(nodes, open), WIDE).cells).map((c) => c.node.name)
-  expect(names()).toEqual(['d', 'm', 't1', 't2', 't3', '2 more', 'h1'])
-  expect(names(new Set(['m']))).toContain('t5')
 })

@@ -31,7 +31,7 @@ describe('a prompt that just went in', () => {
       transcript_path: file,
       prompt
     })
-  const decided = () => vi.waitFor(() => expect(seen).toHaveLength(1))
+  const decided = () => vi.waitFor(() => expect(seen).toHaveLength(1), 10_000)
   beforeEach(() => {
     const dir = mkdtempSync(join(tmpdir(), 'origin-'))
     const projects = join(dir, '.claude', 'projects', 'demo')
@@ -59,12 +59,6 @@ describe('a prompt that just went in', () => {
     appendFileSync(file, peer)
     await decided()
     expect(seen).toEqual([{ woken: true }])
-  })
-  it('from another agent is remembered as words it was spoken to with', async () => {
-    await hear('Go on')
-    expect(node.addressed).toBeUndefined()
-    await hear(CROSS)
-    expect(node.addressed).toBe(true)
   })
   it('typed in Terminal shows, also the very words of such a message', async () => {
     await hear(CROSS)

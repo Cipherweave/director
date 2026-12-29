@@ -20,13 +20,6 @@ const pc = (more: Partial<Computer>): Computer => ({
   agents: [],
   ...more
 })
-// Looking at a closed helper's copy reads its whole history.
-const looks = vi.hoisted(() => ({ asked: [] as string[] }))
-vi.mock('./worker-close', () => ({
-  dropCopy: async (n: { id: string }) => {
-    looks.asked.push(n.id)
-  }
-}))
 const full = { total: 16 * gib, free: 0.2 * gib }
 const empty = { total: 32 * gib, free: 16 * gib }
 
@@ -93,30 +86,12 @@ describe('the watch never stops an agent', () => {
     await w.run(300, () => pc({ memory: full }))
     expect([w.old.state, w.young.state, w.told]).toEqual(['Working', 'Working', []])
   })
-  it("looks at one closed helper's copy each half hour, never while others need the disk", async () => {
+  it('leaves the saved information for an old helper’s work copy', async () => {
     const t = await stand()
-    const { noteHeavy } = await import('../main/memory/heavy-steps')
-    for (const n of [t.old, t.young]) {
-      Object.assign(n, { archived: true, task: { copy: { folder: n.id } } })
-    }
-    const calm = () => pc({ memory: empty })
-    await t.run(29 * 60, calm)
-    expect(looks.asked).toEqual([])
-    // A build or a test runs or waits.
-    await t.run(180, () => (noteHeavy([{ pid: 5, project: '/x', waiting: true }]), calm()))
-    expect(looks.asked).toEqual([])
-    noteHeavy([])
-    t.old.coming = 'opens'
-    await t.run(60, calm)
-    expect(looks.asked).toEqual([])
-    t.old.coming = undefined
-    await t.run(20 * 60, calm)
-    expect(looks.asked).toHaveLength(1)
-    await t.run(12 * 60, calm)
-    expect([...looks.asked].sort()).toEqual([t.old.id, t.young.id].sort())
-    // One that is gone is not asked about again.
-    t.old.task!.copy!.joined = 1
-    await t.run(60 * 60, calm)
-    expect(looks.asked.slice(2)).toEqual([t.young.id, t.young.id])
+    const copy = { folder: '/demo/old', branch: 'old', from: '/demo', at: 1 }
+    t.old.archived = true
+    t.old.task = { state: 'handed in', at: 1, copy: { ...copy } }
+    await t.run(120, () => pc({ memory: empty }))
+    expect(t.old.task.copy).toEqual(copy)
   })
 })

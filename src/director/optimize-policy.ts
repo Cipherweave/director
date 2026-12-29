@@ -1,7 +1,8 @@
 import type { Chat, Command, View } from './shared'
-import { atPrompt, running } from './task'
+import { mayClose } from './task'
 import { trimPossible, type Plan } from './optimize-report'
 export function finishedHelper(view: View, n: Chat) {
+  const now = Date.now()
   return (
     !!n.session &&
     !n.tasks &&
@@ -9,13 +10,23 @@ export function finishedHelper(view: View, n: Chat) {
     !n.pending &&
     n.id !== view.selected &&
     n.state === 'Done' &&
-    n.task?.state !== 'open' &&
     !n.first &&
     !n.trouble &&
-    !n.reloading &&
     !n.removed &&
-    !running(view, n) &&
-    atPrompt(view, n, Date.now()) === 'close'
+    !n.step &&
+    !n.queued?.length &&
+    !n.outgoing &&
+    !!n.end &&
+    n.end <= now &&
+    mayClose(view, n, now) &&
+    !view.board.nodes.some((c) => c.parent === n.id && !c.archived) &&
+    view.board.areas.every((a) =>
+      a.checks.every(
+        (t) =>
+          (a.manager !== n.id && t.assignee !== n.id) ||
+          (t.state === 'done' && !!t.completed && t.completed <= now)
+      )
+    )
   )
 }
 

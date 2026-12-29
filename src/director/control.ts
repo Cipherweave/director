@@ -1,28 +1,21 @@
 // What may be done to an agent on the map, whoever asks for it: the Director by command, for
 // any agent under it and in any state, a manager for its own helpers, the person in the window.
 import { rowMark, sameName } from '../shared/agent-map/layers'
+import { answersTo } from '../shared/agent-map/names'
 import { readBoardFacts } from './board-index'
 import { under } from './item-state'
 import { retire } from './native'
 import { resume } from './resume'
-import { schedule, type flags } from './commands'
-import { headOf, type By } from './inbox'
+import type { flags } from './commands'
 import type { closers } from './worker-close'
 import type { provider } from './provider'
 import type { Chat, View } from './shared'
 
 export const FORCE = 'It is working now. Add --force yes to do it anyway.'
-const verbs = [
-  'message',
-  'pause',
-  'resume',
-  'continue',
-  'reload',
-  'stop',
-  'rename',
-  'move',
-  'remove'
-] as const
+/** The app shows the team and carries no messages: the programs' own tools do that. */
+export const NO_POST =
+  'Director delivers nothing. Claude has SendMessage and ListAgents. For a Codex helper, use codex queue.'
+const verbs = ['pause', 'resume', 'continue', 'reload', 'stop', 'rename', 'move', 'remove'] as const
 type Verb = (typeof verbs)[number]
 export const verbOf = (op: string) =>
   verbs.find((v) => /^(manager|worker|agent)-/.test(op) && op.replace(/^\w+-/, '') === v)
@@ -41,33 +34,26 @@ export function managerNamed(view: View, name: string) {
   return found
 }
 
-/** So long the answer to a message waits for the disk. */
-const SAVE = 5000
-
 export function controls(
   view: View,
   {
     clients,
     update,
     launch,
-    say,
     close,
     changing,
     remove,
     finish,
-    reload,
-    saved
+    reload
   }: {
     clients: Map<string, ReturnType<typeof provider>>
     update: () => void
     launch: (n: Chat, text: string, returning?: boolean) => void
-    say: (n: Chat, text: string, from?: string, files?: [], by?: By) => { queued: boolean }
     close: (n: Chat) => void
     changing: (id: string) => boolean
     remove: (n: Chat, force: boolean) => Promise<unknown>
     finish: ReturnType<typeof closers>['finish']
     reload: (n: Chat) => unknown
-    saved: () => Promise<void>
   }
 ) {
   const here = (n: Chat) => !n.archived && !n.retired
@@ -77,7 +63,7 @@ export function controls(
     if (!next || next.length > 80 || /[\p{Cc}\u2028\u2029]|^you$/iu.test(next)) {
       throw new Error('Enter a name.')
     }
-    const taken = (x: Chat) => sameName(x.name, next) || (seen && sameName(x.label, next))
+    const taken = (x: Chat) => answersTo(x, next) || (seen && sameName(x.label, next))
     if (view.board.nodes.some((x) => x !== n && here(x) && taken(x))) {
       throw new Error('Another agent has that name.')
     }
@@ -108,7 +94,14 @@ export function controls(
       }
     }
     update()
-    return { renamed: next }
+    // The program keeps the name it was started with (--name, program-options.ts).
+    return {
+      renamed: next,
+      ...(n.address &&
+        !sameName(n.address, next) && {
+          note: `SendMessage reaches it as "${n.address}" until it is opened again.`
+        })
+    }
   }
   /** Closes its program and keeps its place. Continued later, it goes on where it was. */
   function pause(n: Chat, cut: boolean) {
@@ -119,6 +112,21 @@ export function controls(
     n.cut = cut || undefined
     update()
     return { paused: n.name }
+  }
+  /** Its program never took the first task: a new program starts with that same task. */
+  function again(n: Chat) {
+    if (!n.first?.told) {
+      return false
+    }
+    const { text } = n.first
+    close(n)
+    n.first = { text, at: Date.now() }
+    n.state = 'Starting'
+    n.line = ''
+    n.held = n.cut = undefined
+    launch(n, text)
+    update()
+    return true
   }
   async function end(n: Chat, force: boolean) {
     if (n.kept) {
@@ -155,13 +163,7 @@ export function controls(
     update()
     return { moved: n.name, under: to.name }
   }
-  function act(
-    verb: Verb,
-    n: Chat,
-    force: boolean,
-    arg: ReturnType<typeof flags>,
-    actor = view.board.nodes[0]
-  ): unknown {
+  function act(verb: Verb, n: Chat, force: boolean, arg: ReturnType<typeof flags>): unknown {
     const busy = rowMark(n) === 'working'
     if (['remove', 'stop'].includes(verb) && busy && !force) {
       throw new Error(FORCE)
@@ -183,39 +185,24 @@ export function controls(
         return pause(n, n.state === 'Working')
       case 'stop':
         pause(n, false)
-        n.wake = n.queued = n.sent = n.unread = undefined
+        n.queued = n.unread = undefined
         update()
         return { paused: n.name, stopped: n.name }
       case 'resume':
       case 'continue':
-        return { agent: n.name, resumed: resume(n, { launch, say }) }
+        return { agent: n.name, resumed: again(n) || resume(n, { launch }) }
       case 'reload':
         if (n.state === 'Paused' && !n.held) {
-          resume(n, { launch, say })
+          resume(n, { launch })
         }
         return reload(n)
-      case 'message': {
-        const text = arg('spec')
-        if (n.state === 'Paused' && n.held) {
-          throw new Error('It is paused. Use manager-resume first.')
-        }
-        if (schedule(n, text, arg)) {
-          update()
-          return { agent: n.name, timer: true }
-        }
-        const from = actor.parent ? actor.name : 'Director'
-        const { queued } = say(n, text, from, [], { head: headOf(actor, n), sender: actor.id })
-        const done = { agent: n.name, ...(queued ? { queued: true } : { sent: true }) }
-        // Only said once an app that is killed would know of it.
-        const late = new Promise<boolean>((end) => setTimeout(() => end(false), SAVE))
-        return Promise.race([saved().then(() => true), late]).then((ok) =>
-          ok ? done : { ...done, note: 'It is on its way. The app could not save it yet.' }
-        )
-      }
     }
   }
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
     const verb = verbOf(op)
+    if (/^(?:manager|worker|agent)-message$/.test(op)) {
+      throw new Error(NO_POST)
+    }
     if (!verb) {
       throw new Error('Unknown operation.')
     }
@@ -250,10 +237,10 @@ export function controls(
     if (n.closing && !force) {
       throw new Error('It is closing. Add --force yes to finish it now.')
     }
-    if (changing(n.id) && !force && verb !== 'rename' && verb !== 'message') {
+    if (changing(n.id) && !force && verb !== 'rename') {
       throw new Error('Wait for Reload to finish, or add --force yes.')
     }
-    return act(verb, n, force, arg, actor)
+    return act(verb, n, force, arg)
   }
   /** The person's own window: the same pause, resume and stop the Director has by command. */
   function person(n: Chat, verb: 'pause' | 'resume' | 'stop') {

@@ -115,6 +115,34 @@ export function unsafe(n: Chat) {
   )
 }
 
+const TIMES = 3
+const LONGEST = 600000
+const WHY = 'New work, such as a report, came in'
+const QUIET = 'This chat goes on as it was. Press Reload when it is quiet.'
+
+/**
+ * New work came in while a Reload ran that somebody had pressed. The chat goes on as it was, and the
+ * Reload waits until it is quiet and begins again: three times, for ten minutes, then it says so.
+ * Helpers that work by then are waited for, also after "stop them": that yes was for the earlier ones.
+ */
+export function interrupted(n: Chat, began: number) {
+  const { times, since } = n.reloadAgain ?? { times: 0, since: began }
+  n.reloadWhenFree = undefined
+  n.reloadAgain = undefined
+  if (times >= TIMES) {
+    n.reloadError = `Reload stopped. ${WHY} each time, also after it began again ${TIMES} times. ${QUIET}`
+  } else {
+    n.reloadAgain = { times: times + 1, since }
+    n.reloadWhenFree = true
+  }
+}
+
+/** What the row and the button say while an interrupted Reload waits. */
+export const againText = (n: Pick<Chat, 'reloadAgain' | 'reloadWhenFree'>) =>
+  n.reloadAgain && n.reloadWhenFree
+    ? `Reload waits: ${WHY.toLowerCase()} while it ran. It begins again when this chat is quiet`
+    : undefined
+
 export function reloadGate(
   view: View,
   reload: (n: Chat, stop?: boolean) => void,
@@ -131,10 +159,9 @@ export function reloadGate(
       if (n.reloading) {
         return { waiting: true, helpers: workingHelpers(view.board.nodes, n).length }
       }
-      // The person asked: earlier cancelled tries no longer count.
-      n.reloadTries = undefined
       if (mode === 'cancel') {
         n.reloadWhenFree = undefined
+        n.reloadAgain = undefined
         update()
         return { waiting: false, helpers: workingHelpers(view.board.nodes, n).length }
       }
@@ -158,6 +185,14 @@ export function reloadGate(
         }
         if (n.archived || n.closing || n.removed) {
           n.reloadWhenFree = undefined
+          n.reloadAgain = undefined
+          continue
+        }
+        if (n.reloadAgain && Date.now() - n.reloadAgain.since > LONGEST) {
+          n.reloadWhenFree = undefined
+          n.reloadAgain = undefined
+          n.reloadError = `Reload stopped. ${WHY}, and for ten minutes this chat was not quiet. ${QUIET}`
+          update()
           continue
         }
         // 'now' was the person's choice to stop the helpers: only the turn itself is waited for.
@@ -173,6 +208,7 @@ export function reloadGate(
         try {
           reload(n, stop)
         } catch (err) {
+          n.reloadAgain = undefined
           n.reloadError = `Reload did not start. ${err instanceof Error ? err.message : ''}`.trim()
         }
         update()

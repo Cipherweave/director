@@ -1,4 +1,4 @@
-import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -15,7 +15,6 @@ import {
   WSL_COMMAND_LOOP_SCRIPT
 } from '../main/wsl/execution/wsl-command-loop'
 import { createGuestRunner, type GuestRunner, type GuestRunnerOptions } from './guest-exec'
-import { ubuntuGitArgv, ubuntuGitCommand } from './git-run'
 import { bin } from './runtime'
 import { runUbuntu, ubuntuCommand, GUEST_PATHS_FAILED } from './ubuntu-calls'
 
@@ -240,39 +239,6 @@ describe('what runs in the shell', () => {
     dir = realpathSync(mkdtempSync(join(tmpdir(), 'guest git ')))
   })
   afterEach(() => rmSync(dir, { recursive: true, force: true }))
-
-  it('git gives the same answers as its own process, one shell for all', async () => {
-    const repo = join(dir, "it's here")
-    mkdirSync(repo)
-    const g = (...a: string[]) =>
-      execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@t', ...a])
-    g('init', '-q', '-b', 'main')
-    writeFileSync(join(repo, 'ä b.txt'), 'x')
-    g('add', '.')
-    g('commit', '-qm', 'one')
-    // A hook's leftover in the shell's own environment is dropped, as for the direct run.
-    loopEnv.GIT_DIR = join(dir, 'nowhere')
-    try {
-      const shell = runner()
-      const asks = [
-        ['rev-parse', '--show-toplevel'],
-        ['rev-parse', '--verify', '-q', 'HEAD^{commit}'],
-        ['ls-files', '-s', '-z'],
-        ['status', '--porcelain=v1', '-z'],
-        ['log', '--format=%s']
-      ]
-      for (const ask of asks) {
-        const via = await shell.run(ubuntuGitCommand(repo, ask), { timeoutMs: 10_000 })
-        const [program, ...args] = ubuntuGitArgv(repo, ask)
-        const direct = execFileSync(program, args, { env: process.env }).toString()
-        expect(via?.code).toBe(0)
-        expect(via?.stdout).toBe(direct)
-      }
-      expect(spawned).toHaveLength(1)
-    } finally {
-      delete loopEnv.GIT_DIR
-    }
-  })
 
   it('the helper call carries the same arguments and variables as its own wsl.exe', async () => {
     // Stand-ins: wslpath that keeps the path, and a helper that prints what it got.

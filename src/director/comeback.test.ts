@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
 import { expectAll, inOrder, lookAgain } from './comeback'
-import { CONTINUE, resume } from './resume'
+import { resume } from './resume'
 import { rooms } from './room-state'
 import { rest } from './setup'
 import type { View } from './shared'
+import { rowTime, totalTime } from '../shared/agent-map/layers'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -118,7 +119,7 @@ describe('opening the app', () => {
     ])
   })
 
-  it('goes on once where work was cut off, and leaves what the person paused', async () => {
+  it('opens at rest also where work was cut off, and leaves what the person paused', async () => {
     const view = reopened([
       node('Director', null, { state: 'Working' }),
       node('Garden', 'Director', { state: 'Waiting for you', question: true }),
@@ -134,19 +135,19 @@ describe('opening the app', () => {
     prompt('Director')
     prompt('Garden')
     prompt('Attic')
-    expect(fake.asked).toEqual([`Director: ${CONTINUE}`, `Garden: ${CONTINUE}`])
+    expect(fake.asked).toEqual([])
     const kitchen = by(view, 'Kitchen')
     expect([kitchen.state, kitchen.line, kitchen.held]).toEqual(['Paused', '', true])
   })
 
-  it('ended again while it still opens: the next start goes on, and only once', async () => {
+  it('ended again while it still opens: the next start opens each once, at rest', async () => {
     const view = reopened([
       node('Director', null, { state: 'Working' }),
       node('Garden', 'Director', { state: 'Working' })
     ])
     await start([view])
     await vi.advanceTimersByTimeAsync(100)
-    // The Director was launched and its words wait; the other one had not had its turn.
+    // The Director was launched; the other one had not had its turn.
     expect(fake.starts.map((s) => s.id)).toEqual(['Director'])
     const next = reopened(view.board.nodes)
     fake.starts = []
@@ -155,17 +156,17 @@ describe('opening the app', () => {
     await done
     prompt('Director')
     prompt('Garden')
-    expect(fake.asked).toEqual([`Director: ${CONTINUE}`, `Garden: ${CONTINUE}`])
+    expect(fake.asked).toEqual([])
   })
 
-  it('keeps a saved continuation once through a paused Director and a failed start', async () => {
+  it('types no saved word of the app itself, whatever a version before had left', async () => {
     fake.have = []
     const view = reopened([
       node('Luna', null, {
         state: 'Paused',
         held: true,
         cut: true,
-        outgoing: { from: 'Director app', text: CONTINUE }
+        outgoing: { from: 'Director app', text: 'Continue the work' }
       })
     ])
     const { tabs, done } = await start([view])
@@ -179,9 +180,8 @@ describe('opening the app', () => {
     fake.have = ['claude']
     expect(await lookAgain(view, n, tabs[0].host.preflight, () => undefined)).toBe(true)
     resume(n, tabs[0].host)
-    expect(n.queued?.map((q) => q.text)).toEqual([CONTINUE])
     prompt('Luna')
-    expect(fake.asked).toEqual([`Luna: ${CONTINUE}`])
+    expect([n.queued, fake.asked]).toEqual([undefined, []])
   })
 
   it('one that stays blank for long is slow, not lost, and stands at its prompt later', async () => {
@@ -208,7 +208,7 @@ describe('opening the app', () => {
   })
 
   it.each(['claude', 'codex'] as const)(
-    'keeps a rejected %s chat and its queued work through another restart',
+    'keeps a rejected %s chat through another restart',
     async (agent) => {
       fake.have = [agent]
       const view = reopened([node('Director', null, { agent, state: 'Working' })])
@@ -219,7 +219,6 @@ describe('opening the app', () => {
       const n = by(view, 'Director')
       expect(n.conversation).toBe('chat-director')
       expect(n.messages[0]).toMatchObject({ from: 'You', text: 'Hello' })
-      expect(n.queued?.map((q) => q.text)).toEqual([CONTINUE])
       expect(fake.starts.map((s) => s.resume)).toEqual(['chat-director'])
       expect(fake.asked).toEqual([])
       const saved = reopened(view.board.nodes)
@@ -229,23 +228,25 @@ describe('opening the app', () => {
       await next.done
       expect(fake.starts.map((s) => s.resume)).toEqual(['chat-director', 'chat-director'])
       prompt('Director')
-      expect(fake.asked).toEqual([`Director: ${CONTINUE}`])
+      expect(fake.asked).toEqual([])
       expect(by(saved, 'Director').conversation).toBe('chat-director')
     }
   )
 })
 
-it('one that ended at once keeps its unfinished work for the next try, and is told once', async () => {
+it('one that ended at once says why and opens again at the next try', async () => {
   const view = reopened([node('Director', null, { state: 'Working' })])
   const { done, tabs } = await start([view])
   await vi.advanceTimersByTimeAsync(10000)
   await done
   fake.starts[0].receive({ failure: 'Claude could not reach the internet.' })
   const n = by(view, 'Director')
-  expect([n.state, n.line]).toEqual(['Paused', 'Claude could not reach the internet.'])
+  expect(n.state).toBe('Paused')
+  expect(n.end).toBe(Date.now())
+  expect(n.line).toContain('Claude could not reach the internet.')
   resume(n, tabs[0].host)
   prompt('Director')
-  expect(fake.asked).toEqual([`Director: ${CONTINUE}`])
+  expect(fake.asked).toEqual([])
 })
 
 describe('the order', () => {
@@ -345,7 +346,7 @@ it('after an update it says how many came back', async () => {
   const { done } = await start([view], undefined, 'old')
   await vi.advanceTimersByTimeAsync(30000)
   await done
-  expect([view.setupNotice, view.build]).toEqual(['Updated. 2 agents continued.', 'new'])
+  expect([view.setupNotice, view.build]).toEqual(['Updated. 2 agents open again.', 'new'])
 })
 
 function expectAllPaused(view: View) {
@@ -353,7 +354,7 @@ function expectAllPaused(view: View) {
   expectAll(view)
 }
 
-it('recovers an older save whose process queue marker was discarded', () => {
+it('an order of an older save that never went in waits for the person', () => {
   const view = reopened([
     node('Director', null),
     node('Queued', 'Director', {
@@ -373,9 +374,9 @@ it('recovers an older save whose process queue marker was discarded', () => {
   ])
   rest(view)
   const n = view.board.nodes[1]
-  expect(n.task?.waits).toEqual({ for: 'room', since: n.start })
+  expect(n.task?.waits).toBeUndefined()
   expect(n.deferred?.text).toBe('Original assignment')
-  expect(n.state).toBe('Starting')
+  expect([n.state, n.held]).toEqual(['Paused', true])
 })
 
 it('a working helper keeps its task, its progress note and its checklist item through a close', () => {
@@ -474,4 +475,23 @@ it('keeps the terminals of step 1: every saved terminal agent stays in a termina
     true,
     true
   ])
+})
+
+it('the time on a row goes on after a pause and a reopening, and starts at zero with /clear', async () => {
+  const now = Date.now()
+  const view = reopened([
+    node('Director', null, { worked: 9_000_000, workedBefore: 8_000_000 }),
+    node('Garden', 'Director', { worked: 5_000_000, held: true, state: 'Paused' }),
+    // Reloaded an hour ago by a version that did not note its time then.
+    node('Pond', 'Garden', { worked: 72_000_000, swapped: now - 3_600_000 })
+  ])
+  await start([view])
+  await vi.advanceTimersByTimeAsync(60000)
+  const [director, garden, pond] = view.board.nodes
+  expect(rowTime(pond, now)).toBe(3_600_000)
+  expect([rowTime(director, now), rowTime(garden, now)]).toEqual([1_000_000, 5_000_000])
+  fake.starts[0].receive({ conversation: 'chat-second', context: 0, cleared: true })
+  expect(rowTime(director, Date.now())).toBe(0)
+  expect(totalTime(director, Date.now())).toBeGreaterThanOrEqual(9_000_000)
+  expect(rowTime(garden, now)).toBe(5_000_000)
 })

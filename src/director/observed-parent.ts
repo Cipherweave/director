@@ -15,6 +15,18 @@ export function observedParent(nodes: Chat[], child: Chat, parent?: Chat) {
   for (const node of descendants) {
     node.depth += shift
   }
+  // Every walk over the board relies on it: whoever is above stands before those under it.
+  if (nodes.indexOf(parent) > nodes.indexOf(child)) {
+    const under = new Set([child, ...descendants])
+    const moved = nodes.filter((node) => under.has(node))
+    let to = 0
+    for (const node of nodes) {
+      if (!under.has(node)) {
+        nodes[to++] = node
+      }
+    }
+    moved.forEach((node, i) => (nodes[to + i] = node))
+  }
 }
 
 export function observedWithin(nodes: Chat[], child: Chat, parent: Chat) {

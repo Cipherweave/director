@@ -24,32 +24,9 @@ func connect(socket string) (io.ReadWriteCloser, error) {
 	}
 	if host := os.Getenv("DIRECTOR_WINDOWS"); host != "" {
 		// Each start of a Windows program is checked by the antivirus: only when no relay answered.
-		if err := unread(); err != nil {
-			return nil, err
-		}
 		return nil, execHost(host, append([]string{host}, os.Args[1:]...), os.Environ())
 	}
 	return net.Dial("unix", socket)
-}
-
-// unread puts a hook's event, already read here, back on the input for the Windows helper.
-func unread() error {
-	if taken.Len() == 0 {
-		return nil
-	}
-	fd, err := unix.MemfdCreate("director-hook", 0)
-	if err != nil {
-		return err
-	}
-	file := os.NewFile(uintptr(fd), "director-hook")
-	defer file.Close()
-	if _, err := file.Write(taken.Bytes()); err != nil {
-		return err
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
-	return unix.Dup3(fd, 0, 0)
 }
 
 // A lock of the open file, not of the process: closing another handle never lets go of it.

@@ -21,21 +21,21 @@ export function briefPath(task = '') {
   return task.match(/(?:^|[\s"'(])((?:~|\/)[^\s"'()]+\.(?:md|txt|json))(?=$|[\s"').,;:])/)?.[1]
 }
 
+/** The last 30 below this one. Chosen first: on a long used map thousands have gone, and reading each of them held up the app. */
 function team(nodes: Chat[], n: Chat) {
   const inside = new Set([n.id])
   const since = n.swapped ?? n.start
-  const rows = []
   // Parents come before their children on the board.
-  for (const x of nodes) {
+  const chosen = nodes.filter((x) => {
     if (!x.parent || !inside.has(x.parent) || x.helper === 'Speed') {
-      continue
+      return false
     }
     inside.add(x.id)
-    if (x.archived && x.start < since) {
-      continue
-    }
+    return !(x.archived && x.start < since)
+  })
+  return chosen.slice(-30).map((x) => {
     const task = x.messages.find((m) => m.from !== x.name && !m.tool)?.text ?? x.outgoing?.text
-    rows.push({
+    return {
       name: x.name,
       startedBy: nodes.find((p) => p.id === x.parent)?.name,
       // A sub agent or task of this session's own process ends with the old session.
@@ -49,9 +49,8 @@ function team(nodes: Chat[], n: Chat) {
         x.messages.findLast((m) => m.from === x.name && !m.tool)?.text ?? x.line,
         600
       )
-    })
-  }
-  return rows.slice(-30)
+    }
+  })
 }
 
 function checklist(areas: MapArea[], nodes: Chat[]) {
@@ -156,12 +155,9 @@ export function freshConversation(n: Chat) {
     reported: undefined,
     outgoing: undefined,
     queued: undefined,
-    sent: undefined,
-    news: undefined,
-    reminder: undefined,
-    teamSeen: undefined,
     reloadError: undefined,
     reloadWhenFree: undefined,
+    reloadAgain: undefined,
     swapped: undefined,
     start: Date.now(),
     end: undefined

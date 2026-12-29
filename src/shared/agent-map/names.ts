@@ -3,6 +3,13 @@
 import type { AgentNode, MapArea } from './types'
 import { sameName } from './layers'
 
+/** A name as others write to it: Claude Code gets it in one line, with single spaces. */
+export const addressOf = (name = '') => name.replace(/\s+/g, ' ').trim()
+
+/** Whether an agent answers to this name, or its running program still does since before a rename. */
+export const answersTo = (n: { name: string; address?: string }, name: string) =>
+  [n.name, n.address].some((x) => x !== undefined && sameName(addressOf(x), addressOf(name)))
+
 /** The person's own name for it, if there is one. */
 export const called = (n: Pick<AgentNode, 'name' | 'label'>) => n.label || n.name
 
@@ -10,18 +17,25 @@ export const called = (n: Pick<AgentNode, 'name' | 'label'>) => n.label || n.nam
  * The same for the writer of a line in this agent's chat, known there by name only. Its own lines
  * are its own; a name that several others have says nothing about which of them wrote.
  */
-export const calledBy =
-  (
-    nodes: Pick<AgentNode, 'id' | 'name' | 'label'>[],
-    own: Pick<AgentNode, 'id' | 'name' | 'label'>
-  ) =>
-  (from: string): string | undefined => {
+export function calledBy(
+  nodes: Pick<AgentNode, 'id' | 'name' | 'label'>[],
+  own: Pick<AgentNode, 'id' | 'name' | 'label'>
+) {
+  // A long chat asks for each of its lines: all agents are looked through once, not once a line.
+  let others: Map<string, string | undefined> | undefined
+  return (from: string): string | undefined => {
     if (from === own.name) {
       return own.label
     }
-    const all = nodes.filter((n) => n.name === from)
-    return all.length === 1 ? all[0].label : undefined
+    if (!others) {
+      others = new Map()
+      for (const { name, label } of nodes) {
+        others.set(name, others.has(name) ? undefined : label)
+      }
+    }
+    return others.get(from)
   }
+}
 
 /** A section with its manager's name goes by what the person calls that manager. */
 export function areaName(

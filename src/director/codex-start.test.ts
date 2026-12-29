@@ -156,8 +156,7 @@ describe('a Codex that says nothing until its first turn', () => {
       (f) => wrote.push((f as { data?: string }).data ?? ''),
       () => false,
       () => undefined,
-      'codex',
-      true
+      'codex'
     )
     guard.feed(Buffer.from(ready))
     await vi.advanceTimersByTimeAsync(3100)
@@ -174,8 +173,7 @@ describe('a Codex that says nothing until its first turn', () => {
       (f) => wrote.push(f),
       () => false,
       () => undefined,
-      'codex',
-      true
+      'codex'
     )
     guard.feed(Buffer.from(`\u001b[2J\u001b[H${hooks.replaceAll('\n', '\r\n')}`))
     await vi.advanceTimersByTimeAsync(9000)
@@ -195,8 +193,7 @@ describe('a Codex that says nothing until its first turn', () => {
       (f) => 'data' in f && wrote.push(String(f.data)),
       () => false,
       () => undefined,
-      'codex',
-      true
+      'codex'
     )
     const show = (line: string) => {
       const rows = line.replaceAll('\n', '\r\n  ')
@@ -222,8 +219,7 @@ describe('a Codex that says nothing until its first turn', () => {
       (f) => wrote.push((f as { data?: string }).data ?? ''),
       () => false,
       () => undefined,
-      'codex',
-      true
+      'codex'
     )
     guard.feed(Buffer.from(`${ready}\r\n  ? for shortcuts`))
     await vi.advanceTimersByTimeAsync(3100)

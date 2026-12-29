@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   parseLinuxMemory,
   receiveUbuntu,
@@ -6,6 +6,9 @@ import {
   reusable
 } from '../main/memory/linux-reusable'
 import { approval, finishedHelper } from './optimize-policy'
+import { optimizer } from './optimize'
+import { observeComputer } from './optimize-read'
+import type { sessions } from './sessions'
 import {
   trimPossible,
   suggestions,
@@ -16,6 +19,8 @@ import {
 } from './optimize-report'
 import { refusal } from './remote-rules'
 import type { Chat, Sample, View } from './shared'
+
+vi.mock('./optimize-read', () => ({ observeComputer: vi.fn(), updates: async () => [] }))
 
 function sample(free = 2000000000): Sample {
   const memory = { free, total: 16000000000 }
@@ -116,4 +121,44 @@ it('keeps managers, busy helpers and unfinished work even when a row says Done',
   expect(finishedHelper(view, { ...n, kept: true })).toBe(false)
   expect(finishedHelper(view, { ...n, tasks: 1 })).toBe(false)
   expect(finishedHelper(view, { ...n, task: { state: 'open', at: 200 } })).toBe(false)
+})
+
+it('scans with no board entry and closes a listed helper only with approval', async () => {
+  vi.useFakeTimers()
+  try {
+    vi.mocked(observeComputer).mockResolvedValue(before)
+    const n = {
+      id: 'a',
+      session: 'one',
+      completedTurn: true,
+      parent: 'director',
+      state: 'Done',
+      end: 123,
+      task: { state: 'handed in', at: 100 }
+    }
+    const nodes = [{ id: 'director', messages: [] }, n]
+    const view = { board: { nodes, areas: [] } } as unknown as View
+    const finish = vi.fn(async () => ({ closed: n.id }))
+    const host = {
+      active: (id: string) => id === n.id,
+      changing: () => false,
+      team: { finish }
+    } as unknown as ReturnType<typeof sessions>
+    const scan = optimizer(view, host, () => undefined)
+    scan.optimize()
+    await vi.advanceTimersByTimeAsync(10000)
+
+    expect(view.board.nodes).toHaveLength(2)
+    expect(view.board.areas).toEqual([])
+    expect(view.plan).toMatchObject({ ready: true, eligible: ['one'] })
+    expect(finish).not.toHaveBeenCalled()
+
+    scan.approve({ action: 'approve', id: view.plan?.id })
+    expect(finish).toHaveBeenCalledExactlyOnceWith(n, 'Completed', true)
+    await vi.advanceTimersByTimeAsync(20000)
+    expect(view.plan?.done).toBe(true)
+    expect(view.board.nodes).toHaveLength(2)
+  } finally {
+    vi.useRealTimers()
+  }
 })

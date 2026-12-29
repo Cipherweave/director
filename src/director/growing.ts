@@ -108,6 +108,7 @@ export function grow(n: Chat, text: string, { id, final }: NonNullable<Event['gr
   if (own) {
     own.text = text
     own.partial = !final
+    own.grow!.final = final || undefined
     return true
   }
   const start = bare(text)
@@ -117,7 +118,13 @@ export function grow(n: Chat, text: string, { id, final }: NonNullable<Event['gr
     // The whole text was faster than these lines.
     return false
   }
-  n.messages.push({ at: Date.now(), from: n.name, text, partial: !final, grow: { id } })
+  n.messages.push({
+    at: Date.now(),
+    from: n.name,
+    text,
+    partial: !final,
+    grow: { id, final: final || undefined }
+  })
   return true
 }
 
@@ -131,7 +138,11 @@ export function settleGrown(n: Chat, say: string, beforeTool?: string) {
   const found =
     open.find((m) => bare(m.text) === whole) ??
     open.filter(starts).sort((a, b) => b.text.length - a.text.length)[0] ??
-    open.find((m) => bare(m.text).startsWith(whole))
+    open.find((m) => bare(m.text).startsWith(whole)) ??
+    // The end of a turn can be told late, with the next question already taken: its answer stands.
+    n.messages
+      .slice(n.messages.slice(0, Math.max(asked, 0)).findLastIndex((m) => m.from === 'You') + 1)
+      .find((m) => m.grow?.final && !m.grow.whole && bare(m.text) === whole)
   if (!found) {
     return false
   }

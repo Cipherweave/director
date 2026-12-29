@@ -1,5 +1,8 @@
 // Starting a program holds the whole app until the system has made it: normally some milliseconds, on
 // an overloaded computer many seconds. Then the log says which program it was, and nothing else of it.
+import { join } from 'node:path'
+import { setProcessStarter } from '@director/process-host'
+import { startAside } from './start-aside'
 import { setSpawnObserver } from '@director/process-host/spawn-observer'
 import { audit } from './signals'
 
@@ -31,4 +34,9 @@ export function slowStarts(write: (line: string) => void, now = () => performanc
 export function watchStarts() {
   const seen = slowStarts(audit)
   setSpawnObserver((program, _args, ms) => seen(program, ms))
+  // Only on Windows a start was seen to hold the app, and only there it asks the virus scanner.
+  if (process.platform === 'win32') {
+    const file = join(__dirname, 'start-aside-worker.cjs')
+    setProcessStarter(startAside(file, (spec, ms) => seen(spec.program, ms)).start)
+  }
 }

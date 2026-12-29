@@ -1,5 +1,6 @@
 import { launchProgram, stopProgram } from './runtime'
 import { askProgram } from './ubuntu-calls'
+import { patience } from './start-aside'
 import { createInterface } from 'node:readline'
 import { observe, setClaudeWindows } from './usage'
 import { parseUsageText, signedOut } from './usage-text'
@@ -53,13 +54,13 @@ function codexUsage(folder: string) {
   const child = launchProgram(folder, 'codex', ['app-server', '--listen', 'stdio://'], 'list')
   return new Promise<boolean>((resolve) => {
     let closed = false
-    const timeout = setTimeout(() => finish(false), PATIENCE)
+    const enough = patience(child, PATIENCE, () => finish(false))
     function finish(ok: boolean) {
       if (closed) {
         return
       }
       closed = true
-      clearTimeout(timeout)
+      enough()
       stopProgram(child)
       resolve(ok)
     }

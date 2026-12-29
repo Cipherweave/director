@@ -1,9 +1,8 @@
 // What cannot go in now waits here, oldest first. Claude in a terminal takes everything at once, also
 // while it works, and decides itself when it reads it: only a question or a closed chat makes it
-// wait. In Codex a message waits for the idle prompt, or goes in after a step (hand-in.ts).
+// wait. In Codex a message waits for the idle prompt. Only the person's own words ever stand here.
 import { quoted, untagged } from './quoted'
 import { typable } from './terminal-dialog'
-import type { By } from './inbox'
 import type { Chat, Stored } from './shared'
 
 type Waiting = NonNullable<Chat['queued']>[number]
@@ -57,21 +56,13 @@ export function mustWait(n: Chat, reloading: boolean) {
   return n.state === 'Working' || n.state === 'Waiting' || (!!n.interactive && !n.ready)
 }
 
-/** `by`: another agent sends it. It goes into the inbox once there is one, else it is typed. */
-export function enqueue(
-  n: Chat,
-  text: string,
-  from: string,
-  files: Stored[] = [],
-  by?: By,
-  most = 50
-) {
-  if ((n.queued?.length ?? 0) >= most) {
+export function enqueue(n: Chat, text: string, from: string, files: Stored[] = []) {
+  if ((n.queued?.length ?? 0) >= 50) {
     throw new Error('Fifty messages are waiting already.')
   }
   // Each has its own moment: it is what one is edited and taken back by.
   const at = Math.max(Date.now(), (n.queued?.at(-1)?.at ?? 0) + 1)
-  const entry = { text, from, at, ...(files.length ? { files } : {}), ...(by ? { by } : {}) }
+  const entry = { text, from, at, ...(files.length ? { files } : {}) }
   n.queued = [...(n.queued ?? []), entry]
   return entry
 }
@@ -96,18 +87,25 @@ export function holdQueued(n: Chat, at: number, held: boolean) {
 /** New words for a waiting message. False when the agent has already taken it. */
 export function rewrite(n: Chat, at: number, text: string) {
   const q = n.queued?.find((x) => x.at === at)
-  if (!q) {
+  // One of pictures alone has no words.
+  if (!q || (!text.trim() && !q.files?.length)) {
     return false
   }
+  // The same words are typed as they would have been before.
+  if (q.text !== text) {
+    q.words = undefined
+  }
   q.text = text
-  q.held = q.tried = q.words = undefined
+  q.held = q.stays = undefined
   return true
 }
 
-/** The oldest message that can go in does. Nothing overtakes one the person is editing. */
+/**
+ * The oldest message that can go in does. Nothing overtakes one the person is editing. One that
+ * stays from before the program or the app ended is never typed again by itself.
+ */
 export function nextQueued(n: Chat, wait: (q: Waiting) => boolean, say: (q: Waiting) => void) {
-  // One that may have gone in before is looked up first (typed-before.ts).
-  const at = n.queued?.findIndex((q) => q.held || (!q.tried && !wait(q))) ?? -1
+  const at = n.queued?.findIndex((q) => q.held || (!q.stays && !wait(q))) ?? -1
   if (at === -1 || n.queued![at].held) {
     return
   }

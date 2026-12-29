@@ -570,7 +570,8 @@ describe('a computer that means harm', () => {
       const { gzipSync } = await import('node:zlib')
       if (kind === 'much to unpack') {
         const big = gzipSync(JSON.stringify({ t: 'pong', x: 'a'.repeat(120000000) }))
-        for (let i = 0; i < 100; i++) {
+        // More than a fast computer unpacks in the 12 seconds it allows: 100 were too few for one.
+        for (let i = 0; i < 400; i++) {
           h.lines.at(-1)!.send(big)
         }
       } else {

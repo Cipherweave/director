@@ -155,7 +155,7 @@ export const stateFile = (path: string, state: () => object) => {
     later: () => saver.request()
   })
   const saver = stateSaver(disk, { gap: 4000, failed: (error) => failure('save', error) })
-  return saver
+  return { ...saver, held: disk.held }
 }
 
 /** The whole saved state: what goes to disk. */

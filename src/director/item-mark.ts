@@ -39,6 +39,9 @@ export function mark(
   item.proof = (state === 'done' && proof) || undefined
   item.completed = state === 'done' ? Date.now() : undefined
   item.progress = progress || item.progress
+  if (progress) {
+    item.said = Date.now()
+  }
   if (state === 'doing' || state === 'done' || ready) {
     item.failed = undefined
   }

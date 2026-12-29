@@ -18,11 +18,6 @@ export function lastOutput(text: string) {
     .slice(-8192)
 }
 
-/** True when the terminal host exits non zero within two seconds with nothing on screen. */
-export function earlyExit(buffer: string, code: number | null, hostOnly: boolean, ms: number) {
-  return hostOnly && !!code && !buffer.trim() && ms < 2000
-}
-
 /** The host refused: the same chat is open in another program. */
 export const ALREADY_OPEN = 'This chat is already open'
 
@@ -122,9 +117,6 @@ export function terminalReport(node: Chat, folder: string, token: string, sessio
     },
     noChat: (buffer: string) => NO_CHAT.test(plain(buffer.slice(-65536))),
     strays: () => strays.join(' | '),
-    /** The host itself died at once, before anything was shown: worth one more start. */
-    flaked: (buffer: string, helperCode: number | null, started: number) =>
-      earlyExit(buffer, helperCode, exitCode == null && !helperFailed, Date.now() - started),
     /** It did not end by itself: its host went without a word, or something killed it. */
     gone() {
       if (helperFailed || strays.some((line) => line.startsWith(ALREADY_OPEN))) {

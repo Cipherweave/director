@@ -53,8 +53,7 @@ it.each([5000, 15000, 40000])('sends a first task once when drawn %i ms late', a
     },
     () => false,
     () => undefined,
-    'codex',
-    true
+    'codex'
   )
   draw()
   await vi.advanceTimersByTimeAsync(3500)

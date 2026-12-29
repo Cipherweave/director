@@ -2,6 +2,7 @@ import { screenTail } from './screen-tail'
 import { closeTerminal, openTerminal, toTerminal } from './terminal-feed'
 import { shell, type BrowserWindow } from 'electron'
 import {
+  closeTerminal as endInput,
   shellEnvironment,
   internalFolder,
   terminalHome,
@@ -75,14 +76,7 @@ export function terminal(
     }
     closed = true
     closeTerminal(id)
-    child.stdin.end()
-    const timer = setTimeout(() => {
-      if (child.exitCode === null) {
-        child.kill()
-      }
-    }, 3800)
-    timer.unref()
-    child.once('exit', () => clearTimeout(timer))
+    endInput(child)
     ended()
   }
   child.on('error', stop).on('close', stop)

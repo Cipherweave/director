@@ -1,6 +1,6 @@
 import { historyPage } from './history'
 import { subPage } from './sub-transcript'
-import { effortFor, pickedExact } from './model-choices'
+import { effortFor } from './model-choices'
 import { preview as imagePreview, saveUploads } from './upload'
 import { account } from './accounts'
 import type { BrowserWindow } from 'electron'
@@ -11,8 +11,7 @@ import { catalog, validateModel } from './catalog'
 import { open } from './starts'
 import { lifecycle } from './lifecycle'
 import { holdQueued, notSent, rewrite, unqueue } from './queue'
-import { sleepers, wake } from './resume'
-import { noteCutOff } from './cut-off'
+import { canContinue, wake } from './resume'
 import { attachChat } from './attach'
 import { helpersText, openHelpers, reloadGate, workingHelpers } from './reload-wait'
 import { chooseFolder, about } from './setup'
@@ -131,7 +130,6 @@ export function controller(
         const options = {
           agent: c.agent,
           model: c.model ?? '',
-          exact: pickedExact(c.model, chosen),
           effort: effortFor(c.model ?? '', c.agent, c.effort)
         }
         // A helper that waits to start has no session yet: it only takes the choice.
@@ -175,7 +173,6 @@ export function controller(
         break
       case 'stop':
         if (n) {
-          noteCutOff(view.board.nodes, n)
           host.close(n)
           n.state = n.interactive || n.deferred ? 'Paused' : 'Stopped'
           n.line = ''
@@ -241,8 +238,6 @@ export function controller(
           }
           const files = await saveUploads(n.session ?? n.id, c.files)
           host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', files)
-          // Telling an agent anything wakes what the app paused under it.
-          wake(sleepers(view.board.nodes, n), host, update)
         }
         break
       }
@@ -263,7 +258,7 @@ export function controller(
         }
         break
       case 'requeue': {
-        const kept = !!n && !!text && rewrite(n, Number(c.name), text)
+        const kept = !!n && rewrite(n, Number(c.name), text)
         if (n) {
           host.deliver(n)
         }
@@ -299,10 +294,8 @@ export function controller(
       case 'approve':
         return jobs.approve(c)
       case 'continue': {
-        // One Continue wakes the agent and everything under it that the app paused.
-        const pending = n ? sleepers(view.board.nodes, n) : []
-        if (n && pending.length && (await lookAgain(view, n, host.preflight, update))) {
-          wake(pending, host, update)
+        if (n && canContinue(n) && (await lookAgain(view, n, host.preflight, update))) {
+          wake([n], host, update)
         }
         return
       }

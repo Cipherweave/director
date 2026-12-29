@@ -4,7 +4,7 @@ import { usageScreen } from './usage-screen'
 import { programScreen } from './program-screen'
 
 // A Codex 0.160-style composer: input is accepted before its partial and full repaints.
-function terminal(receipt = (text: string) => text) {
+function terminal(receipt = (text: string) => text, frame = '') {
   const parser = usageScreen()
   parser.resize(540, 100)
   let box = ''
@@ -16,7 +16,7 @@ function terminal(receipt = (text: string) => text) {
   function draw(text = box) {
     const lines = text.split('\n').flatMap((line) => line.match(/.{1,536}/gu) ?? [''])
     feed(
-      `\x1b[?2004h\x1b[2J\x1b[H>_ OpenAI Codex (v0.160.0)\r\n\r\n› ${lines.join('\r\n  ')}\r\n\r\n  GPT-6-Astra default · ~/demo`
+      `\x1b[?2004h\x1b[2J\x1b[H>_ OpenAI Codex (v0.160.0)\r\n\r\n${frame && `${frame}\r\n`}› ${lines.join('\r\n  ')}\r\n${frame}\r\n  GPT-6-Astra default · ~/demo`
     )
   }
   submission = codexSubmission(
@@ -59,6 +59,256 @@ it('delivers a whole long first task once through partial repaints and cursor mo
     await vi.advanceTimersByTimeAsync(8000)
     expect(t.received).toEqual([text])
     expect(t.box()).toBe('')
+  } finally {
+    t.submission.clear()
+    t.parser.dispose()
+  }
+})
+
+it('gives a text of more rows than a box can show in one piece, proven by its length', async () => {
+  // As the real Codex does: a big paste is one word in the box, and is sent whole.
+  const text = `${Array.from({ length: 700 }, (_, i) => `row ${i} \u{1F600}`).join('\n')}\nend`
+  const seen = (count: number) => {
+    const parser = usageScreen()
+    parser.resize(80, 24)
+    const sent: string[] = []
+    const states: string[] = []
+    const draw = (words: string) =>
+      parser.feed(
+        Buffer.from(`\x1b[?2004h\x1b[2J\x1b[H>_ Codex\r\n\r\n› ${words}\r\n\r\n  GPT`),
+        () => submission.inspect()
+      )
+    const submission: ReturnType<typeof codexSubmission> = codexSubmission(
+      parser,
+      (frame) => {
+        const { data } = frame as { data?: string }
+        if (data) {
+          sent.push(data)
+          draw(data === '\r' ? '' : `[Pasted Content ${count} chars]`)
+        }
+      },
+      () => true,
+      (state) => states.push(state),
+      () => undefined,
+      () => undefined
+    )
+    return { parser, submission, sent, states, draw }
+  }
+  const whole = Array.from(text).length
+  for (const [count, keys] of [
+    [whole, [`\x1b[200~${text}\x1b[201~`, '\r']],
+    [whole - 1, [`\x1b[200~${text}\x1b[201~`]]
+  ] as const) {
+    const t = seen(count)
+    t.draw('')
+    await vi.advanceTimersByTimeAsync(50)
+    t.submission.start(text)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(t.sent).toEqual(keys)
+    expect(t.parser.size()).toEqual([80, 24])
+    if (count === whole) {
+      expect(t.submission.confirm(text)).toBe(true)
+    }
+    t.submission.clear()
+    t.parser.dispose()
+  }
+})
+
+// Codex 0.180 draws a line above and under its box where the terminal does not tell its colours.
+it.each([
+  ['0.160', ''],
+  ['0.180', '─'.repeat(540)]
+])(
+  'delivers rows that are empty, end in spaces or look like a frame, once (%s)',
+  async (_, frame) => {
+    const row = 'This row says nothing. '
+    for (const text of [
+      `${row.repeat(40)}\n\nthe last`,
+      `${row}\n${row}  \n\n\n${row.repeat(60)}\nend`,
+      `a drawing\n${'─'.repeat(200)}\n› 1. not a choice\n${'─'.repeat(200)}\n\nend`
+    ]) {
+      const t = terminal(undefined, frame)
+      try {
+        t.draw()
+        await vi.advanceTimersByTimeAsync(50)
+        t.submission.start(text)
+        await vi.advanceTimersByTimeAsync(8000)
+        expect(t.received).toEqual([text])
+        expect(t.confirmed).toEqual([true])
+        expect(t.box()).toBe('')
+      } finally {
+        t.submission.clear()
+        t.parser.dispose()
+      }
+    }
+  }
+)
+
+it('pastes a long text only once Codex has drawn itself at the new size, or after a second', async () => {
+  for (const draws of [300, Infinity]) {
+    const parser = usageScreen()
+    parser.resize(80, 24)
+    const draw = (row: number) =>
+      parser.feed(
+        Buffer.from(`\x1b[?2004h\x1b[2J\x1b[${row};1H› \r\n\r\n  ~/demo`),
+        () => undefined
+      )
+    const wrote: [string, number][] = []
+    const start = Date.now()
+    const note = (what: string) => wrote.push([what, Date.now() - start])
+    const submission = codexSubmission(
+      parser,
+      (frame) => {
+        if ('data' in frame) {
+          note('paste')
+        } else if (!wrote.length) {
+          note('size')
+          setTimeout(() => draw(98), draws === Infinity ? 1e6 : draws)
+        }
+      },
+      () => true,
+      () => undefined,
+      () => undefined,
+      () => undefined
+    )
+    draw(20)
+    await vi.advanceTimersByTimeAsync(50)
+    submission.start('A synthetic long task. '.repeat(100).trimEnd())
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(wrote.map(([what]) => what)).toEqual(['size', 'paste'])
+    const waited = wrote[1][1] - wrote[0][1]
+    expect(waited).toBeGreaterThanOrEqual(draws === Infinity ? 1000 : 300)
+    expect(waited).toBeLessThan(draws === Infinity ? 1300 : 600)
+    submission.clear()
+    parser.dispose()
+  }
+})
+
+it.each([
+  ['pastes once, however often the empty box is drawn', 'none', 1],
+  ['types nothing after a key of a person', 'key', 0],
+  ['types nothing once something else has begun', 'busy', 0]
+])('while Codex draws itself at the new size it %s', async (_, happens, pastes) => {
+  const parser = usageScreen()
+  parser.resize(80, 24)
+  let free = true
+  let data = 0
+  const submission = codexSubmission(
+    parser,
+    (frame) => void (data += 'data' in frame ? 1 : 0),
+    () => free,
+    () => undefined,
+    () => undefined,
+    () => undefined
+  )
+  const draw = (row: number) =>
+    parser.feed(Buffer.from(`\x1b[?2004h\x1b[2J\x1b[${row};1H› \r\n\r\n  ~/demo`), () =>
+      submission.inspect()
+    )
+  draw(20)
+  await vi.advanceTimersByTimeAsync(50)
+  submission.start('A synthetic long task. '.repeat(100).trimEnd())
+  for (let i = 0; i < 6; i++) {
+    draw(20)
+    await vi.advanceTimersByTimeAsync(60)
+  }
+  expect(data).toBe(0)
+  if (happens === 'key') {
+    submission.fail('manual terminal input', true, true)
+  }
+  free = happens !== 'busy'
+  draw(98)
+  // The box stays empty from then on: a second paste would have no reason.
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(data).toBe(pastes)
+  submission.clear()
+  parser.dispose()
+})
+
+// Measured with 0.180 on a busy computer: the words stand in the box 12 to 50 seconds after Enter.
+it.each([
+  ['taken', ''],
+  ['still in the box as we typed it', 'a short one']
+])('after Enter a message that is %s waits for the slow turn, not for ever', async (_, left) => {
+  const t = entered(left)
+  await vi.advanceTimersByTimeAsync(59000)
+  expect(t.states).toEqual(['sending'])
+  expect(t.enters()).toBe(1)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(t.states).toEqual(['sending', 'unsent'])
+  t.close()
+})
+
+it('a new size does not end the wait for a slow turn, and is taken once our words were seen', async () => {
+  const t = entered('a short one')
+  let taken = 0
+  await vi.advanceTimersByTimeAsync(3000)
+  t.resized(() => taken++)
+  await vi.advanceTimersByTimeAsync(5000)
+  expect(taken).toBe(0)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(taken).toBe(1)
+  t.resized(() => taken++)
+  expect(taken).toBe(2)
+  await vi.advanceTimersByTimeAsync(45000)
+  expect(t.states).toEqual(['sending'])
+  expect(t.enters()).toBe(1)
+  t.close()
+})
+
+it('after Enter other words in the box are said after ten seconds', async () => {
+  const t = entered('a short one and more')
+  await vi.advanceTimersByTimeAsync(11000)
+  expect(t.states).toEqual(['sending', 'unsent'])
+  t.close()
+})
+
+/** A message was typed and Enter pressed: `left` stands in the box from then on. */
+function entered(left: string) {
+  const parser = usageScreen()
+  parser.resize(80, 24)
+  const draw = (box: string) =>
+    parser.feed(
+      Buffer.from(`\x1b[?2004h\x1b[2J\x1b[20;1H› ${box}\r\n\r\n  ~/demo`),
+      () => undefined
+    )
+  const states: string[] = []
+  let enters = 0
+  const submission = codexSubmission(
+    parser,
+    (frame) => {
+      const { data } = frame as { data: string }
+      enters += data === '\r' ? 1 : 0
+      draw(data === '\r' ? left : 'a short one')
+    },
+    () => true,
+    (state) => states.push(state),
+    () => undefined,
+    () => undefined
+  )
+  draw('')
+  setTimeout(() => submission.start('a short one'), 50)
+  return {
+    states,
+    enters: () => enters,
+    resized: submission.resized,
+    close() {
+      submission.clear()
+      parser.dispose()
+    }
+  }
+}
+
+it('sees words of a person in the framed box, and types nothing over them', async () => {
+  const t = terminal(undefined, '─'.repeat(540))
+  try {
+    t.draw('half typed')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(() => t.submission.start('ours')).toThrow()
+    t.draw('\n\nthird row')
+    await vi.advanceTimersByTimeAsync(50)
+    expect(() => t.submission.start('ours')).toThrow()
+    expect(t.received).toEqual([])
   } finally {
     t.submission.clear()
     t.parser.dispose()
@@ -160,8 +410,7 @@ function startingTerminal(text: string, delay: number) {
     },
     () => false,
     (reason) => records.push(reason),
-    'codex',
-    true
+    'codex'
   )
   function draw(text = box) {
     const rows = text.split('\n').flatMap((line) => {

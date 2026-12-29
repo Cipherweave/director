@@ -1,4 +1,4 @@
-import { parseLinuxMemory, linuxRam, heldOf, type LinuxMemory } from './linux-reusable'
+import { parseLinuxMemory, linuxRam, heldInAll, heldOf, type LinuxMemory } from './linux-reusable'
 import { diskChange, localDiskRate } from './disk-activity'
 import { readFile, statfs } from 'node:fs/promises'
 import os from 'node:os'
@@ -6,13 +6,14 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { runProcess, spawnProcess } from '@director/process-host'
 import type { AgentLoad, Computer } from '../../shared/agent-map/resources'
+import { patience } from '../../director/start-aside'
 import type { Job } from '../../director/observed-jobs'
 import { percent } from '../../shared/agent-map/resources'
 import { nvidiaReading, usage, windowsCounters, windowsReading, type Win } from './windows-counters'
 import { listAgentProcessRoots, readAgentProcessChat } from './agent-process-registry'
 import { enumerateHostProcesses } from './host-process-index'
 import { collectHostMemory } from './host-memory'
-import { heavySteps, noteEnded, noteHeavy } from './heavy-steps'
+import { heavySteps, noteHeavy } from './heavy-steps'
 import { collectSubtree } from './process-index'
 
 const native = process.platform === 'win32'
@@ -55,7 +56,6 @@ export function reportJob(pid: number, line: string): number | undefined {
       heard.set(rows, Date.now())
     }
     noteHeavy(v.heavy, Date.now(), pid)
-    noteEnded(v.heavyEnded)
     const ram = v.ubuntu && linuxRam(v.ubuntu)
     if (ram) {
       ubuntu = { at: Date.now(), ram, held: heldOf(ram, v.ubuntu.unused) }
@@ -81,8 +81,8 @@ function giveUp() {
 export function closeCounters() {
   const child = worker
   worker = undefined
-  clearTimeout(idle)
   pending?.({})
+  clearTimeout(idle)
   child?.stdin?.end()
   child?.kill()
 }
@@ -123,17 +123,19 @@ async function windows(): Promise<Win> {
       })
     }
   }
+  // It rests from its answer on, not from the question: its start may take long.
   clearTimeout(idle)
-  idle = setTimeout(closeCounters, 60000)
-  idle.unref()
   return new Promise((resolve) => {
-    const timer = setTimeout(() => {
+    const enough = patience(worker!, 12000, () => {
       giveUp()
       closeCounters()
-    }, 12000)
+    })
     pending = (v) => {
       pending = undefined
-      clearTimeout(timer)
+      enough()
+      clearTimeout(idle)
+      idle = setTimeout(closeCounters, 60000)
+      idle.unref()
       resolve(v)
     }
     worker?.stdin?.write('sample\n')
@@ -289,7 +291,7 @@ export async function computer(): Promise<Computer> {
     zero: win.zero,
     compressed: win.compressed,
     wsl: inside?.ram,
-    wslHeld: inside?.held,
+    wslHeld: heldInAll(inside, win),
     memory: native
       ? (win.ram ?? local)
       : (percent(win.ram) ?? -1) > (percent(local) ?? -1)

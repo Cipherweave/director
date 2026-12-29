@@ -7,7 +7,7 @@ import type { AgentBoard, AgentNode, ItemMark, MapArea } from '@/../../shared/ag
 import { itemCounts, itemWords } from '@/../../shared/agent-map/layers'
 import { visibleSections } from '@/../../shared/agent-map/sections'
 import { Spinner } from './Spinner'
-import { Mark, Task, type TaskItem } from './Task'
+import { Facts, Mark, Task, type TaskItem } from './Task'
 import { Done } from './Done'
 import { Fold } from './Fold'
 import { Logo, Rows } from './Rows'
@@ -208,6 +208,7 @@ function Detail({
           {d.at && <small className="am-said">{d.at}</small>}
         </p>
       )}
+      {item.mark !== 'done' && <Facts facts={item.facts} />}
       <footer>
         {item.state !== 'done' && (
           <Button variant="ghost" size="sm" onClick={tell}>
@@ -230,6 +231,7 @@ export function Team({
   unseen,
   empty,
   board,
+  scripts,
   selected,
   select,
   tell,
@@ -250,6 +252,7 @@ export function Team({
   /** Nothing is known of this board yet, in words: then nothing is counted or called done. */ unseen?: string
   empty?: ReactNode
   board: AgentBoard
+  scripts?: ReadonlyMap<string, AgentNode[]>
   selected: string
   select: (n: AgentNode) => void
   tell: (item: TaskItem) => void
@@ -346,6 +349,7 @@ export function Team({
           {root ? (
             <Rows
               nodes={nodes}
+              scripts={scripts}
               finished={board.finished}
               selected={selected}
               now={now}

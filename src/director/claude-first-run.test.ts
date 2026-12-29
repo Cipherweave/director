@@ -30,8 +30,7 @@ it("tells a new person what Claude's first screen is and what to press", async (
     (f) => wrote.push(f),
     () => false,
     () => undefined,
-    'claude',
-    true
+    'claude'
   )
   guard.feed(Buffer.from(`\u001b[2J\u001b[H${firstRun}`))
   await vi.advanceTimersByTimeAsync(9000)
@@ -61,8 +60,7 @@ it('warns that Enter alone on the folder question closes Claude', async () => {
     () => undefined,
     () => false,
     () => undefined,
-    'claude',
-    true
+    'claude'
   )
   guard.feed(Buffer.from(`\u001b[2J\u001b[H${trust}`))
   await vi.advanceTimersByTimeAsync(9000)
@@ -80,8 +78,7 @@ it.each(['Yes, I trust this repository', 'Yes, I trust this repository and my ho
       (f) => wrote.push(f),
       () => false,
       () => undefined,
-      'claude',
-      true
+      'claude'
     )
     const screen = trust
       .replace('Trust this folder?', 'Trust this repository?')

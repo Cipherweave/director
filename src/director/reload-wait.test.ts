@@ -2,12 +2,14 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   batchWorkingHelpers,
   helpersText,
+  interrupted,
   openHelpers,
   reloadGate,
   sessionHelpers,
   workingHelpers
 } from './reload-wait'
 import { BoardIndex } from './board-index'
+import { waitsFor } from './waits-for'
 import type { Chat, View } from './shared'
 
 const node = (id: string, parent: string | null, extra: Partial<Chat> = {}) =>
@@ -116,6 +118,47 @@ describe('reload never cuts off working helpers', () => {
     }
     gate.tick()
     expect(reload).not.toHaveBeenCalled()
+  })
+  it('says on the row why an interrupted one waits, and a click cancels it', () => {
+    const { director, sub, inner, task, view, reload, gate } = setup()
+    for (const n of [sub, inner, task]) {
+      n.state = 'Done'
+    }
+    director.state = 'Working'
+    interrupted(director, Date.now())
+    expect(waitsFor(view.board, director)).toEqual({
+      short: 'Waits to reload',
+      why: 'Reload waits: new work, such as a report, came in while it ran. It begins again when this chat is quiet'
+    })
+    gate.tick()
+    expect(reload).not.toHaveBeenCalled()
+    gate.request(director, 'cancel')
+    expect(waitsFor(view.board, director)?.short).not.toBe('Waits to reload')
+    director.state = 'Idle'
+    gate.tick()
+    expect(reload).not.toHaveBeenCalled()
+    expect(director.reloadAgain).toBeUndefined()
+  })
+  it('begins an interrupted one again once the chat is quiet, and stops after ten minutes', () => {
+    const { director, sub, inner, task, reload, gate } = setup()
+    // Helpers that work now were not meant by an earlier "stop them": they are waited for.
+    interrupted(director, Date.now())
+    gate.tick()
+    expect(reload).not.toHaveBeenCalled()
+    for (const n of [sub, inner, task]) {
+      n.state = 'Done'
+    }
+    gate.tick()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(director.reloadAgain?.times).toBe(1)
+    interrupted(director, 0)
+    director.reloadAgain!.since = Date.now() - 600001
+    gate.tick()
+    expect(reload).toHaveBeenCalledTimes(1)
+    expect(director.reloadWhenFree).toBeUndefined()
+    expect(director.reloadError).toMatch(
+      /^Reload stopped\. .*for ten minutes this chat was not quiet/
+    )
   })
   it('reports a reload that could not start instead of losing it silently', () => {
     const { director, sub, inner, task, reload, gate } = setup()

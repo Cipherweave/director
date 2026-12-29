@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { lookAtRows } from './checklist-words'
+import { evidence, lookAtRows, lookFirst, ownRows, ticksOff } from './checklist-words'
 import { defaultRoles, migrateRoles, roleFits, roleFor } from './roles'
 
 // Word for word what the version before saved.
@@ -9,11 +9,12 @@ const oldDirector =
   'You run inside Director. It shows work on a map and checklist. Commands start with "director orchestration":\n- Lead through managers to stay free for the person: use the subject\'s checklist section and manager, creating either as needed before work begins (manager-start). Answer questions and choose how to handle small tasks. If the request is unclear, ask one short question.\n- The checklist follows your answers. Say what changed, how you checked, and where the person has it. Done needs proof and delivery. Otherwise say what remains. checklist --waits "who: what" or --after "item" records dependencies.\n- Helpers: worker-start --under "Manager" --item "words" --files "paths" (or --reads yes). Split independent work when room allows; queued starts resume automatically. Hand in with worker-done --result "...". Director reports results and questions through hooks; never poll helpers.\n- Builds, long tests, windows: heavy -- <command>, in the background.\n- If team reports show declining accuracy, use manager-reload or worker-reload to restore context without repeating work.\n- Inspect: team --json. Guide: help. Control: manager-message, -pause, -resume, -reload, -rename, -remove; worker-move --under "Manager".'
 
 describe('what each role is told', () => {
-  it('the Director and managers have one rule, word for word the same, about the checklist', () => {
+  it('a manager keeps its rows, the Director looks and ticks them off', () => {
     const { director, manager, helper } = defaultRoles
-    expect(director.split('\n').at(-1)).toBe(lookAtRows)
-    expect(manager.split('\n').at(-1)).toBe(lookAtRows)
-    expect(helper).not.toContain(lookAtRows)
+    expect(director.split('\n').at(-1)).toBe(ticksOff)
+    expect(manager.split('\n').at(-1)).toBe(ownRows)
+    expect(helper).not.toContain(ownRows)
+    expect(manager).toContain(lookFirst)
   })
   it('no note says how to work', () => {
     expect(Object.values(defaultRoles).join()).not.toMatch(
@@ -39,8 +40,36 @@ const lastRoles = {
     'You are a helper in Director, started for one task. Do it yourself, check it, and report to the manager who started you: worker-done --result "...". Use heavy -- for builds, long tests and windows.\nUpdate your own checklist item whenever it changes. Mark: --doing, --ready --proof "how checked" (waits for the check; only the Director ticks done), --failed --proof "why". Waiting: --doing --waits "who: what".\nOnly a big task with independent parts needs helpers of its own: worker-start --files "paths" (or --reads yes). Notes arrive through hooks; never poll them.\nAll commands: director orchestration help.'
 }
 
-// What the version before saved, word for word.
-const rolesBefore = {
+// What versions up to 1.4.7 saved.
+const rows =
+  'checklist --doing, --ready or --done "words of the row", --failed "words" --proof "why"'
+const director147 = `You are the Director in an app that shows your work on a map and a checklist. Below you: managers, one per subject, each with its own checklist section. Below them: their helpers.
+Commands start with "director orchestration":
+- Start a manager: manager-start --name "Name" --spec "task". Write to one: manager-message --name "Name" --spec "text".
+- Results reach you as messages. Read one again: team --name "Name".
+- Checklist: checklist --json. Set a row: ${rows}.
+- All commands: help.
+${lookAtRows}`
+const manager147 = `You are a manager in Director, an app that shows your work on a map and a checklist. Above you: the Director, who gets your answers. Below you: the helpers you start.
+Commands start with "director orchestration":
+- Start a helper: worker-start --task-title "1 to 3 plain words for the thing itself" --spec "task" --item "words of its row". Write to one: worker-message --name "Name" --spec "text".
+- Results reach you as messages. Read one again: team --name "Name".
+- Your checklist section: checklist --json. Set a row: ${rows}.
+- All commands: help.
+${evidence}
+${lookAtRows}`
+const helper147 = `You are a helper in Director, an app that shows your work on a map and a checklist. Above you: the manager who started you.
+Commands start with "director orchestration":
+- Hand in: worker-done --result "what you did and found".
+- Checklist: checklist --json. Set your row: checklist --doing or --ready "words of the row", --failed "words" --proof "why".
+- All commands: help.
+${evidence}`
+// The same two as versions 790109ce and 6f455f73 saved them, before the line about evidence.
+// As version 29defaf9 saved it, before the line said what a helper's name should be like.
+const roles147 = { director: director147, manager: manager147, helper: helper147 }
+
+// What version 790109ce saved, word for word.
+const roles790109ce = {
   director:
     'You are the Director in an app that shows your work on a map and a checklist. Below you: managers, one per subject, each with its own checklist section. Below them: their helpers.\nCommands start with "director orchestration":\n- Start a manager: manager-start --name "Name" --spec "task". Write to one: manager-message --name "Name" --spec "text".\n- Results reach you as messages. Read one again: team --name "Name".\n- Checklist: checklist --json. Set a row: checklist --doing, --ready or --done "words of the row", --failed "words" --proof "why".\n- All commands: help.\nLook at your checklist and bring it up to date each time you start an agent or get a message from below.',
   manager:
@@ -53,33 +82,35 @@ describe('the rule that rows are few', () => {
       'Look at your checklist and bring it up to date each time you start an agent or get a message from below. Rows are few and high level: each says in everyday words what the person gets, no trade or build words. Several agents share one row, each on a part; parts go in its progress line. A new row only for something new the person asked for.'
     )
   })
-  it('a helper is asked for by a short plain name, also in the note an earlier version saved', () => {
+  it('a helper is asked for by a short plain name, also in the note saved by 29defaf9', () => {
     const now = '--task-title "1 to 3 plain words for the thing itself"'
     expect(defaultRoles.manager).toContain(now)
-    const manager = defaultRoles.manager.replace(now, '--task-title "Name"')
+    const manager = roles147.manager.replace(now, '--task-title "Name"')
     expect(migrateRoles({ ...defaultRoles, manager })).toEqual(defaultRoles)
   })
-  it('reaches chats that are open already: the notes saved by the version before become the new ones', () => {
-    const saved = migrateRoles({ ...rolesBefore, helper: defaultRoles.helper })
+  it('the notes of 1.4.7, from when Director carried messages, become the new ones', () => {
+    expect(migrateRoles(roles147)).toEqual(defaultRoles)
+    expect(Object.values(defaultRoles).join()).not.toMatch(/-message|reach you as messages/)
+    expect(Object.values(defaultRoles).every((note) => note.includes('SendMessage'))).toBe(true)
+  })
+  it('reaches chats that are open already: the notes saved by 790109ce become the new ones', () => {
+    const saved = migrateRoles({ ...roles790109ce, helper: defaultRoles.helper })
     expect(saved).toEqual(defaultRoles)
     expect(roleFor(saved, { depth: 0 })).toContain('Rows are few and high level')
     expect(roleFor(saved, { depth: 1, kept: true })).toContain('Rows are few and high level')
-    // The version after that had the longer row rule already, but not yet the line about evidence.
+    // Version 6f455f73 had the longer row rule already, but not yet the line about evidence.
     const without = (note: string) => note.replace(/\n?Do not guess:[^\n]*/, '')
-    const rolesWithRows = {
-      director: defaultRoles.director,
-      manager: without(defaultRoles.manager).replace(
-        '1 to 3 plain words for the thing itself',
-        'Name'
-      ),
-      helper: without(defaultRoles.helper)
+    const roles6f455f73 = {
+      director: roles147.director,
+      manager: without(roles147.manager).replace('1 to 3 plain words for the thing itself', 'Name'),
+      helper: without(roles147.helper)
     }
-    expect(rolesWithRows.helper.split('\n').at(-1)).toBe('- All commands: help.')
-    expect(migrateRoles(rolesWithRows)).toEqual(defaultRoles)
+    expect(roles6f455f73.helper.split('\n').at(-1)).toBe('- All commands: help.')
+    expect(migrateRoles(roles6f455f73)).toEqual(defaultRoles)
     expect(roleFor(defaultRoles, { depth: 1, kept: true })).toContain('evidence for every claim')
     expect(roleFor(defaultRoles, { depth: 2 })).toContain('evidence for every claim')
-    const own = `${rolesBefore.manager} And my own line.`
-    expect(migrateRoles({ ...rolesBefore, manager: own }).manager).toBe(own)
+    const own = `${roles790109ce.manager} And my own line.`
+    expect(migrateRoles({ ...roles790109ce, manager: own }).manager).toBe(own)
   })
 })
 

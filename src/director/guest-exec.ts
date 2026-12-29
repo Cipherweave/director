@@ -5,6 +5,7 @@
 // command loop the app already uses for its own WSL probes (wsl-command-loop.ts): each command runs
 // in its own session with stdin closed, and its output, error text and exit code come back framed.
 // A loop that cannot start leaves the calls on their own wsl.exe, as before, and says so once.
+import { patience } from './start-aside'
 import type { ChildProcessWithoutNullStreams } from 'node:child_process'
 import {
   startWslCommandLoop,
@@ -162,7 +163,7 @@ export function createGuestRunner(options: GuestRunnerOptions): GuestRunner {
         return
       }
       settled = true
-      clearTimeout(timer)
+      enough()
       starting -= 1
       retire(loop)
       loop.kill()
@@ -179,17 +180,15 @@ export function createGuestRunner(options: GuestRunnerOptions): GuestRunner {
       }
     }
     // Not waiting for the killed wsl.exe to close: a child of it can hold its output open.
-    const timer = setTimeout(
-      () => failed(new Error('The Ubuntu shell did not start in time')),
-      readyTimeoutMs
+    const enough = patience(child, readyTimeoutMs, () =>
+      failed(new Error('The Ubuntu shell did not start in time'))
     )
-    timer.unref?.()
     loop.ready.then(() => {
       if (settled) {
         return
       }
       settled = true
-      clearTimeout(timer)
+      enough()
       starting -= 1
       ready.add(loop)
       retryAt = 0

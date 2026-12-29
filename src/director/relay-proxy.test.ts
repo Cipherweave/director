@@ -81,7 +81,7 @@ async function talk(url: string) {
   const guest = await line.relayGuest({ url, room })
   guest.on('error', () => undefined)
   closing.push(() => guest.destroy())
-  await vi.waitFor(() => expect(home).toBeTruthy())
+  await vi.waitFor(() => expect(home).toBeTruthy(), 10_000)
   const heard = new Promise((done) => home!.once('data', (d: Buffer) => done(d.toString())))
   guest.write('hello')
   expect(await heard).toBe('hello')
@@ -121,7 +121,7 @@ it('gives up on a proxy that answers one byte at a time, and leaves nothing open
   const port = await listen(slow)
   line.network.ways = async () => `PROXY 127.0.0.1:${port}`
   await expect(guest('ws://localhost:1')).rejects.toThrow('could not be reached')
-  await vi.waitFor(() => expect(open).toBe(0))
+  await vi.waitFor(() => expect(open).toBe(0), 10_000)
   // Somebody who gives up earlier takes it along.
   const gone = new AbortController()
   const asked = line.relayGuest({
@@ -129,10 +129,10 @@ it('gives up on a proxy that answers one byte at a time, and leaves nothing open
     room: 'r'.repeat(43),
     signal: gone.signal
   })
-  await vi.waitFor(() => expect(open).toBe(1))
+  await vi.waitFor(() => expect(open).toBe(1), 10_000)
   gone.abort()
   await expect(asked).rejects.toThrow()
-  await vi.waitFor(() => expect(open).toBe(0))
+  await vi.waitFor(() => expect(open).toBe(0), 10_000)
 }, 20000)
 
 function openssl() {

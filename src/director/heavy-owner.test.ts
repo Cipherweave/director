@@ -5,7 +5,6 @@ import { mapBoard } from './board'
 import { callerMark, showSteps } from './heavy-owner'
 import { phoneView } from './phone-view'
 import { saveBoard, type Chat, type View } from './shared'
-import { atPrompt } from './task'
 import { teamList } from './team'
 import { chat, world } from './team-world'
 
@@ -39,12 +38,10 @@ describe('a heavy step nobody waits for', () => {
     expect(mapBoard(board, now).nodes.find((x) => x.id === n.id)?.line).toBe(line)
     expect(phoneView(view).team.find((x) => x.id === n.id)).toMatchObject({ line, mark: 'working' })
     expect(teamList(board, d)).toMatchObject([{ state: 'test running', doing: line }])
-    expect(atPrompt(view, n, now)).toBeUndefined()
     noteHeavy([], now + 2000, 40)
     expect(look(board.nodes, now + 2000)).toBe(true)
     expect(n.step).toBeUndefined()
     expect(teamList(board, d)).toMatchObject([{ state: 'at prompt', doing: 'Ready' }])
-    expect(atPrompt(view, n, now)).toBe('ask')
   })
   it('is no running test while it waits for its turn', () => {
     const n = helper('Water')

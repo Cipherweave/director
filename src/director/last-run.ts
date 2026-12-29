@@ -93,6 +93,10 @@ export function newestCrash(folder: string) {
   }
 }
 
+/** When the app itself last ended: whoever was at work then stopped at that moment. */
+let ended: number | undefined
+export const lastClosed = () => ended
+
 export function lastRun(
   root: string,
   crashes: string,
@@ -102,6 +106,7 @@ export function lastRun(
   const file = join(root, 'last-run.json')
   const last = read(file)
   const ending = last && explain(last, { crash: newestCrash(crashes), boot: boot() })
+  ended = ending?.at
   if (last && ending) {
     const why = last.end ? ENDS[last.end.why] : ending.text
     audit(
