@@ -1,3 +1,9 @@
+1.4.13
+
+- After a Reload the Director and its managers also know their long answers. Before, answers longer than about 2,000 characters were left out, and nothing said so. What does not fit is counted and named.
+- A Reload no longer waits for a background command that never ends, such as a watcher. The command ends with the old chat, and the new one is told which. A Reload still waits for helpers of the chat itself and for a build or a test through `heavy`, and says for which.
+- The Director can reload a manager at once with `manager-reload --force yes`. That stops what the Reload would wait for.
+
 1.4.12
 
 - After a Reload the Director and its managers also know their own older answers, as far as there is room, and are told how many were left out. That holds for a second and third Reload too.

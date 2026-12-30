@@ -16,7 +16,7 @@ import { lifecycle } from './lifecycle'
 import { holdQueued, notSent, rewrite, unqueue } from './queue'
 import { canContinue, wake } from './resume'
 import { attachChat } from './attach'
-import { helpersText, openHelpers, reloadGate, workingHelpers } from './reload-wait'
+import { holding, holdingText, holds, openHelpers, reloadGate } from './reload-wait'
 import { chooseFolder, about } from './setup'
 import { discover, portable, root } from './runtime'
 import { startDisk } from './start-disk'
@@ -39,7 +39,7 @@ export function controller(
     (n) => !host.active(n.id) || host.changing(n.id),
     update
   )
-  host.reloadBy((n) => gate.request(n))
+  host.reloadBy((n, force) => gate.request(n, force ? 'now' : ''))
 
   const checking = !portable && process.argv.includes('--director-live-check')
   async function act(c: Command) {
@@ -144,9 +144,9 @@ export function controller(
         // A helper that waits to start has no session yet: it only takes the choice.
         if (chosen && !draft && !(chosen.parent && chosen.task?.waits)) {
           // A new model means a new session: the same rule as Reload, helpers are never cut off.
-          const helpers = workingHelpers(view.board.nodes, chosen).length
-          if (helpers) {
-            throw new Error(`${helpersText(helpers)}. Change the model when they finish.`)
+          const held = holding(view.board.nodes, chosen)
+          if (holds(held)) {
+            throw new Error(`${holdingText(held)}. Change the model when that is over.`)
           }
           host.reload(chosen, options)
           return

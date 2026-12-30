@@ -8,7 +8,7 @@ import { roleFor } from '../shared/agent-map/roles'
 import { providerPath, roleText } from './runtime'
 import { provider, type Event } from './provider'
 import type { Chat, View } from './shared'
-import { interrupted, unsafe, workingHelpers } from './reload-wait'
+import { holding, interrupted, unsafe } from './reload-wait'
 import { clearAttempts } from './health'
 import { newChat } from './worktime'
 import { properties } from './stream'
@@ -37,8 +37,11 @@ export type Host = {
 export function reload(n: Chat, host: Host, options?: View['preference'], stop = false) {
   const { swaps, preparing, clients, view, update } = host
   const current = clients.get(n.id)
-  const exempt = new Set(stop ? workingHelpers(view.board.nodes, n) : [])
-  const busy = () => unsafe(n) || workingHelpers(view.board.nodes, n).some((x) => !exempt.has(x))
+  const exempt = new Set(stop ? holding(view.board.nodes, n).helpers : [])
+  const busy = () => {
+    const { helpers, step } = holding(view.board.nodes, n)
+    return unsafe(n) || helpers.some((x) => !exempt.has(x)) || (!stop && !!step)
+  }
   if (!current || busy() || swaps.has(n.id)) {
     throw new Error('Wait for a quiet prompt before reloading.')
   }

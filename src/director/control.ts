@@ -53,7 +53,7 @@ export function controls(
     changing: (id: string) => boolean
     remove: (n: Chat, force: boolean) => Promise<unknown>
     finish: ReturnType<typeof closers>['finish']
-    reload: (n: Chat) => unknown
+    reload: (n: Chat, force?: boolean) => unknown
   }
 ) {
   const here = (n: Chat) => !n.archived && !n.retired
@@ -195,7 +195,7 @@ export function controls(
         if (n.state === 'Paused' && !n.held) {
           resume(n, { launch })
         }
-        return reload(n)
+        return reload(n, force)
     }
   }
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {

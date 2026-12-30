@@ -147,6 +147,7 @@ async function* lines(path: string, end: number) {
 }
 
 const OUTPUT = '"tool_use_id"'
+const SPEAKERS = ['"type":"user"', '"type":"assistant"', '"queued_command"']
 /** Most lines are output or the program's own records: they are left out before they are parsed. */
 function worth(line: Buffer, claude: boolean) {
   const head = line.toString('latin1', 0, 2048)
@@ -156,10 +157,8 @@ function worth(line: Buffer, claude: boolean) {
       (head.includes('"event_msg"') && head.includes('"agent_message"'))
     )
   }
-  return (
-    (/"type":\s*"(?:user|assistant)"/.test(head) || head.includes('"queued_command"')) &&
-    !head.includes(OUTPUT)
-  )
+  // Who speaks often stands after the whole text, so the whole line is looked at.
+  return !head.includes(OUTPUT) && SPEAKERS.some((mark) => line.includes(mark))
 }
 
 /** As it will be written: the marks count too, or a message of empty lines would be three times its size. */

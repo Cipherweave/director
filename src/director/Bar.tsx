@@ -9,7 +9,7 @@ import { ConnectorButton } from './Connectors'
 import { Menu } from './Chrome'
 import { command, report, send } from './client'
 import { Spinner } from '../../design/agent-map/Spinner'
-import { againText, helpersText, workingHelpers } from './reload-wait'
+import { againText, holding, holdingText, holds } from './reload-wait'
 import { SharePanel } from './Share'
 import { GuestMark } from './Trust'
 import { Connect, RemoteMark } from './Remote'
@@ -39,11 +39,13 @@ export function Bar({
   const reloadAsk = useRef<HTMLDialogElement>(null)
   const [sure, setSure] = useState(false)
   const [panel, show] = useState<'share' | 'connect'>()
-  const helpers = node ? workingHelpers(view.board.nodes, node).length : 0
+  const holdup = node && holding(view.board.nodes, node)
+  const waits = !!holdup && holds(holdup)
+  const one = !holdup || holdup.helpers.length + (holdup.step ? 1 : 0) === 1
   const waitingFor =
     (node && againText(node)) ??
-    (helpers && node?.reloadWhenFree !== 'now'
-      ? `${helpersText(helpers)}. ${node && called(node)} reloads when they finish`
+    (holdup && waits && node?.reloadWhenFree !== 'now'
+      ? `${holdingText(holdup)}. ${node && called(node)} reloads when that is over`
       : `Still working: ${node && called(node)} reloads when this turn ends`)
   // A reload that could not happen is said out loud, whichever view is open.
   const failed = node?.reloadError
@@ -166,7 +168,7 @@ export function Bar({
           onClick={() => {
             if (node.reloadWhenFree) {
               send('reload', node.id, 'cancel')
-            } else if (helpers) {
+            } else if (waits) {
               setSure(false)
               reloadAsk.current?.showModal()
             } else {
@@ -181,20 +183,22 @@ export function Bar({
             : node.reloadAgain && node.reloadWhenFree
               ? 'Waits to reload'
               : node.reloadWhenFree
-                ? helpers && node.reloadWhenFree !== 'now'
-                  ? 'Reloads when helpers finish'
+                ? holdup && waits && node.reloadWhenFree !== 'now'
+                  ? holdup.helpers.length
+                    ? 'Reloads when helpers finish'
+                    : `Reloads after ${holdup.step?.name}`
                   : 'Reloads when this turn ends'
                 : 'Reload'}
         </Button>
       )}
       <dialog ref={reloadAsk} className="confirm-tab reload-ask">
         <strong>
-          {sure ? `Stop ${helpers === 1 ? 'it' : 'them'} and reload now?` : helpersText(helpers)}
+          {sure ? `Stop ${one ? 'it' : 'them'} and reload now?` : holdup && holdingText(holdup)}
         </strong>
         <p>
           {sure
-            ? 'Their unfinished work is lost. What they already reported goes into the handover.'
-            : `Reloading ${node ? called(node) : 'this chat'} now would stop ${helpers === 1 ? 'it' : 'them'}.`}
+            ? 'Unfinished work is lost. What was already reported goes into the handover.'
+            : `Reloading ${node ? called(node) : 'this chat'} now would stop ${one ? 'it' : 'them'}.`}
         </p>
         <div className="line">
           {sure ? (
@@ -214,7 +218,7 @@ export function Bar({
           ) : (
             <>
               <Button variant="ghost" onClick={() => setSure(true)}>
-                Reload now and stop them
+                Reload now and stop {one ? 'it' : 'them'}
               </Button>
               <Button
                 autoFocus
@@ -223,7 +227,7 @@ export function Bar({
                   send('reload', node?.id, 'wait')
                 }}
               >
-                Reload when they finish
+                Reload when {one ? 'it is' : 'they are'} done
               </Button>
             </>
           )}

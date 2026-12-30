@@ -61,7 +61,7 @@ export function workers(
   ) => void,
   close: (n: Chat) => void,
   changing: (id: string) => boolean,
-  reload: (n: Chat) => unknown
+  reload: (n: Chat, force?: boolean) => unknown
 ) {
   const crew = (manager: Chat) =>
     view.board.nodes.filter((n) => n.parent === manager.id && !n.archived)

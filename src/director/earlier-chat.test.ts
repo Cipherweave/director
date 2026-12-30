@@ -63,6 +63,40 @@ describe('the earlier chat for a reloaded one', () => {
     expect(text.match(/Old answer/g)).toHaveLength(1)
     expect(text).not.toContain('OUTPUT')
   })
+  it('keeps long messages too: Claude writes who is speaking after the whole text', async () => {
+    // The order of the real file. The longest answers were dropped here, without a word about it.
+    const real = (type: string, content: unknown, extra: object = {}) =>
+      JSON.stringify({
+        parentUuid: 'p',
+        isSidechain: false,
+        message: { role: type, content },
+        type,
+        timestamp: at(),
+        sessionId: 's',
+        ...extra
+      })
+    const long = (first: string) => `${first} ${'and so on '.repeat(900)}`
+    const answer = (first: string) => real('assistant', [{ type: 'text', text: long(first) }])
+    const n = chat([
+      real('user', long('The banner must be teal.'), {
+        promptSource: 'typed',
+        origin: { kind: 'human' }
+      }),
+      answer('From 49.0 to 55.8 GB.'),
+      real('user', long('SUMMARY: Mara owns the backup.'), { isCompactSummary: true }),
+      answer('The limit is 7,312 rows.'),
+      real('user', [{ type: 'tool_result', content: 'OUTPUT '.repeat(900), tool_use_id: 't' }])
+    ])
+    const e = (await m.earlierChat(n, '/work'))!
+    expect(e.asked).toHaveLength(1)
+    expect(e.older).toHaveLength(1)
+    expect(e.left).toEqual({ asked: 0, since: 0, older: 0 })
+    const text = words(e)
+    for (const kept of ['teal', '55.8 GB', 'Mara owns', '7,312 rows']) {
+      expect(text).toContain(kept)
+    }
+    expect(text).not.toContain('OUTPUT')
+  })
   it('keeps what the person typed while the agent worked, and what another agent sent, apart', async () => {
     const queued = (prompt: string, kind: string, isMeta: boolean) =>
       JSON.stringify({

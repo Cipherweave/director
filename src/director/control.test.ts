@@ -70,8 +70,8 @@ function setup(extra: Partial<Chat> = {}, stops = true) {
       clients.delete(n.id)
     },
     () => false,
-    (n) => {
-      did.push(`reload ${n.name}`)
+    (n, force) => {
+      did.push(`reload ${n.name}${force ? ' and stop its work' : ''}`)
       return { waiting: false }
     }
   )
@@ -263,7 +263,9 @@ it('a name the person gives is only for the map: agents keep the name and id the
   ])
   expect([view.board.areas[0].name, m.messages[0].from]).toEqual(['Prices', 'Prices'])
   await run(d, 'manager-reload', '--name Prices --force yes')
-  expect(did.join()).toContain('reload Prices')
+  expect(did.at(-1)).toBe('reload Prices and stop its work')
+  await run(d, 'manager-reload', '--name Prices')
+  expect(did.at(-1)).toBe('reload Prices')
   // Nobody is called like another one, whichever of its two names that is.
   expect(() => label(m, 'photos')).toThrow('Another agent has that name.')
   expect(() => label(m, 'helper ONE')).toThrow('Another agent has that name.')

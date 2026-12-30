@@ -254,7 +254,7 @@ export function sessions(
     }
   }
   // Reload waits for helpers at work; that rule lives with the window's own actions.
-  let reloader: (n: Chat) => unknown = () => undefined
+  let reloader: (n: Chat, force?: boolean) => unknown = () => undefined
   const team = workers(
     view,
     update,
@@ -262,7 +262,7 @@ export function sessions(
     launch,
     close,
     (id) => swaps.has(id),
-    (n) => reloader(n)
+    (n, force) => reloader(n, force)
   )
   function wake() {
     for (const n of view.board.nodes) {

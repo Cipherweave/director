@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
   batchWorkingHelpers,
-  helpersText,
+  holding,
+  holdingText,
+  holds,
   interrupted,
   openHelpers,
   reloadGate,
@@ -19,7 +21,7 @@ function setup() {
   const director = node('d', null, { ready: true, interactive: true })
   const sub = node('sub', 'd', { observed: 'a1', state: 'Working' })
   const inner = node('inner', 'sub', { observed: 'a2', state: 'Working' })
-  const task = node('task', 'd', { observed: 'bg-1', state: 'Working' })
+  const task = node('task', 'd', { observed: 'bg-1', state: 'Working', helper: 'Process' })
   // A manager Director runs itself is its own session: a reload of the Director never stops it.
   const manager = node('manager', 'd', { state: 'Working', kept: true })
   const view = {
@@ -44,12 +46,45 @@ describe('reload never cuts off working helpers', () => {
       'task'
     ])
     expect(workingHelpers(view.board.nodes, manager)).toEqual([])
-    expect(helpersText(3)).toBe('3 helpers are still working')
-    expect(helpersText(1)).toBe('1 helper is still working')
+  })
+  it('says what it waits for', () => {
+    const { sub, inner } = setup()
+    expect(holdingText({ helpers: [sub, inner], step: undefined })).toBe(
+      '2 helpers are still working'
+    )
+    expect(holdingText({ helpers: [sub], step: undefined })).toBe('1 helper is still working')
+    expect(holdingText({ helpers: [], step: { name: 'pytest', waiting: false } })).toBe(
+      'pytest is still running'
+    )
+    expect(holdingText({ helpers: [], step: { name: 'pytest', waiting: true } })).toBe(
+      'pytest is still waiting for memory'
+    )
+  })
+  it('does not wait for its other commands: a watch never ends', () => {
+    const { director, sub, inner, task, view, reload, gate } = setup()
+    sub.state = inner.state = 'Done'
+    expect(task.state).toBe('Working')
+    expect(holds(holding(view.board.nodes, director))).toBe(false)
+    expect(gate.request(director)).toEqual({ waiting: false, helpers: 0 })
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+  it('waits for a heavy build or test, and a force does not', () => {
+    const { director, sub, inner, reload, gate } = setup()
+    sub.state = inner.state = 'Done'
+    director.step = { name: 'pytest', waiting: false }
+    expect(gate.request(director)).toEqual({ waiting: true, helpers: 0, step: 'pytest' })
+    gate.tick()
+    expect(reload).not.toHaveBeenCalled()
+    director.step = undefined
+    gate.tick()
+    expect(reload).toHaveBeenCalledTimes(1)
+    director.step = { name: 'pytest', waiting: false }
+    expect(gate.request(director, 'now')).toEqual({ waiting: false, helpers: 0 })
+    expect(reload).toHaveBeenCalledTimes(2)
   })
   it('waits by default: the old session keeps running until the last helper has finished', () => {
     const { director, sub, inner, task, reload, gate } = setup()
-    expect(gate.request(director)).toEqual({ waiting: true, helpers: 3 })
+    expect(gate.request(director)).toEqual({ waiting: true, helpers: 2 })
     expect(director.reloadWhenFree).toBe(true)
     gate.tick()
     expect(reload).not.toHaveBeenCalled()
@@ -81,7 +116,7 @@ describe('reload never cuts off working helpers', () => {
     const { director, reload, gate } = setup()
     expect(gate.request(director, 'wait').waiting).toBe(true)
     expect(reload).not.toHaveBeenCalled()
-    expect(gate.request(director, 'now')).toEqual({ waiting: false, helpers: 3 })
+    expect(gate.request(director, 'now')).toEqual({ waiting: false, helpers: 2 })
     expect(reload).toHaveBeenCalledTimes(1)
     expect(director.reloadWhenFree).toBeUndefined()
   })

@@ -1,10 +1,12 @@
-// Reload never cuts off working helpers. A program's own sub agents and background tasks live
-// inside its process and would die with it, so while any is working Reload waits for them, or
-// stops them only when the person says so.
+// Reload never cuts off working helpers. A program's own sub agents live inside its process and
+// would die with it, so while any is working Reload waits for them, or stops them only when somebody
+// says so. The same for a build or test through `director orchestration heavy`: it ends, and costs
+// time. Any other command may be a watch that never ends: it stops, and the new chat is told.
 import type { BoardIndex } from './board-index'
+import { isCommand } from './item-state'
 import type { Chat, View } from './shared'
 
-type Row = Pick<Chat, 'id' | 'parent' | 'observed' | 'state' | 'archived' | 'retired'>
+type Row = Pick<Chat, 'id' | 'parent' | 'observed' | 'state' | 'archived' | 'retired' | 'helper'>
 
 /** Everything that lives inside this session's own process: its sub agents, theirs, its tasks. */
 export function sessionHelpers<T extends Row>(nodes: T[], n: Pick<Chat, 'id'>): T[] {
@@ -43,6 +45,12 @@ export function openHelpers<T extends Row>(nodes: T[]): T[] {
 export function workingHelpers<T extends Row>(nodes: T[], n: Pick<Chat, 'id'>): T[] {
   return sessionHelpers(nodes, n).filter((x) => x.state === 'Working' && !x.archived && !x.retired)
 }
+
+/** What a Reload waits for. */
+export function holding<T extends Row>(nodes: T[], n: Pick<Chat, 'id' | 'step'>) {
+  return { helpers: workingHelpers(nodes, n).filter((x) => !isCommand(x)), step: n.step }
+}
+export const holds = ({ helpers, step }: ReturnType<typeof holding>) => !!helpers.length || !!step
 
 // A read batch has its own index object, so nothing here outlives the batch.
 const batches = new WeakMap<BoardIndex, Map<string, Chat[]>>()
@@ -91,8 +99,10 @@ export function batchWorkingHelpers(index: BoardIndex, n: Pick<Chat, 'id'>): Cha
   return working.get(n.id) ?? []
 }
 
-export const helpersText = (count: number) =>
-  `${count} helper${count === 1 ? ' is' : 's are'} still working`
+export const holdingText = ({ helpers, step }: ReturnType<typeof holding>) =>
+  helpers.length || !step
+    ? `${helpers.length} helper${helpers.length === 1 ? ' is' : 's are'} still working`
+    : `${step.name} is still ${step.waiting ? 'waiting for memory' : 'running'}`
 
 export function unsafe(n: Chat) {
   return (
@@ -152,32 +162,33 @@ export function reloadGate(
 ) {
   return {
     /**
-     * 'now' reloads at once and so stops the helpers; 'cancel' drops a pending wait; anything
-     * else reloads at once only when no helper is working, and otherwise waits for them.
+     * 'now' reloads at once and so stops what holds it; 'cancel' drops a pending wait; anything
+     * else reloads at once only when nothing holds it, and otherwise waits.
      */
     request(n: Chat, mode = '') {
       if (n.reloading) {
-        return { waiting: true, helpers: workingHelpers(view.board.nodes, n).length }
+        return { waiting: true, helpers: holding(view.board.nodes, n).helpers.length }
       }
       if (mode === 'cancel') {
         n.reloadWhenFree = undefined
         n.reloadAgain = undefined
         update()
-        return { waiting: false, helpers: workingHelpers(view.board.nodes, n).length }
+        return { waiting: false, helpers: holding(view.board.nodes, n).helpers.length }
       }
-      const helpers = workingHelpers(view.board.nodes, n).length
-      // Mid turn, or helpers at work that the person did not choose to stop: it waits, and says so.
-      if (unsafe(n) || busy(n) || (helpers && mode !== 'now')) {
+      const held = holding(view.board.nodes, n)
+      const helpers = held.helpers.length
+      // Mid turn, or work that nobody chose to stop: it waits, and says so.
+      if (unsafe(n) || busy(n) || (holds(held) && mode !== 'now')) {
         n.reloadWhenFree = mode === 'now' ? 'now' : true
         n.reloadError = undefined
         update()
-        return { waiting: true, helpers }
+        return { waiting: true, helpers, ...(held.step && { step: held.step.name }) }
       }
       n.reloadWhenFree = undefined
       reload(n, mode === 'now')
       return { waiting: false, helpers }
     },
-    /** Called on the app's regular sweep: reload the sessions whose helpers have all finished. */
+    /** Called on the app's regular sweep: reload the sessions that nothing holds any more. */
     tick() {
       for (const n of view.board.nodes) {
         if (!n.reloadWhenFree) {
@@ -197,7 +208,7 @@ export function reloadGate(
         }
         // 'now' was the person's choice to stop the helpers: only the turn itself is waited for.
         if (
-          (n.reloadWhenFree !== 'now' && workingHelpers(view.board.nodes, n).length) ||
+          (n.reloadWhenFree !== 'now' && holds(holding(view.board.nodes, n))) ||
           unsafe(n) ||
           busy(n)
         ) {

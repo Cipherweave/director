@@ -161,7 +161,8 @@ export const help = {
     'Every manager- command also works for a helper, and takes --id instead of --name.',
     'The Director can control any agent under it. Managers can control their own helpers.',
     'Pause closes the program and keeps its chat. Stop also clears unread messages for a manager. Remove takes an agent off the map and keeps its saved chat and checklist.',
-    'Add --force yes to stop or remove an agent while it is working.'
+    'Add --force yes to stop or remove an agent while it is working.',
+    'Reload waits for helpers of the chat itself and for its heavy build or test; --force yes stops them. Other commands it left running end, and the new chat is told which.'
   ]
 }
 export function guidance(op: string, error: unknown) {
