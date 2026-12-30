@@ -1,8 +1,10 @@
 import { candidateStart, replacement } from './handover-start'
+import { fact } from './fact-line'
 import { startsAs } from './program-options'
 import { randomUUID } from 'node:crypto'
+import { join } from 'node:path'
 import { roleFor } from '../shared/agent-map/roles'
-import { roleText } from './runtime'
+import { providerPath, roleText } from './runtime'
 import { provider, type Event } from './provider'
 import type { Chat, View } from './shared'
 import { interrupted, unsafe, workingHelpers } from './reload-wait'
@@ -11,9 +13,12 @@ import { newChat } from './worktime'
 import { properties } from './stream'
 import { callerMark } from './heavy-owner'
 import { record } from './handover-record'
+import { bindEarlier, CLOSED, dropEarlier, notAttached } from './earlier-chat'
 import { noteTaker, WORKING_AGAIN } from './handover-during'
 import { answer, duties, sameWords, handoverFailed as failed, type Notes } from './readback'
 
+/** So long the new chat may take to read its notes: a Codex first opens its tools (codex-submit.ts). */
+const ANSWER_MS = 300000
 type Client = ReturnType<typeof provider>
 export type Host = {
   swaps: Map<string, (reason?: string) => void>
@@ -58,6 +63,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     finish()
     launch?.cancel()
     fresh?.stop()
+    void dropEarlier(host.root, next)
     // Pressed with another model it is not asked again: that choice belongs to its own dialog.
     if (reason === WORKING_AGAIN && !options) {
       interrupted(n, began)
@@ -88,13 +94,14 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
       update()
       const check = await record(view, n, host.root, next, notes, role, options?.model)
       if (!active()) {
-        return
+        // Cancelled while they were written.
+        return void dropEarlier(host.root, next)
       }
       if (busy() || original !== n.conversation) {
         return cancel(original === n.conversation ? WORKING_AGAIN : 'The chat changed.')
       }
       clearTimeout(timer)
-      timer = setTimeout(() => cancel('The new chat did not answer.'), 180000)
+      timer = setTimeout(() => cancel('The new chat did not answer.'), ANSWER_MS)
       const candidate = replacement(n, next, options)
       // Terminal callbacks keep their node reference for the life of the process.
       const target = new Proxy(candidate, {
@@ -191,6 +198,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           return
         }
         const before = { ...n }
+        const left = n.session
         const preference = view.preference
         Object.assign(n, options, newChat(n), {
           session: next,
@@ -238,7 +246,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         clients.set(n.id, fresh)
         current!.stop()
         host.release(n)
-        host.deliver(n)
+        void goOn(left, check.names)
       }
       launch = candidateStart(
         view,
@@ -250,7 +258,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           candidate.coming = undefined
           n.reloading = 'Checking the handover'
           clearTimeout(timer)
-          timer = setTimeout(() => cancel('The new chat did not answer.'), 180000)
+          timer = setTimeout(() => cancel('The new chat did not answer.'), ANSWER_MS)
           candidate.address = startsAs(candidate)
           fresh = provider(
             folder,
@@ -272,6 +280,21 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     } catch {
       cancel('Could not save the handover or start the program.')
     }
+  }
+  /** One line of fact for the new chat, so that it goes on. Before every message that waits. */
+  async function goOn(left: string | undefined, names: string[]) {
+    void dropEarlier(host.root, left)
+    if (n.depth < 2) {
+      // Without this the next reload starts from this chat's own words only.
+      await bindEarlier(host.root, next, n.conversation).catch(() => undefined)
+      const missing = await notAttached(n, folder, names).catch(() => names)
+      const lost = missing.length
+        ? ` Not all of your earlier chat came with the notes. It stands in: ${missing.map((x) => providerPath(folder, join(host.root, x))).join(', ')}`
+        : ''
+      const text = `${CLOSED}${lost}`
+      fact(n, text)
+    }
+    host.deliver(n)
   }
   const slow = () => cancel('The old chat did not finish the handover.')
   swaps.set(n.id, cancel)

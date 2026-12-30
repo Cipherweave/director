@@ -8,6 +8,7 @@ import { subIdentity } from './sub-identity'
 import { subagents, shellCalls } from './observed'
 import { jobs } from './observed-jobs'
 import { calls as commandCalls } from './calls'
+import { noteRunning } from './earlier-chat'
 import type { Chat } from './shared'
 import type { Event } from './provider'
 
@@ -103,6 +104,7 @@ export function programObserver(
           receive({ native: frame })
         }
       } else if (name === 'Stop') {
+        noteRunning(f.session_id, f.running)
         void readModel(f)
       } else if (name === 'PreToolUse') {
         sub.note(f)

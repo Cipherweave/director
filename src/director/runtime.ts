@@ -143,7 +143,7 @@ export function internalFolder(folder: string) {
   )
 }
 export const guestHome = () => mapped.home
-function ubuntu(folder: string, args: string[], token?: string) {
+function ubuntu(folder: string, args: string[], token?: string, extra: NodeJS.ProcessEnv = {}) {
   const guestFolder = linuxFolder(folder)
   return {
     program: join(env.SystemRoot!, 'System32/wsl.exe'),
@@ -159,13 +159,18 @@ function ubuntu(folder: string, args: string[], token?: string) {
     ]),
     env: {
       ...privateEnv(token),
+      ...extra,
       DIRECTOR_WINDOWS: cli,
       DIRECTOR_GUEST: join(bin, 'ubuntu/director'),
       DIRECTOR_FOLDER: guestFolder ?? folder,
       DIRECTOR_DATA: root,
       // The owner of a chat relays its hooks (hook-relay.ts): no Windows program per hook.
       DIRECTOR_HOOK_RELAY: '1',
-      WSLENV: `DIRECTOR_WINDOWS/up:DIRECTOR_GUEST/up:DIRECTOR_FOLDER/${guestFolder ? 'u' : 'up'}:DIRECTOR_DATA/up:DIRECTOR_SOCKET:DIRECTOR_CALLER:DIRECTOR_HOOK_RELAY`
+      WSLENV: `DIRECTOR_WINDOWS/up:DIRECTOR_GUEST/up:DIRECTOR_FOLDER/${guestFolder ? 'u' : 'up'}:DIRECTOR_DATA/up:DIRECTOR_SOCKET:DIRECTOR_CALLER:DIRECTOR_HOOK_RELAY${Object.keys(
+        extra
+      )
+        .map((key) => `:${key}/u`)
+        .join('')}`
     }
   }
 }
@@ -239,22 +244,48 @@ export function probe(token: string, folder: string) {
     env: portable ? privateEnv(token) : { ...env, DIRECTOR_CALLER: token, DIRECTOR_SOCKET: socket }
   }
 }
+/**
+ * Claude asks whether an old, long chat goes on from a summary or in full, and the agent stands there
+ * until somebody presses Enter in its terminal. Above these two limits it does not ask and opens the
+ * whole chat. Seen in the real program (2.1.358), not in its documentation: try it again with each
+ * new Claude. A limit the person has set themself stays.
+ */
+const wholeChat = Object.fromEntries(
+  ['CLAUDE_CODE_RESUME_THRESHOLD_MINUTES', 'CLAUDE_CODE_RESUME_TOKEN_THRESHOLD']
+    .filter((name) => !process.env[name])
+    .map((name) => [name, '1000000000'])
+)
 export function launchProgram(
   folder: string,
   agent: Program,
   args: readonly string[],
   mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
   token?: string,
-  check = false
+  check = false,
+  continueTurn = false
 ) {
   if (internalFolder(folder)) {
     throw new Error('Choose a project folder outside Director.')
   }
+  const claudeChat = agent === 'claude' && (mode === 'interactive' || mode === 'session')
+  const continuationEnv: NodeJS.ProcessEnv =
+    claudeChat && args.includes('--resume')
+      ? {
+          ...wholeChat,
+          ...(continueTurn && {
+            CLAUDE_CODE_RESUME_INTERRUPTED_TURN: '1',
+            CLAUDE_CODE_RESUME_SHOWS_CUT_OFF_CALLS: '1'
+          })
+        }
+      : {}
   if (!portable) {
-    return launchStaged(folder, agent, args, mode, token, socket)
+    return launchStaged(folder, agent, args, mode, token, socket, continuationEnv)
   }
   if (guest(folder)) {
-    return spawnProcess({ ...ubuntu(folder, [mode, agent, ...args], token), stdio: 'pipe' })
+    return spawnProcess({
+      ...ubuntu(folder, [mode, agent, ...args], token, continuationEnv),
+      stdio: 'pipe'
+    })
   }
   const target = targets.get(agent)
   if (!target) {
@@ -266,6 +297,7 @@ export function launchProgram(
     cwd: folder,
     env: {
       ...(target.env ?? privateEnv()),
+      ...continuationEnv,
       DIRECTOR_CALLER: token,
       // The helper keeps the list of open chats there: one program per chat.
       DIRECTOR_DATA: root,

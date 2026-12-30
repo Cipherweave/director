@@ -1,3 +1,4 @@
+import { finishActivity } from './manager-finish'
 import { job } from './job-marks'
 import { lifetime, MAKING } from './program-lifetime'
 import { register } from './hook-channel'
@@ -10,6 +11,7 @@ import { createInterface } from 'node:readline'
 import { StringDecoder } from 'node:string_decoder'
 import { closeTerminal, launchProgram } from './runtime'
 import { statusContext } from './usage'
+import { longPrompt } from './earlier-chat'
 import { terminalContent } from './upload'
 import { options } from './program-options'
 import {
@@ -46,7 +48,8 @@ export function program(
   receive: (e: Event) => void,
   resume?: string,
   settings?: () => View['settings'],
-  autoReview?: boolean
+  autoReview?: boolean,
+  continueTurn = false
 ) {
   const [token, screen, id] = [randomUUID(), randomUUID(), resume || randomUUID()]
   const claude = node.agent === 'claude'
@@ -73,7 +76,8 @@ export function program(
     options(node, id, folder, resume, autoReview),
     'interactive',
     token,
-    !!node.nativeCheck
+    !!node.nativeCheck,
+    continueTurn
   )
   let began = Date.now()
   child.once('spawn', () => {
@@ -101,6 +105,7 @@ export function program(
       // At its prompt, and only the still screen said so: no hook announced the end of the turn.
       if (event.screenState === 'ready') {
         node.broken = guard.unsaid() || undefined
+        if (node.broken) finishActivity(node, 'Interrupt')
       } else if (event.screenState === 'busy') {
         node.broken = undefined
       }
@@ -223,6 +228,10 @@ export function program(
     if (!conversation && name !== 'SessionStart') {
       return
     }
+    if (!f.agent_id) {
+      finishActivity(node, f.hook_event_name, f.prompt)
+    }
+    if (f.hook_event_name === 'Interrupt') return
     connected(f, receive)
     if (name === 'StatusLine') {
       return statusContext(node.agent, f, receive)
@@ -279,8 +288,18 @@ export function program(
     } else if (name === 'UserPromptSubmit') {
       // Claude says it as soon as it takes the words in: at work the turn it is on goes on.
       const during = !!turn && node.agent === 'claude' && guard.busy()
+      // Codex says only here what went in: a text too long for the hook is read from its file.
+      const ours = f.prompt_omitted && guard.sending()
+      const long = ours ? await longPrompt(node, folder, f, ours).catch(() => undefined) : undefined
+      if (closed) {
+        return
+      }
       if (node.reloading) {
-        receive({ received: f.prompt ?? '' })
+        void (
+          f.prompt_omitted && !long
+            ? longPrompt(node, folder, f)
+            : Promise.resolve(long ?? f.prompt)
+        ).then((words) => !closed && receive({ received: words ?? '' }))
       }
       const taken = f.prompt ? [f.prompt] : []
       if (during) {
@@ -292,7 +311,7 @@ export function program(
       }
       await asked.heard(f, guard.entered, another)
       // Ours is still on its way: a prompt without its words was another.
-      guard.event(another ? 'OthersPrompt' : name, f.prompt ?? (node.outgoing && ''))
+      guard.event(another ? 'OthersPrompt' : name, long ?? f.prompt ?? (node.outgoing && ''))
       if (during && !closed) {
         // No state changed that would ask for the next one of several.
         receive({})
@@ -425,6 +444,7 @@ export function program(
       const input = terminalContent(text, files, folder, node.agent === 'claude')
       guard.ask(input.text, input.images)
     },
+    canWake: guard.canWake,
     retry: guard.retry,
     readLimits: async () => false,
     identify: tracking.identify,

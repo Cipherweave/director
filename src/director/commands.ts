@@ -157,6 +157,7 @@ export const help = {
     'Write to it again with the command of Codex itself: codex queue --thread ID --message "text". team --name "Name" shows the ID as thread.',
     'After an interruption look at the helper before sending again.',
     'worker-resume opens a paused helper or one that has yet to start. A start that does not fit is refused with the reason.',
+    'heavy -- starts a build or a test at once, at low priority. It waits only when that does not fit into the free memory, says so, and starts by itself.',
     'Every manager- command also works for a helper, and takes --id instead of --name.',
     'The Director can control any agent under it. Managers can control their own helpers.',
     'Pause closes the program and keeps its chat. Stop also clears unread messages for a manager. Remove takes an agent off the map and keeps its saved chat and checklist.',

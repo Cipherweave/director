@@ -11,6 +11,7 @@ export function Outgoing({ node, terminal }: { node: Chat; terminal: () => void 
     <>
       {node.outgoing && (
         <div className="user">
+          {node.outgoing.from !== 'You' && <strong>{node.outgoing.from}</strong>}
           <Files files={node.outgoing.files} />
           <div>{node.outgoing.text}</div>
           <small role="status">

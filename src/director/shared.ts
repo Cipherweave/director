@@ -52,6 +52,7 @@ export type Chat = AgentNode & {
     at?: number
     /** Where it was typed: its row stands behind that. */
     in?: Place
+    fact?: true
   }
   /** Taken in by Claude and not read yet, as far as its saved chat showed (unread.ts). */
   unread?: (NonNullable<Chat['queued']>[number] & { prompt: string; early?: boolean })[]
@@ -71,6 +72,8 @@ export type Chat = AgentNode & {
      * person sends it, with its button.
      */
     stays?: 'unsent' | 'unsure'
+    /** The app's own line of fact for any chat (fact-line.ts), not a reminder for a manager. */
+    fact?: true
   }[]
   reported?: { model?: string; effort?: string }
   /** The last answer of its last finished turn, and which of its parents have read of it. */
@@ -88,6 +91,7 @@ export type Chat = AgentNode & {
   askedAt?: number
   /** When the person last typed in its message box. */
   typedAt?: number
+  draftPending?: boolean
   /** The person chose exactly this older model: it does not move up with its family. */
   exact?: boolean
   /** What a manager was started to do, in full. */
@@ -96,6 +100,8 @@ export type Chat = AgentNode & {
   first?: { text: string; at: number; told?: boolean }
   /** Its last turn ended on this, not on its work. */
   trouble?: string
+  /** A manager that went on three times without doing anything and rests with begun rows left. */
+  unfinished?: boolean
   /** When its program last ended by itself and was opened again. */
   reopened?: number
   /** A helper's job: open until it says itself that it is finished. */
@@ -135,8 +141,8 @@ export type Chat = AgentNode & {
   coming?: 'waits' | 'opens' | 'queued'
   /** Its last turn ended with no word from its program: the person pressed Escape, or it broke off. */
   broken?: boolean
-  /** The app closed while it was in the middle of a turn. */
-  cut?: boolean
+  /** The app closed while it was in the middle of a turn, or while it asked the person something. */
+  cut?: boolean | 'question'
   workingItem?: string
   messages: {
     at?: number
@@ -319,6 +325,7 @@ const LIVE = [
   'address',
   'step',
   'typedAt',
+  'draftPending',
   'askedAt',
   'connectors'
 ] as const satisfies (keyof Chat)[]

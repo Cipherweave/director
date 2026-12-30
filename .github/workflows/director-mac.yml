@@ -52,6 +52,8 @@ jobs:
           node-version: 24
       - run: npm install --global pnpm@12.18.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
+      # Two tests load Electron. Fetched here: a failed download is repeated and is not a red test.
+      - run: for i in 1 2 3 4; do node node_modules/electron/install.js && exit 0; sleep $((i * 15)); done; exit 1
       - name: Director's own unit tests
         run: pnpm exec vitest run --config config/agent-map/vitest.config.mjs
 

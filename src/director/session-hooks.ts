@@ -1,7 +1,9 @@
+import { finishActivity } from './manager-finish'
 import type { Chat, View } from './shared'
 import { register, remember } from './program-events'
 import { hookFile, nativeInfo } from './native-launch'
-import { HOOK, hookOf } from './program-options'
+import { claudeHooks, HOOK } from './program-options'
+import { checklistManager } from './checklist-context'
 import { windows } from './runtime'
 import { childSession, programObserver } from './program-observe'
 import type { Event } from './frame'
@@ -31,9 +33,14 @@ function contextArgs(node: Chat, folder: string) {
   if (flags && !flags.has('--settings')) {
     return []
   }
-  const hooks = Object.fromEntries(names.map((k) => [k, hookOf()]))
+  const hooks = claudeHooks(names, node)
   const settings = JSON.stringify({ hooks })
-  return ['--settings', native ? hookFile(settings, false, true) : settings]
+  return [
+    '--settings',
+    native
+      ? hookFile(settings, false, true, checklistManager(node) ? node.id : undefined)
+      : settings
+  ]
 }
 
 export function sessionArgs(
@@ -78,6 +85,10 @@ export function sessionHooks(
     if (conversation && f.session_id !== conversation && !child) {
       return
     }
+    if (!f.agent_id) {
+      finishActivity(node, f.hook_event_name, f.prompt)
+    }
+    if (f.hook_event_name === 'Interrupt') return
     if (!remember(node, f) || f.hook_event_name === 'SessionStart') {
       return
     }

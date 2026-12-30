@@ -209,7 +209,7 @@ export function itemMark(board: Board, area: MapArea, item: MapCheck): ItemMark 
   if (item.failed) {
     return 'failed'
   }
-  if (item.state === 'doing' && item.waits) {
+  if (!item.ready && item.state === 'doing' && item.waits) {
     const who = waitFor(board, item.waits)
     if (who === 'person') {
       return 'asks'

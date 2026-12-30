@@ -46,7 +46,7 @@ describe('the last change on a row', () => {
     ana.state = 'Idle'
     t.pass(8000)
     expect(last(t.c)).toEqual(['Ana', 'stopped working'])
-    expect(t.facts()).toMatchObject({ now: '' })
+    expect(t.facts()).toBeUndefined()
     ana.state = 'Working'
     t.pass(8000)
     expect(last(t.c)).toEqual(['Ana', 'came back'])
@@ -88,7 +88,7 @@ describe('the last change on a row', () => {
     t.pass(8000)
     expect(t.c.last).toEqual(before)
     expect(last(other)).toEqual(['Ana', 'started'])
-    expect(t.facts()).toMatchObject({ now: '' })
+    expect(t.facts()).toBeUndefined()
   })
   it('counts helpers the program started itself, also codex exec, and no plain command', () => {
     const t = team()
@@ -132,7 +132,7 @@ it('after a restart it is right again: cut off when the app closed, then back', 
   expect(c.last).toEqual({ who: 'Ana', what: 'was interrupted', at: closed })
   t.pass(10000, saved)
   expect(c.last).toEqual({ who: 'Ana', what: 'was interrupted', at: closed })
-  expect(t.facts(saved)).toMatchObject({ now: '' })
+  expect(t.facts(saved)).toBeUndefined()
   ana.state = 'Working'
   t.pass(8000, saved)
   expect(last(c)).toEqual(['Ana', 'came back'])

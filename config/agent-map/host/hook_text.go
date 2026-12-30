@@ -30,8 +30,43 @@ func hookData(event map[string]any, raw any) ([]byte, error) {
 	return json.Marshal(event)
 }
 
+// goesOn is what runs on in Claude after its turn: its own programs and timers
+// (code.claude.com/docs/en/hooks, "Stop input"). A reloaded chat is told what ended with the old one.
+func goesOn(raw map[string]any) []map[string]string {
+	list := []map[string]string{}
+	add := func(key, kind, name, text, other string) {
+		rows, _ := raw[key].([]any)
+		for _, r := range rows {
+			row, _ := r.(map[string]any)
+			value := atMost(row[text], 400)
+			if value == "" {
+				value = atMost(row[other], 400)
+			}
+			if title := atMost(row[name], 200); len(list) < 24 && title+value != "" {
+				list = append(list, map[string]string{"kind": kind, "name": title, "text": value})
+			}
+		}
+	}
+	add("background_tasks", "program", "description", "command", "type")
+	add("session_crons", "timer", "schedule", "prompt", "id")
+	return list
+}
+
+func atMost(value any, most int) string {
+	text, _ := value.(string)
+	if r := []rune(text); len(r) > most {
+		return string(r[:most]) + "…"
+	}
+	return text
+}
+
 func hookFields(raw map[string]any) map[string]any {
 	event := map[string]any{}
+	if raw["hook_event_name"] == "Stop" {
+		if tasks, ok := raw["background_tasks"].([]any); ok {
+			event["background_count"] = len(tasks)
+		}
+	}
 	if raw["director_at"] != nil {
 		event["at"] = raw["director_at"]
 	}
@@ -72,6 +107,11 @@ func hookFields(raw map[string]any) map[string]any {
 	// Too long to go along: the app reads it in the saved chat, and knows it by its length.
 	if value, ok := raw["last_assistant_message"].(string); ok && len(value) > 16000 {
 		event["answer_bytes"] = len(value)
+	}
+	if raw["hook_event_name"] == "Stop" {
+		if list := goesOn(raw); len(list) > 0 {
+			event["running"] = list
+		}
 	}
 	// Why a turn failed (usage limit, sign in). The error of a tool is its output: it stays out.
 	if value, ok := raw["error"].(string); ok && raw["hook_event_name"] == "StopFailure" && len(value) <= 64 {

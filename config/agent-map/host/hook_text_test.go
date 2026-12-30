@@ -56,3 +56,16 @@ func TestLongPromptThatNobodyTypedSaysSo(t *testing.T) {
 		}
 	}
 }
+
+func TestStopBackgroundCount(t *testing.T) {
+	got := hookFields(map[string]any{
+		"hook_event_name": "Stop",
+		"background_tasks": []any{
+			map[string]any{"type": "shell", "command": "private"},
+			map[string]any{"type": "monitor", "command": "private"},
+		},
+	})
+	if got["background_count"] != 2 || got["background_tasks"] != nil {
+		t.Fatalf("Stop must carry a count only: %v", got)
+	}
+}

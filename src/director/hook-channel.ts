@@ -72,6 +72,11 @@ export function register(token: string, read: Read) {
 
 /** Hands one event on. It never says anything back. */
 export function signal(token: string | undefined, raw: string): undefined {
+  void dispatchHook(token, raw)
+}
+
+/** Lets a caller observe when an immediately dispatched hook has been handled. */
+export function dispatchHook(token: string | undefined, raw: string): Promise<void> | undefined {
   const channel = token && channels.get(token)
   if (!channel) {
     return
@@ -90,6 +95,6 @@ export function signal(token: string | undefined, raw: string): undefined {
     return
   }
   if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(frame?.session_id)) {
-    void channel(frame)
+    return channel(frame)
   }
 }

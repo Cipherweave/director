@@ -98,12 +98,37 @@ export function itemOwner(board: Board, area: MapArea, item: MapCheck) {
   })
 }
 
+function indexReadyRow(board: Board, n: Chat) {
+  return boardIndex(board)
+    .rowsByAgent.get(n.id)
+    ?.some(
+      (row) =>
+        row.id === n.workingItem && row.ready && row.state === 'doing' && row.assignee === n.id
+    )
+}
+
+export function helperOnRow(board: Board, manager: Chat, item: MapCheck) {
+  return readBoardFacts(board, () =>
+    [...new Set([item.assignee, ...(item.given ?? [])])]
+      .map((id) => alive(board, id))
+      .filter(
+        (n): n is Chat =>
+          !!n &&
+          n !== manager &&
+          !isCommand(n) &&
+          under(board, n, manager.id) &&
+          (rowOn(board, n) === item.id || (!!item.ready && n.workingItem === item.id)) &&
+          onIt(board, n)
+      )
+  )
+}
+
 /**
  * A helper given several rows is on one at a time: the one it was last put on or marked. Saved
  * without that, or that row finished: one of its unfinished rows, one in progress before others.
  */
 function rowOn(board: Board, n: Chat) {
-  if ((n.kept || !n.parent) && n.workingItem !== undefined) {
+  if (n.workingItem !== undefined && (n.kept || !n.parent || indexReadyRow(board, n))) {
     return n.workingItem
   }
   const index = boardIndex(board)
@@ -201,6 +226,14 @@ export function currentRow(board: Board, n: Chat): MapCheck | undefined {
  */
 export function workersOf(board: Board, area: MapArea, item: MapCheck): Chat[] {
   return readBoardFacts(board, () => {
+    if (item.ready && item.state === 'doing') {
+      const worker = alive(board, item.assignee)
+      return worker &&
+        (worker.workingItem ?? rowOn(board, worker)) === item.id &&
+        onIt(board, worker)
+        ? [worker]
+        : []
+    }
     if (itemMark(board, area, item) !== 'doing') {
       return []
     }
@@ -273,7 +306,7 @@ export function itemMark(board: Board, area: MapArea, item: MapCheck): ItemMark 
       if (item.failed) {
         return 'failed'
       }
-      if (item.state === 'doing' && item.waits) {
+      if (!item.ready && item.state === 'doing' && item.waits) {
         const who = waitFor(board, item.waits)
         if (who === 'person') {
           return 'asks'

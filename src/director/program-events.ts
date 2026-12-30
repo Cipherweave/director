@@ -4,6 +4,7 @@ import { basename, join, sep } from 'node:path'
 import { guestHome, terminalHome, windows, portable } from './runtime'
 import { ubuntuShare } from './ubuntu'
 import type { Chat } from './shared'
+import type { Running } from './earlier-chat'
 import { observe } from './usage'
 import type { Event } from './provider'
 import { toolStart } from './activity'
@@ -27,6 +28,8 @@ export type Hook = {
   rate_limits?: Partial<
     Record<'five_hour' | 'seven_day', { used_percentage: number; resets_at: number }>
   >
+  /** Stop only, of Claude: the programs and timers that go on after the turn. */
+  running?: Running[]
   prompt?: string
   prompt_omitted?: boolean
   /** Its words were too long for the hook, and they are another agent's or the app's. */

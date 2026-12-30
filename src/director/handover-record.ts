@@ -6,6 +6,7 @@ import { basePath } from './program-events'
 import { buildHandover } from './handover-data'
 import { agentJson } from './quoted'
 import { conversation } from './transcript-turns'
+import { earlierChat, ended, wordsBefore, writeEarlier } from './earlier-chat'
 import { progressText } from './progress-note'
 import { assignments, duties, reloadNote, reloadText, sameWords, type Notes } from './readback'
 import type { Chat, View } from './shared'
@@ -70,7 +71,16 @@ export async function record(
   })
   const asks = (rows: typeof all) =>
     rows.findLast((t) => ![n.name, 'Director app'].includes(t.from) && !reloadText(t.text))?.text
+  const above = view.board.nodes.find((x) => x.id === n.parent)?.name
+  // Of the Director and its managers: what a helper needs stands in its task.
+  const talk =
+    n.depth < 2
+      ? await earlierChat(n, folder, above, await wordsBefore(root, n)).catch(() => undefined)
+      : undefined
+  const earlier = talk && (await writeEarlier(talk, root, next, n, folder))
   const check = reloadNote(facts, notes, {
+    earlier,
+    ended: ended(n),
     file: providerPath(folder, file),
     history: providerPath(folder, history),
     request: asks(chat) ?? asks(turns),
@@ -78,10 +88,12 @@ export async function record(
     role,
     page: await rolePage(folder)
   })
-  await retryFile(() =>
-    writeFile(history, agentJson({ turns, checklist: view.board.areas }), settings)
-  )
+  await retryFile(() => writeFile(history, agentJson({ turns }), settings))
   await retryFile(() => writeFile(file, agentJson({ ...payload, facts, notes }), settings))
   const given = duty(facts)
-  return { ...check, unchanged: () => isDeepStrictEqual(given, duty(assignments(view.board, n))) }
+  return {
+    ...check,
+    names: earlier?.names ?? [],
+    unchanged: () => isDeepStrictEqual(given, duty(assignments(view.board, n)))
+  }
 }

@@ -16,26 +16,33 @@ import (
 
 // How a step ends: killed, told to stop, or with something left behind.
 
-// Whoever of the three is killed, all it started ends, also what had left its group, and the next starts.
-func TestAKilledHolderFreesItsTurn(t *testing.T) {
-	for who, kill := range map[string]func(*exec.Cmd){
-		"the waiting program": func(c *exec.Cmd) { c.Process.Kill() },
-		"its keeper":          func(c *exec.Cmd) { syscall.Kill(children(c.Process.Pid)[0], syscall.SIGKILL) },
-		"its group":           func(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGKILL) },
+// Whoever of the three is killed, all it started ends, also what had left its group, and its row leaves.
+func TestAKilledStepLeavesNothing(t *testing.T) {
+	for who, kill := range map[string]func(*exec.Cmd) error{
+		"the waiting program": func(c *exec.Cmd) error { return c.Process.Kill() },
+		"its keeper": func(c *exec.Cmd) error {
+			for _, pid := range children(c.Process.Pid) {
+				args := arguments(pid)
+				if len(args) > 1 && args[1] == "--heavy-run" {
+					return syscall.Kill(pid, syscall.SIGKILL)
+				}
+			}
+			return fmt.Errorf("keeper for %d not found", c.Process.Pid)
+		},
+		"its group": func(c *exec.Cmd) error { return syscall.Kill(-c.Process.Pid, syscall.SIGKILL) },
 	} {
 		t.Run(who, func(t *testing.T) {
 			b := newBench(t)
 			first, _ := b.step(`trap "" TERM; ` + ownSession + ` sleep 301 & echo $! >> $LOG; sleep 302 & echo $! >> $LOG; echo ready >> $LOG; while :; do sleep 0.1; done`)
 			b.until("the first runs", b.logged("ready"))
-			next, _ := b.step("echo next >> $LOG")
 			pids := strings.Fields(b.read())[:2]
-			kill(first)
-			killed := time.Now()
-			if got := code(next); got != 0 {
-				t.Error("the next gave", got)
+			if err := kill(first); err != nil {
+				t.Fatal(err)
 			}
+			killed := time.Now()
+			b.until("its row is gone", func() bool { return len((&queue{dir: b.dir}).steps(false)) == 0 })
 			if d := time.Since(killed); d > 3*time.Second {
-				t.Error("the next ran only after", d)
+				t.Error("its row left only after", d)
 			}
 			first.Wait()
 			for _, s := range pids {

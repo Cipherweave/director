@@ -8,7 +8,8 @@ export function launchStaged(
   args: readonly string[],
   mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
   token?: string,
-  socket?: string
+  socket?: string,
+  extra: NodeJS.ProcessEnv = {}
 ) {
   const env = process.env
   const root = env.DIRECTOR_MAP_ROOT!
@@ -34,6 +35,7 @@ export function launchStaged(
     cwd: folder,
     env: {
       ...env,
+      ...extra,
       DIRECTOR_CALLER: token,
       DIRECTOR_SOCKET: socket,
       DIRECTOR_DATA: root,

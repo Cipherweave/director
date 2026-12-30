@@ -13,7 +13,7 @@ import { WorkingSign } from './WorkingSign'
 import { useState, useEffect, useRef, type ReactNode } from 'react'
 import { ArrowDown, ArrowUp, Square } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { command, send, message } from './client'
+import { command, send, message, report } from './client'
 import type { Chat, View } from './shared'
 import { Logo, Messages } from './Messages'
 export { Logo }
@@ -60,6 +60,15 @@ export function Conversation({
   const [error, fail] = useState('')
   const [continuing, resume] = useState('')
   useEffect(() => fail(''), [node.id, draft])
+  const hasDraft = !!draft
+  useEffect(() => {
+    void command({
+      action: 'typing',
+      id: node.id,
+      run: view.board.run,
+      text: hasDraft ? 'present' : 'empty'
+    }).catch(report)
+  }, [hasDraft, node.id, view.board.run])
   async function proceed(action: string) {
     resume(action)
     try {

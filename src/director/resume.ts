@@ -1,10 +1,17 @@
 // The person continues one chat. At app startup, comeback.ts brings back saved chats.
 import { statSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
-import type { Chat } from './shared'
+import type { Chat, Stored } from './shared'
 
 export type Host = {
-  launch: (n: Chat, text: string, returning?: boolean) => void
+  launch: (
+    n: Chat,
+    text: string,
+    returning?: boolean,
+    files?: Stored[],
+    force?: boolean,
+    continueTurn?: boolean
+  ) => void
 }
 
 /** Everything the app paused in a tab, whoever it belongs to. */
@@ -21,8 +28,8 @@ export const canContinue = (n: Chat) =>
   !n.retired &&
   !n.helper
 
-/** Opens one paused session again, with its own chat. Nothing is typed into it: it rests until somebody writes. */
-export function resume(n: Chat, host: Host) {
+/** Opens a paused session with its saved chat. Only startup after a build change can continue a turn. */
+export function resume(n: Chat, host: Host, continueTurn = false) {
   if (!canContinue(n)) {
     return false
   }
@@ -39,7 +46,7 @@ export function resume(n: Chat, host: Host) {
     return true
   }
   // First: one that cannot start keeps its place.
-  host.launch(n, '', true)
+  host.launch(n, '', true, undefined, undefined, continueTurn)
   n.held = n.cut = undefined
   n.restored = false
   if (n.coming === 'waits') {
@@ -78,11 +85,11 @@ export function uncovers(n: Chat, update: () => void) {
 }
 
 /** Wakes a list, one after the other. One that cannot start says why and the rest go on. */
-export function wake(list: Chat[], host: Host, update: () => void) {
+export function wake(list: Chat[], host: Host, update: () => void, continueTurn = false) {
   let count = 0
   for (const n of list) {
     try {
-      count += resume(n, host) ? 1 : 0
+      count += resume(n, host, continueTurn) ? 1 : 0
     } catch (err) {
       const line = err instanceof Error ? err.message : 'Could not continue.'
       Object.assign(n, { state: 'Paused', line, coming: undefined })

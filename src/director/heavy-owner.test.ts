@@ -43,14 +43,14 @@ describe('a heavy step nobody waits for', () => {
     expect(n.step).toBeUndefined()
     expect(teamList(board, d)).toMatchObject([{ state: 'at prompt', doing: 'Ready' }])
   })
-  it('is no running test while it waits for its turn', () => {
+  it('is no running test while it waits for memory', () => {
     const n = helper('Water')
     const { board, d } = world(n)
     noteHeavy([row('2', 'Water', { waiting: true })], now, 40)
     look(board.nodes)
     expect([stepWords(n)?.state, shownMark(n)]).toEqual(['Queued', 'idle'])
     expect(teamList(board, d)).toMatchObject([
-      { state: 'queued', doing: 'Waiting for a turn: npm test' }
+      { state: 'queued', doing: 'Waits for free memory: npm test' }
     ])
   })
   it('changes no word of an agent that works, is paused or asks', () => {

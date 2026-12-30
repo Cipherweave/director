@@ -1,3 +1,4 @@
+import { finishActivity, mayWake, wakeManagers } from './manager-finish'
 import { job } from './job-marks'
 import { nativeEvents, releaseChildren } from './native'
 import { endPartial, reflect, output, settle, properties } from './stream'
@@ -17,6 +18,7 @@ import { executor } from './session-commands'
 import { unsentStart, enqueue, mustWait, nextQueued, plainWords, typedNow } from './queue'
 import { turnAnswer } from './answer'
 import { typable } from './terminal-dialog'
+import { APP, cutOff, dropFacts } from './fact-line'
 import { untagged } from './quoted'
 import { toTask } from './starts'
 import { reopen, turnEnded } from './task'
@@ -25,7 +27,8 @@ import { reconnector } from './reconnect'
 import { newChat } from './worktime'
 export { root }
 type Client = ReturnType<typeof provider>
-type Next = { words?: string }
+type Next = { words?: string; fact?: true }
+const wakeAuthor = APP
 export { makeChat } from './workers'
 export function sessions(
   view: View,
@@ -41,12 +44,13 @@ export function sessions(
   const swaps = new Map<string, (reason?: string) => void>()
   /** `helpers`: where to look for what lives inside it; whoever closes many looks once for all. */
   function close(n: Chat, helpers?: Chat[]) {
+    discardWakes(n, true)
     cancelStart(n)
     n.deferred = unsentStart(n)
     releaseChildren(view, n, update, helpers)
     Object.assign(n, { screen: undefined, ready: false, address: undefined, connectors: undefined })
     if (n.outgoing && !n.deferred) {
-      n.queued = backInQueue(n)
+      if (n.outgoing.from !== wakeAuthor) n.queued = backInQueue(n)
       n.outgoing = undefined
     }
     settle(n, true)
@@ -67,6 +71,7 @@ export function sessions(
     if (duringReload(n, e, swaps, preparing, view, update)) {
       return
     }
+    if (e.interrupted || e.failure || e.trouble) discardWakes(n)
     if (e.conversation) {
       n.conversation = e.conversation
     }
@@ -111,9 +116,10 @@ export function sessions(
     }
     if (e.failure) {
       const busy = n.state === 'Working' || !!n.outgoing || !!n.question
+      const cut = cutOff(n, busy)
       close(n)
       n.end = Date.now()
-      n.cut ||= busy
+      n.cut ||= cut
       if (!reconnect.took(n, e, busy)) {
         recordEnd(n, e.failure, n.end)
       }
@@ -126,10 +132,34 @@ export function sessions(
     launch,
     update
   })
+  function discardWakes(n: Chat, over = false) {
+    finishActivity(n, 'Interrupt')
+    dropFacts(n, over)
+    if (n.queued?.some((q) => q.from === wakeAuthor)) {
+      n.queued = n.queued.filter((q) => q.from !== wakeAuthor)
+    }
+  }
+  /** Its prompt stands there, empty, and nobody is typing: the app's own line may go in. */
+  function promptFree(n: Chat) {
+    const session = clients.get(n.id)
+    return (
+      !!session &&
+      (n.state === 'Idle' || n.state === 'Done') &&
+      !n.deferred &&
+      !n.draftPending &&
+      !n.writing &&
+      !(n.typedAt && Date.now() - n.typedAt < 15_000) &&
+      (!n.interactive || ('canWake' in session && session.canWake()))
+    )
+  }
+  const wakePromptFree = (n: Chat) => mayWake(n) && promptFree(n)
   const deliver = (n: Chat) => {
     nextQueued(
       n,
-      () => !clients.has(n.id) || mustWait(n, swaps.has(n.id)),
+      (q) =>
+        !clients.has(n.id) ||
+        mustWait(n, swaps.has(n.id)) ||
+        (q.from === wakeAuthor && !(q.fact ? promptFree(n) : wakePromptFree(n))),
       (q) => say(n, q.text, q.from, q.files, q)
     )
   }
@@ -175,6 +205,9 @@ export function sessions(
     if (n.interactive) {
       const at = Date.now()
       n.outgoing = { text: text.replace(/\r\n?/g, '\n'), from, files, at }
+      if (q?.fact) {
+        n.outgoing.fact = true
+      }
       if (words !== text) {
         n.outgoing.words = words
       }
@@ -221,6 +254,21 @@ export function sessions(
     (id) => swaps.has(id),
     (n) => reloader(n)
   )
+  function wake() {
+    for (const n of view.board.nodes) {
+      if (n.queued?.some((q) => q.from === wakeAuthor && !q.stays)) deliver(n)
+    }
+    wakeManagers(
+      view.board,
+      (n) => wakePromptFree(n) && !n.queued?.length && !mustWait(n, swaps.has(n.id)),
+      (n, line) => {
+        enqueue(n, line, wakeAuthor)
+        deliver(n)
+        update()
+        return true
+      }
+    )
+  }
   const execute = executor(
     view,
     clients,
@@ -238,6 +286,7 @@ export function sessions(
     launch,
     say,
     deliver,
+    wake,
     answer,
     reload: (n: Chat, options?: View['preference'], stop = false) =>
       reload(

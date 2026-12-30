@@ -9,6 +9,7 @@ import { queuedReason, sideOf } from './capacity'
 import { scheduleStart } from './start-queue'
 import { provider, type Event } from './provider'
 import { callerMark } from './heavy-owner'
+import { fact, UPDATED } from './fact-line'
 import { tell, type Chat, type Stored, type View } from './shared'
 import { newChat } from './worktime'
 
@@ -20,7 +21,14 @@ export function launcher(
   receive: (node: Chat, event: Event) => void,
   update: () => void
 ) {
-  function launch(n: Chat, text: string, returning = false, files: Stored[] = [], force = false) {
+  function launch(
+    n: Chat,
+    text: string,
+    returning = false,
+    files: Stored[] = [],
+    force = false,
+    continueTurn = false
+  ) {
     verify(cli)
     if (!view.available.includes(n.agent)) {
       throw new Error('Program unavailable. Check your programs in Connect.')
@@ -34,7 +42,7 @@ export function launcher(
       check: async () =>
         force || view.settings?.force ? '' : queuedReason(request.returning, view, n),
       start: () => {
-        const client = open(n, request)
+        const client = open(n, request, continueTurn)
         if (n.interactive || n.agent !== 'codex') {
           n.deferred = undefined
         }
@@ -48,7 +56,7 @@ export function launcher(
       update
     })
   }
-  function open(n: Chat, request: NonNullable<Chat['deferred']>) {
+  function open(n: Chat, request: NonNullable<Chat['deferred']>, continueTurn: boolean) {
     const { text, returning, files } = request
     n.coming = undefined
     const folder = n.folder || view.folder
@@ -104,8 +112,12 @@ export function launcher(
       resume,
       files,
       () => view.settings,
-      view.settings?.codexAutoReview
+      view.settings?.codexAutoReview,
+      continueTurn && !!resume
     )
+    if (continueTurn && resume && n.agent === 'codex') {
+      fact(n, UPDATED)
+    }
     n.screen = client.screen
     n.ready = false
     n.address = startsAs(n)

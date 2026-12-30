@@ -10,14 +10,14 @@ import (
 	"time"
 )
 
-// Heavy steps (a build, a long test, a window) run side by side while memory carries them: `director orchestration heavy -- <command>`.
-// It needs no running app. Who waits and who runs is in a folder of the user (heavy_queue.go), what
-// may run at the same time is decided in heavy_fit.go. The command keeps its input, output and exit code.
+// A heavy step (a build, a long test, a window) starts at once, at low priority, as many side by side as fit:
+// `director orchestration heavy -- <command>`. It needs no running app. Who runs is in a folder of the user
+// (heavy_queue.go). Only one that does not fit into the free memory waits, until it does (heavy_fit.go). The command keeps its input, output and exit code.
 
 const heavyUse = `Use: director orchestration heavy -- <command>
 Several commands at once: director orchestration heavy -- bash -c "npm ci && npm run build"`
 
-// turnMark tells a heavy step inside another one that it already has its turn.
+// turnMark tells a heavy step inside another one that it is a part of it.
 const turnMark = "DIRECTOR_HEAVY_TURN"
 
 func heavy(args []string) int {
@@ -26,7 +26,6 @@ func heavy(args []string) int {
 		return 2
 	}
 	args = args[1:]
-	// Looked up before waiting, so that a wrong name does not wait for its turn first.
 	path, err := exec.LookPath(args[0])
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
@@ -38,7 +37,7 @@ func heavy(args []string) int {
 	}
 	q, err := join(args)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "This step could not be put in the queue, so it starts now:", err)
+		fmt.Fprintln(os.Stderr, "This step could not be put in the list, but it starts:", err)
 		return runStep(path, args, nil, stepLimit(readRoom()))
 	}
 	if q.inside(os.Getenv(turnMark)) {
@@ -53,43 +52,40 @@ func heavy(args []string) int {
 	return code
 }
 
-// wait returns when it is this step's turn, and says its place each time that changes.
+// The first number of Windows may take so long. After that a step does not wait for it.
+const hears = 2 * time.Second
+
+// wait writes this step down as running as soon as it fits: at once, or it says what it waits for and looks
+// four times a second.
 func (q *queue) wait() {
-	queued, told := time.Now(), ""
-	var free time.Time
+	since, waits := time.Now(), false
 	for {
 		now := readRoom()
-		var v verdict
-		looked := q.locked(func() {
-			q.lookAround(q.sizes(), now.total)
-			now.large, now.careful = q.large, q.careful
-			all := q.steps(true)
-			if running(all) > 0 {
-				free = time.Time{}
-			} else if free.IsZero() {
-				free = time.Now()
+		where, free := "", uint64(0)
+		if now.windows == nil || !now.windows.at.IsZero() || time.Since(since) > hears {
+			looked := q.locked(func() {
+				now = readRoom()
+				q.lookAround(q.sizes(), now.total)
+				if where, free = shortOf(q.me, q.steps(true), now, time.Now()); where == "" {
+					q.me.Began = time.Now().Unix()
+					q.me.Limit = stepLimit(now)
+					q.write()
+				}
+			})
+			// If the list is unavailable, use the room this step can see.
+			if !looked {
+				where, free = now.lacks(q.me.asks(now.total))
 			}
-			alone := time.Duration(0)
-			if !free.IsZero() {
-				alone = time.Since(free)
+			if where == "" {
+				if waits {
+					fmt.Fprintf(os.Stderr, "Started after waiting %s.\n", spell(time.Since(since)))
+				}
+				return
 			}
-			if v = turn(q.me, all, now, alone); v.start {
-				q.me.Began = time.Now().Unix()
-				q.me.Limit = stepLimit(now)
-				q.write()
+			if !waits {
+				waits = true
+				fmt.Fprintf(os.Stderr, "Waiting for memory: this needs about %s, %s has %s free. It starts by itself as soon as it fits.\n", gb(q.me.asks(now.total)), where, gb(free))
 			}
-		})
-		if looked && v.start {
-			if told != "" {
-				fmt.Fprintf(os.Stderr, "Started after waiting %s.\n", spell(time.Since(queued)))
-			}
-			return
-		}
-		// A new line only when something changed: an agent pays for every line it reads. And none while the
-		// line to Windows is only being opened.
-		if looked && v.key != told && !(now.silent() && time.Since(queued) < mute) {
-			told = v.key
-			fmt.Fprintln(os.Stderr, v.text)
 		}
 		time.Sleep(250 * time.Millisecond)
 	}

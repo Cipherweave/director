@@ -1,15 +1,9 @@
 /* Checklist marks. All are 16 by 16 in one column and differ by shape: an empty box, a turning ring,
-   a half filled box
-   (started, nobody on it), a question mark (waits for the person), a box with a solid core (finished), a tick (done). */
+   an empty ring (started, nobody on it; nothing dark inside, a filled part was read as a tick), a question mark (waits for the person), a box with a solid core (finished), a tick (done). */
 .am-chk[data-started='true'] {
+  border-width: 1.5px;
+  border-radius: 50%;
   border-color: color-mix(in srgb, var(--foreground) 62%, var(--background));
-}
-.am-chk[data-started='true']::before {
-  content: '';
-  width: 10px;
-  height: 10px;
-  clip-path: polygon(0 0, 0 100%, 100% 100%);
-  background: color-mix(in srgb, var(--foreground) 82%, var(--background));
 }
 .am-chk[data-ready='true'] {
   border-color: color-mix(in srgb, var(--foreground) 62%, var(--background));

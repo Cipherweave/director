@@ -168,3 +168,47 @@ it('leaves an unexpected program exit paused until the person continues that cha
   expect(fake.starts[1].resume).toBe(conversation)
   host.close(n)
 })
+
+it('puts a manager wake on its chat queue and delivers it when its prompt is clear', () => {
+  const director = node('Director', null)
+  const manager = node('Garden', director.id, { state: 'Idle', interactive: false })
+  const dependency = { id: 'soil', text: 'Check soil', state: 'open', revision: 0 }
+  const job = { id: 'seed', text: 'Plant seeds', state: 'doing', after: dependency.id, revision: 0 }
+  const view = {
+    board: {
+      nodes: [director, manager],
+      areas: [{ id: 'garden', name: 'Garden', manager: manager.id, checks: [dependency, job] }],
+      run: 'r'
+    },
+    folder: '/demo',
+    quotas: {}
+  } as unknown as View
+  const host = sessions(view, () => undefined)
+  const ask = vi.fn().mockImplementationOnce(() => {
+    throw new Error('Prompt changed')
+  })
+  host.clients.set(manager.id, { ask } as unknown as NonNullable<
+    ReturnType<typeof host.clients.get>
+  >)
+  host.wake()
+  dependency.state = 'done'
+  host.wake()
+  const line = 'The wait of your row "Plant seeds" is over: the row "Check soil" is done.'
+  expect(manager.queued).toEqual([{ text: line, from: 'Director app', at: Date.now() }])
+
+  manager.draftPending = true
+  host.deliver(manager)
+  manager.draftPending = false
+  manager.question = true
+  host.deliver(manager)
+  manager.question = false
+  manager.state = 'Working'
+  host.deliver(manager)
+  expect(ask).toHaveBeenCalledTimes(1)
+
+  manager.state = 'Idle'
+  host.deliver(manager)
+  expect(ask).toHaveBeenCalledTimes(2)
+  expect(ask).toHaveBeenLastCalledWith(line, [])
+  expect(manager.queued).toEqual([])
+})

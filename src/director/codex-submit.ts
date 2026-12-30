@@ -8,6 +8,11 @@ const maxSizeWaitMs = 10000
 const maxDrawMs = 1000
 /** And so long until it shows what was typed. */
 const maxEchoMs = 60000
+/**
+ * And so long after Enter until its turn is told. Measured on a busy computer: Codex opens its tools first
+ * and took over a minute. Its words are in by then, so giving up would only end a good start.
+ */
+const maxTurnMs = 180000
 
 /** The box is made no higher, and no wider. */
 const MOST_ROWS = 600
@@ -162,7 +167,10 @@ export function codexSubmission(
       const left = !!promptEcho(parser.solid(), '')
       if (draft?.entered && allowed() && (left || ours())) {
         record(`${left ? 'left the box' : 'still in the box'}, its turn has not begun`)
-        timeout = setTimeout(() => fail('no UserPromptSubmit in 60 seconds', false), 50000)
+        timeout = setTimeout(
+          () => fail('no UserPromptSubmit in 3 minutes', false),
+          maxTurnMs - 10000
+        )
         // The box was read for the last time: a new size takes nothing away any more.
         draft.slow = true
         if (waiting) {
@@ -312,7 +320,8 @@ export function codexSubmission(
         bracketed: parser.paste()
       }
       arm()
-      if (!text.includes('\n') && !text.endsWith('\\') && Buffer.byteLength(text) <= 48) {
+      // Only a command: its menu opens around the box, so there is no echo to wait for.
+      if (/^\/\S*$/.test(text)) {
         draft.typed = text
         // In one burst Codex reads the Enter as part of a paste and only adds a row.
         draft.entered = true
@@ -391,6 +400,8 @@ export function codexSubmission(
     /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
     failed: () => (draft?.failed ? { ours: ours(), sent: draft.entered } : undefined),
     active: () => !!draft,
+    /** Whether these are the words that are on their way. */
+    ours: (text: string) => draft?.text === text,
     dialog: () => !!draft && !echo(parser.text()) && !!terminalDialog(parser.text(), false)
   }
 }

@@ -38,7 +38,7 @@ export const squeeze = (text: string) =>
 export const sameWords = (a: string, b: string) => squeeze(a) === squeeze(b)
 /** What Director itself typed for a reload, today and in earlier versions: never an ask. */
 export const reloadText = (text: string) =>
-  /^\s*(?:You were just reloaded\. Here are your notes:|Director is about to reload this chat\.|Director reload (?:check|verification)\.|Read this handover from )/.test(
+  /^\s*(?:The reload is finished\. The old chat is closed\.|You were just reloaded\. Here are your notes:|Director is about to reload this chat\.|Director reload (?:check|verification)\.|Read this handover from )/.test(
     unpasted(text)
   )
 /** Director's own request for notes, the first or the second one. */
@@ -172,8 +172,12 @@ export function reloadNote(
   facts: ReturnType<typeof assignments>,
   notes: Notes,
   more: {
+    /** The earlier chat in this message: what is in it, and its files or its words. */
+    earlier?: { about: string; text: string }
     file: string
+    /** Of a chat without it: where its last part stands. */
     history: string
+    ended?: string[]
     request?: string
     progress?: string
     role?: string
@@ -225,8 +229,18 @@ export function reloadNote(
       ...list('Rules from the person', notes.rules.map(flat)),
       ...list('Where you were', more.progress ? [short(more.progress, most * 2)] : []),
       ...list('Last request', more.request ? [short(more.request, most * 2)] : []),
-      `Saved notes in full: ${more.file}\nThe whole earlier chat: ${more.history}`,
-      `Do no work yet and wait for the next message. Reply with only this line: ${READY}`
+      ...list(
+        'Ended with the old chat',
+        (more.ended ?? []).map((x) => short(x, most))
+      ),
+      ...(more.earlier
+        ? [
+            `Your earlier chat comes with this message. ${more.earlier.about}\nSaved notes in full: ${more.file}`
+          ]
+        : [
+            `Saved notes in full: ${more.file}\nThe last part of the earlier chat: ${more.history}`
+          ]),
+      `Do no work yet: the old chat is still open. Reply with only this line: ${READY}`
     ].join('\n\n')
   const prompt = [
     [6000, 1500],
@@ -240,7 +254,9 @@ export function reloadNote(
     throw new Error('Too much work to hand over.')
   }
   return {
-    prompt,
+    prompt: more.earlier
+      ? prompt.replace(/\n\n(?=Do no work yet)/, () => `\n\n${more.earlier!.text}\n\n`)
+      : prompt,
     /** The asked line stands at the very end of the note: without the end nobody can say it. */
     matches(text: string) {
       const lines = text.split('\n').map(bare).filter(Boolean)

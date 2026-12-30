@@ -34,8 +34,8 @@ export type AgentNode = {
   attached?: boolean
   /** Why it ended before its work was finished, in words. */
   stopped?: string
-  /** Its own heavy step (a build, a test) that goes on, or waits for its turn, without it. */
-  step?: { name: string; waiting: boolean }
+  /** Its own heavy step (a build, a test) that goes on, or waits for memory, without it, and since when it waits. */
+  step?: { name: string; waiting: boolean; since?: number }
   /** Queued, or resting by the app: what it waits for, in words. */
   waitsFor?: string
   /** The same in two or three words, for the row. With it the row's dot is empty: it does not work. */
@@ -102,6 +102,8 @@ export type MapCheck = {
   paused?: boolean
   /** When its progress line was written: a line older than the work says so. */
   said?: number
+  /** The agent or person who wrote the progress line. */
+  saidBy?: string
   /** Its helpers as last seen, at work or not, and the last change among them (row-facts.ts). */
   people?: Record<string, { on: boolean; name: string }>
   last?: {

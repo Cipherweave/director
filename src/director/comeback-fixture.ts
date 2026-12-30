@@ -3,6 +3,7 @@ type Start = {
   id: string
   prompt: string
   resume?: string
+  continueTurn?: boolean
   receive: (e: object) => void
   stop: () => void
 }
@@ -39,11 +40,15 @@ vi.mock('./provider', () => ({
     n: { id: string },
     prompt: string,
     receive: Start['receive'],
-    resume: string | undefined
+    resume: string | undefined,
+    _files: unknown,
+    _settings: unknown,
+    _autoReview: unknown,
+    continueTurn?: boolean
   ) => {
     let closed: (() => void) | undefined
     const stop = vi.fn(() => closed?.())
-    fake.starts.push({ id: n.id, prompt, resume, receive, stop })
+    fake.starts.push({ id: n.id, prompt, resume, continueTurn, receive, stop })
     return {
       token: n.id,
       screen: `screen-${fake.starts.length}`,
@@ -52,6 +57,7 @@ vi.mock('./provider', () => ({
         output()
       },
       stop,
+      canWake: () => true,
       ask: (text: string) => fake.asked.push(`${n.id}: ${text}`)
     }
   }

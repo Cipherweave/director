@@ -60,9 +60,16 @@ describe('an agent that waits looks different from one that works, and says why'
       line
     ])
   })
-  it('for its turn in the line of heavy steps, also with the command open', () => {
-    const step = { name: 'npm test', waiting: true }
-    const said = ['idle', 'Waits for its turn', 'Waiting for a turn: npm test']
+  it('for the memory of its heavy step, since when, also with the command open just now', () => {
+    const since = new Date(2026, 11, 30, 12, 31).getTime()
+    const step = { name: 'npm test', waiting: true, since }
+    const said = [
+      'idle',
+      'Waits for memory',
+      expect.stringMatching(/^Waits for free memory: npm test, since 12:31/)
+    ]
+    const now = running('Run the tests', 'director heavy -- npm test', 100)
+    expect(says({ step, ...now })).toEqual(said)
     expect(says({ step })).toEqual(said)
     expect(says({ step, ...running('Run the tests', 'director heavy -- npm test') })).toEqual(said)
     // It works on something else meanwhile.

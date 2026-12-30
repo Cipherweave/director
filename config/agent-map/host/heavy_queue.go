@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-// The queue is a folder: one file per step, locked by its owner for as long as that lives. The
+// The list is a folder: one file per step, locked by its owner for as long as that lives. The
 // system lets go of a lock when a program ends, however it ends, so a killed step leaves by itself
 // and nothing is left after a crash or a restart.
 
@@ -24,7 +24,7 @@ type step struct {
 	Name    string `json:"name"`
 	Project string `json:"project"`
 	origin
-	// Unix seconds; 0 while it waits.
+	// Unix seconds; 0 while it waits for memory.
 	Began int64 `json:"began"`
 	// What it will take: the largest of its last runs, or what is usual here while it is not Known.
 	Need  uint64 `json:"need"`
@@ -45,9 +45,8 @@ type queue struct {
 	file     *os.File
 	me       step
 	waits    watch
-	// What steps never measured count as here, and may turn out to be (sizesHere).
-	usual, large uint64
-	careful      bool
+	// What steps never measured count as here (usualHere).
+	usual uint64
 	// It went over its limit.
 	cut bool
 }
@@ -60,7 +59,7 @@ func queueFolder() (string, error) {
 	return filepath.Join(cache, "director-heavy"), err
 }
 
-// join puts this command at the end of the queue.
+// join puts this command into the list.
 func join(args []string) (*queue, error) {
 	dir, err := queueFolder()
 	if err == nil {
@@ -109,7 +108,7 @@ func (q *queue) lookAround(all map[string]size, total uint64) {
 	for _, s := range all {
 		most = append(most, s.most())
 	}
-	q.usual, q.large, q.careful = sizesHere(most, total)
+	q.usual = usualHere(most, total)
 	if !q.me.Known {
 		q.me.Need = q.usual
 	}
@@ -173,7 +172,7 @@ func (q *queue) steps(clean bool) []step {
 			if !clean {
 				continue
 			}
-			// Somebody alive whose row cannot be read counts as running, so nothing starts beside it.
+			// Somebody alive whose row cannot be read counts as running.
 			s = step{Name: "another step", Began: time.Now().Unix(), Need: guess}
 			fmt.Sscanf(filepath.Base(name), "%d.step", &s.Place)
 		} else if !s.Known && q.usual > 0 {
@@ -331,7 +330,7 @@ func heavyRows() []map[string]any {
 	rows := []map[string]any{}
 	if dir, err := queueFolder(); err == nil {
 		for _, s := range (&queue{dir: dir}).steps(false) {
-			rows = append(rows, map[string]any{"id": fmt.Sprint(s.Place), "pid": s.PID, "name": s.Name, "project": s.Project, "owner": s.Owner, "waiting": s.Began == 0, "memory": s.Memory, "need": s.uses(time.Now())})
+			rows = append(rows, map[string]any{"id": fmt.Sprint(s.Place), "pid": s.PID, "name": s.Name, "project": s.Project, "owner": s.Owner, "waiting": s.Began == 0, "memory": s.Memory, "need": s.uses(time.Now()), "since": s.Place / int64(time.Millisecond)})
 		}
 	}
 	return rows

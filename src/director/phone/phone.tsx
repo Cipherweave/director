@@ -53,7 +53,9 @@ function Team({ view, pick }: { view: PhoneView; pick: (id: string) => void }) {
     </ul>
   )
 }
+/** A row is its sign and its name. A tap shows where it stands, a second one closes it. */
 function List({ view }: { view: PhoneView }) {
+  const [open, show] = useState('')
   const some = view.list.filter((a) => a.items.length || a.done)
   if (!some.length) {
     return <p className="empty">The checklist is empty.</p>
@@ -68,11 +70,22 @@ function List({ view }: { view: PhoneView }) {
       <ul className="items">
         {area.items.map((c) => (
           <li key={c.id}>
-            <Dot mark={c.mark} />
-            <span className="what">
-              {c.text}
-              <small>{[MARKS[c.mark], c.note].filter(Boolean).join(' · ')}</small>
-            </span>
+            <button
+              aria-label={`${c.text}. ${MARKS[c.mark]}`}
+              aria-expanded={open === c.id}
+              onClick={() => show(open === c.id ? '' : c.id)}
+            >
+              <Dot mark={c.mark} />
+              <span className="what">
+                {c.text}
+                {open === c.id && (
+                  <>
+                    <small>{[MARKS[c.mark], c.reason].filter(Boolean).join(' · ')}</small>
+                    {c.note && <small className="item-note">{c.note}</small>}
+                  </>
+                )}
+              </span>
+            </button>
           </li>
         ))}
       </ul>

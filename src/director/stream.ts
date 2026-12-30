@@ -1,3 +1,4 @@
+import { told } from './fact-line'
 import { typable } from './terminal-dialog'
 import { observeHealth } from './health'
 import { step } from './activity'
@@ -35,6 +36,9 @@ export function reflect(view: View, n: Chat, e: Event) {
       reopen(n)
     }
     add(n, text, sent ? draft.from : 'You')
+    if (sent) {
+      told(n, draft)
+    }
     if (draft && n.agent === 'codex' && !sent) {
       tell(n, 'The program received different text. Check Terminal before continuing.')
     }
@@ -64,12 +68,13 @@ export function reflect(view: View, n: Chat, e: Event) {
     n.covered = e.covered || undefined
   }
   if (n.outgoing && (e.local || e.lost)) {
-    const { text, from, files, words } = n.outgoing
+    const { text, from, files, words, fact } = n.outgoing
     if (e.lost === 'once') {
       // Nothing is lost: it waits again, before every later message.
-      n.queued = [{ text, from, files, words, at: Date.now() }, ...(n.queued ?? [])]
+      n.queued = [{ text, from, files, words, at: Date.now(), fact }, ...(n.queued ?? [])]
     } else {
       add(n, text, from)
+      told(n, n.outgoing)
       if (files?.length) {
         n.messages.at(-1)!.files = files
       }

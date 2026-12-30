@@ -302,3 +302,26 @@ describe('the Mac part', () => {
     expect(source(file)).not.toMatch(/\bmac\b|darwin/)
   })
 })
+
+it('adds the waited checklist and Stop hooks to Claude managers in both launch modes', () => {
+  const expected = {
+    hooks: [{ type: 'command', command: `${RUN} rows`, timeout: 1 }]
+  }
+  for (const kept of [true, false]) {
+    const node = { ...chat('claude', 1), id: 'manager', parent: 'director', kept }
+    for (const args of [
+      options(node, 'ID', '/demo'),
+      sessionArgs(node, '/demo', undefined, true)
+    ]) {
+      const { hooks } = JSON.parse(args[args.indexOf('--settings') + 1])
+      for (const event of ['UserPromptSubmit', 'PostToolUse']) {
+        expect(hooks[event]).toEqual(kept ? [...hook, expected] : hook)
+      }
+      expect(hooks.Stop).toEqual(
+        kept
+          ? [...hook, { hooks: [{ type: 'command', command: `${RUN} finish`, timeout: 12 }] }]
+          : hook
+      )
+    }
+  }
+})

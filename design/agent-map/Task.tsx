@@ -7,7 +7,6 @@ import { picked } from './press'
 
 export type RowFacts = {
   now: string
-  last?: MapCheck['last']
   /** When the manager's line was written, once something happened after it. */
   old?: number
 }
@@ -18,21 +17,15 @@ const clock = (at: number) => {
     ? time
     : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`
 }
-/** What the app itself sees of a row, beside what its manager wrote. */
+/** What the app itself sees of a row. Only the window that a click opens shows it; the row stays its sign and its name. */
 export function Facts({ facts }: { facts?: RowFacts }) {
   if (!facts) {
     return null
   }
-  const { now, last, old } = facts
+  const { now, old } = facts
   return (
     <span className="am-facts">
       {now && <span data-fact="now">Works now: {now}</span>}
-      {last && (
-        <span data-fact="last">
-          {last.who} {last.what} {last.what === 'started' || last.what === 'came back' ? '' : 'at '}
-          {clock(last.at)}
-        </span>
-      )}
       {!!old && <span data-fact="old">Line not updated since {clock(old)}</span>}
     </span>
   )
@@ -42,6 +35,7 @@ export type TaskItem = MapCheck & {
   checker?: string
   stopped?: string
   waitsIn?: string
+  asksOnly?: boolean
   facts?: RowFacts
   when?: string
   isNew?: boolean
@@ -183,10 +177,7 @@ export function Task({
       }}
     >
       <Mark state={state} item={item} />
-      <span className="am-words">
-        <span className="am-text">{item.text}</span>
-        {state !== 'done' && <Facts facts={item.facts} />}
-      </span>
+      <span className="am-text">{item.text}</span>
       {item.isNew && <span className="am-new-tag">New</span>}
     </div>
   )

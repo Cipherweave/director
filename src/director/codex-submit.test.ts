@@ -225,13 +225,13 @@ it.each([
   parser.dispose()
 })
 
-// Measured with 0.180 on a busy computer: the words stand in the box 12 to 50 seconds after Enter.
+// Measured with 0.180 on a busy computer: its turn is told 12 to over 60 seconds after Enter.
 it.each([
   ['taken', ''],
   ['still in the box as we typed it', 'a short one']
 ])('after Enter a message that is %s waits for the slow turn, not for ever', async (_, left) => {
   const t = entered(left)
-  await vi.advanceTimersByTimeAsync(59000)
+  await vi.advanceTimersByTimeAsync(179000)
   expect(t.states).toEqual(['sending'])
   expect(t.enters()).toBe(1)
   await vi.advanceTimersByTimeAsync(3000)
@@ -268,9 +268,8 @@ function entered(left: string) {
   const parser = usageScreen()
   parser.resize(80, 24)
   const draw = (box: string) =>
-    parser.feed(
-      Buffer.from(`\x1b[?2004h\x1b[2J\x1b[20;1H› ${box}\r\n\r\n  ~/demo`),
-      () => undefined
+    parser.feed(Buffer.from(`\x1b[?2004h\x1b[2J\x1b[20;1H› ${box}\r\n\r\n  ~/demo`), () =>
+      submission.inspect()
     )
   const states: string[] = []
   let enters = 0
@@ -282,7 +281,8 @@ function entered(left: string) {
       draw(data === '\r' ? left : 'a short one')
     },
     () => true,
-    (state) => states.push(state),
+    // Said again at Enter: only a change counts here.
+    (state) => state !== states.at(-1) && states.push(state),
     () => undefined,
     () => undefined
   )
@@ -459,3 +459,32 @@ it('delivers thirty slow first starts through programScreen, three at a time, wh
     }
   }
 }, 90000)
+
+it('sends a short message only once Codex shows it, however late, and never in one burst', async () => {
+  const parser = usageScreen()
+  parser.resize(80, 24)
+  const draw = (box: string) =>
+    parser.feed(Buffer.from(`\x1b[?2004h\x1b[2J\x1b[20;1H› ${box}\r\n\r\n  ~/demo`), () =>
+      submission.inspect()
+    )
+  const sent: string[] = []
+  const submission = codexSubmission(
+    parser,
+    (frame) => void sent.push((frame as { data: string }).data),
+    () => true,
+    () => undefined,
+    () => undefined,
+    () => undefined
+  )
+  draw('')
+  await vi.advanceTimersByTimeAsync(50)
+  submission.start('a short one')
+  // Busy: it reads nothing for eight seconds. An Enter now would only add a row to the text.
+  await vi.advanceTimersByTimeAsync(8000)
+  expect(sent).toEqual(['\x1b[200~a short one\x1b[201~'])
+  draw('a short one')
+  await vi.advanceTimersByTimeAsync(400)
+  expect(sent).toEqual(['\x1b[200~a short one\x1b[201~', '\r'])
+  submission.clear()
+  parser.dispose()
+})

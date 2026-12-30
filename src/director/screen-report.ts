@@ -9,6 +9,7 @@ export function screenReport(
 ) {
   let state: Event['screenState']
   let last = ''
+  let question: string | undefined
   return {
     state: () => state,
     report(next: NonNullable<Event['screenState']>, reason: string, asks?: string) {
@@ -20,8 +21,9 @@ export function screenReport(
         record(decision)
         last = decision
       }
-      if (state !== next) {
+      if (state !== next || (asks && asks !== question)) {
         state = next
+        question = asks
         receive({ screenState: next, ...(asks ? { asks } : {}) })
       }
     }

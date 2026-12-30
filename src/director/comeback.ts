@@ -1,6 +1,5 @@
-// Opening the app brings every agent back with its own chat, whatever way the app ended. It sends
-// nothing: each rests until somebody writes to it. What the
-// person paused stays paused except for each tab’s Director. The shown Director comes first.
+// Opening the app brings agents back with their own chats. After a build change Claude can continue
+// interrupted work by itself, and Codex is told that it was cut off (fact-line.ts). What the person paused stays paused except for each tab’s Director.
 import { existsSync } from 'node:fs'
 import { capacityNow } from './capacity'
 import { discover, guest } from './runtime'
@@ -26,8 +25,16 @@ const real: Clock = {
   now: () => Date.now()
 }
 
+// Remember which turns were interrupted before the Director’s pause is cleared for reopening.
+const interrupted = new WeakSet<Chat>()
+
 /** Marks who comes back, at once: from the first picture on nobody reads "Paused". */
 export function expectAll(view: View) {
+  for (const n of view.board.nodes) {
+    if (n.cut && !n.held && (n.agent === 'claude' || n.cut !== 'question')) {
+      interrupted.add(n)
+    }
+  }
   const director = view.board.nodes[0]
   if (director && !director.parent && !director.archived && !director.removed) {
     // One whose first words never went in waits for the person (setup.ts).
@@ -109,13 +116,13 @@ export function comeback(
   shown: () => View | undefined,
   over: () => boolean = () => false,
   clock = real,
-  room: (codex: boolean) => Promise<string> = capacityNow
+  room: () => Promise<string> = capacityNow
 ) {
   let line: Promise<unknown> = Promise.resolve()
   async function space({ tab, n }: Entry) {
     const from = clock.now()
     while (!tab.view.settings?.force && waits(tab.view, n) && !over()) {
-      const why = await room(n.agent === 'codex')
+      const why = await room()
       if (!why || (why === 'reading' && clock.now() - from >= BLIND)) {
         return
       }
@@ -127,7 +134,7 @@ export function comeback(
       await clock.wait(LOOK)
     }
   }
-  async function bring(tabs: Tab[]) {
+  async function bring(tabs: Tab[], updated: boolean) {
     const ready = new Map<Tab, string>()
     let count = 0
     for (const entry of inOrder(tabs, shown())) {
@@ -157,7 +164,7 @@ export function comeback(
         update()
         continue
       }
-      count += wake([n], tab.host, update)
+      count += wake([n], tab.host, update, updated && interrupted.has(n))
       const from = clock.now()
       do {
         await clock.wait(BETWEEN)
@@ -174,7 +181,7 @@ export function comeback(
       record(updated ? 'started after an update' : 'started')
       tabs.forEach((tab) => (tab.view.build = now))
       const done = line.then(async () => {
-        const count = await bring(tabs)
+        const count = await bring(tabs, updated)
         record(`brought back ${count}`)
         if (count && updated && !over()) {
           tabs.forEach((tab) => (tab.view.setupNotice = updatedNote(count)))

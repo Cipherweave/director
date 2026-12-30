@@ -66,6 +66,7 @@ export type Frame = {
 } & Parameters<typeof observe>[1]
 
 export type Event = {
+  interrupted?: boolean
   submitted?: boolean
   native?: Frame
   connectors?: Chat['connectors']

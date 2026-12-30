@@ -178,3 +178,54 @@ func TestANumberFromBeforeThisStepIsNotHeard(t *testing.T) {
 		}
 	}
 }
+
+// One that does not fit says once what it needs and what is free, its row says that it waits and since when,
+// a small one passes it, one that is killed leaves, and it starts by itself as soon as it fits.
+func TestOnlyWhatDoesNotFitWaits(t *testing.T) {
+	if !inWindows() {
+		t.Skip("NOT TESTED: no Windows around this system")
+	}
+	b := newBench(t)
+	b.env = []string{"HOST_TEST_WINDOWS_FIT=1"}
+	windows := func(free string) {
+		os.WriteFile(filepath.Join(b.dir, "free"), []byte(free+"\n"), 0o600)
+		b.until("Windows says "+free, func() bool {
+			s, _ := os.ReadFile(filepath.Join(b.dir, "windows.line"))
+			return strings.HasPrefix(strings.TrimSpace(string(s)), free+" ")
+		})
+	}
+	hold := "until [ -e $LOG.end ]; do sleep 0.1; done"
+	b.known(hold, run1{1 << 20})
+	holds, _ := b.step(hold)
+	windows("800000000")
+	for _, name := range []string{"killed", "large"} {
+		b.known("echo "+name+" >> $LOG", run1{gib})
+	}
+	killed, _ := b.step("echo killed >> $LOG")
+	large, said := b.step("echo large >> $LOG")
+	b.known("echo small >> $LOG", run1{1 << 20})
+	small, _ := b.step("echo small >> $LOG")
+	if got := code(small); got != 0 || b.read() != "small\n" {
+		t.Errorf("the small one gave %d, ran: %q", got, b.read())
+	}
+	waiting := 0
+	for _, s := range (&queue{dir: b.dir}).steps(false) {
+		if s.Began == 0 && time.Since(time.Unix(0, s.Place)) < time.Minute {
+			waiting++
+		}
+	}
+	if waiting != 2 {
+		t.Errorf("%d wait", waiting)
+	}
+	killed.Process.Kill()
+	killed.Wait()
+	windows("9000000000")
+	if got := code(large); got != 0 || b.read() != "small\nlarge\n" {
+		t.Errorf("gave %d, ran: %q", got, b.read())
+	}
+	if s := said.String(); !strings.HasPrefix(s, "Waiting for memory: this needs about ") || !strings.Contains(s, " Windows has 0.7 GB free.") || !strings.Contains(s, "Started after waiting ") || strings.Count(s, "\n") != 2 {
+		t.Errorf("it said %q", s)
+	}
+	os.WriteFile(b.log+".end", nil, 0o600)
+	holds.Wait()
+}

@@ -512,10 +512,6 @@ html[data-welcome] body,
   overflow-wrap: anywhere;
 }
 /* What the app sees by itself: small and quiet. Only a line older than the work is marked. */
-.am-team .am-list .am-task .am-words {
-  flex: 1 1 auto;
-  min-width: 0;
-}
 .am-facts {
   display: flex;
   flex-wrap: wrap;

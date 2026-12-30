@@ -122,7 +122,8 @@ export function Queued({ node, give }: { node: Chat; give: (text: string) => voi
   const [editing, edit] = useState<{ at: number; text: string }>()
   // Only his own, and what stayed from before: that one nobody else would see.
   const list = (node.queued ?? []).filter((q) => q.from === 'You' || q.stays)
-  if (!list.length && !editing) {
+  const facts = (node.queued ?? []).filter((q) => q.fact)
+  if (!list.length && !facts.length && !editing) {
     return null
   }
   const hold = (at: number, yes: boolean) =>
@@ -176,6 +177,14 @@ export function Queued({ node, give }: { node: Chat; give: (text: string) => voi
   )
   return (
     <div className="queued">
+      {facts.map((q) => (
+        <div key={q.at} className="queued-row">
+          <span className="queued-text">
+            <small>{q.from} · waits to be sent</small>
+            <span>{q.text}</span>
+          </span>
+        </div>
+      ))}
       {list.map((q) => (
         <div key={q.at} className="queued-row">
           {editing?.at === q.at ? (

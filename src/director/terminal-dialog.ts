@@ -1,3 +1,5 @@
+import { RESUME_CHAT } from '../shared/agent-map/layers'
+
 const dialogs: [string, RegExp][] = [
   ['workspace trust (safety check)', /quick safety check:/i],
   ['workspace trust (repository)', /yes, i trust this repository/i],
@@ -49,9 +51,9 @@ export function terminalDialog(screen: string, claude = true) {
 }
 
 /**
- * Claude asks how to go on with an old, long chat ("This session is 9h 5m old and 300.5k tokens"),
- * and has no start option that answers it. The person does. The number of the choice its mark stands on, only when the
- * whole question is the last thing on the screen: a reply may quote it.
+ * Claude asks how to go on with an old, long chat ("This session is 9h 5m old and 300.5k tokens").
+ * The number of the choice its mark stands on, only when the whole question is the last thing on the
+ * screen: a reply may quote it.
  */
 export function oldChatChoice(screen: string) {
   const text = screen.replace(/\s+/g, ' ').trimEnd()
@@ -85,7 +87,7 @@ export function startQuestion(reason: string) {
     return 'Claude asks how its text should look, only the first time. Press Enter to keep the usual look; Claude may ask one or two more first-time questions the same way.'
   }
   if (reason === 'old chat') {
-    return 'Claude asks how to go on with this long chat: from a summary, or in full. Answer it in Terminal. “Don’t ask again” is Claude’s own way to end this question.'
+    return `${RESUME_CHAT} Choose whether to continue from a summary, or in full. Answer in Terminal, where you can also choose “Don’t ask again”.`
   }
   return reason === 'update'
     ? 'Codex asks about an update. Press 1 to update or 2 to skip.'

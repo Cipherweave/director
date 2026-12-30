@@ -68,8 +68,8 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
     "Start and closing: the place of the app's own socket."
   ],
   'src/director/stall-watch.ts': [
-    'access appendFile appendFile appendFile close copyFile cp exec exec execFile exists fsync lstat mkdir open read readFile readdir realpath rename rm spawn stat unlink write writeFile',
-    'The names it notes, none called here. The appends run in the watching thread, made to write while the main one stands still.'
+    'access appendFile appendFile appendFile close close close copyFile cp exec exec execFile exists fsync lstat mkdir open open open read readFile readdir realpath rename rm spawn stat unlink write writeFile',
+    'The names it notes, none called here. The appends and the one question to the drive run in the watching thread, while the main one stands still.'
   ],
   'src/director/state-journal.ts': [
     'Atomics.wait readFile',

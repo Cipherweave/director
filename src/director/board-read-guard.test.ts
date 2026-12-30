@@ -54,6 +54,7 @@ test('every exported indexed reader accepts a deeply frozen board without writin
     view,
     n,
     top: n,
+    manager: b.nodes[0],
     area,
     item,
     c: item,

@@ -61,7 +61,8 @@ it('opens a missing chat empty and keeps its old messages available in Director'
     undefined,
     [],
     expect.any(Function),
-    undefined
+    undefined,
+    false
   )
   expect(node.session).not.toBe('old-session')
   expect(node.messages).toEqual([
@@ -89,6 +90,7 @@ it('reopens a saved chat on the model shown in the row', () => {
     'saved-chat',
     [],
     expect.any(Function),
-    undefined
+    undefined,
+    false
   )
 })
