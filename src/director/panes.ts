@@ -22,7 +22,7 @@ export function large(big: string, v: typeof initial, tall: number) {
   }
   return out
 }
-export function usePanes() {
+export function usePanes(stripKey: string) {
   useLayoutEffect(() => {
     const main = document.querySelector('main')!
     const team = main.querySelector<HTMLElement>('.am-team')!
@@ -165,5 +165,5 @@ export function usePanes() {
       c.remove()
       delete document.body.dataset.drag
     }
-  }, [])
+  }, [stripKey])
 }

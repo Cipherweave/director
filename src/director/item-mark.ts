@@ -1,6 +1,7 @@
 import type { MapCheck } from '../shared/agent-map/types'
 import { givenTo, todo } from './item-state'
 import type { Board, Chat } from './shared'
+import { onHold } from './wait-for'
 
 export const doneRow = 'This row is done. Add a new row for the new part.'
 
@@ -42,6 +43,7 @@ export function mark(
       owner.health = { ...owner.health, reopened: (owner.health?.reopened ?? 0) + 1 }
     }
   }
+  const hold = !!n.parent && (!clearWait || failure) && state !== 'done' && onHold(board, item)
   const keepWait = item.ready && state !== 'done' && !failure
   const keepReady = item.ready && state !== 'done' && !failure && !ready
   item.proof = (state === 'done' && proof) || undefined
@@ -77,9 +79,9 @@ export function mark(
       release: ready ? release || item.release : undefined
     })
   // A wait is said again or it is over: its setter marking the item without it ends it.
-  const kept = !clearWait && item.waitsBy !== n.id ? item.waits : undefined
+  const kept = hold || (!clearWait && item.waitsBy !== n.id) ? item.waits : undefined
   item.waits =
-    state === 'doing' || keepWait
+    state === 'doing' || keepWait || hold
       ? waits || (keepWait && !clearWait ? item.waits : kept)
       : undefined
   item.waitsBy = item.waits ? (waits ? n.id : item.waitsBy) : undefined

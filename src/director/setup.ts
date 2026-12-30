@@ -212,6 +212,10 @@ export function rest(view: View) {
       }
       n.task.waits = undefined
     }
+    // Until 1.2 a manager that reported got a task like a helper. It has rows, no task.
+    if (n.kept) {
+      n.task = undefined
+    }
     // An order that never went in starts nothing by itself: the person continues this agent.
     const order = n.deferred?.text || n.deferred?.files.length || n.task?.waits
     if (!n.archived && order) {
@@ -231,7 +235,7 @@ export function rest(view: View) {
         const names = commands.get(n.id)
         if (
           names &&
-          n.state === 'Idle' &&
+          ['Idle', 'Working'].includes(n.state) &&
           !n.held &&
           !n.broken &&
           !n.escaped &&

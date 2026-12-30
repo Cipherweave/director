@@ -161,7 +161,7 @@ export function itemWords(
   if (mark === 'started') {
     const why =
       item.stopped ?? (item.waits && `${item.asksOnly ? 'Asks' : 'Waiting'}: ${item.waits}`)
-    return why ? `Started. ${why}` : 'Started'
+    return `Started${why ? `. ${why}` : ', nobody on it now'}`
   }
   if (mark !== 'open') {
     return {
@@ -170,7 +170,7 @@ export function itemWords(
         : 'Being worked on',
       confirm: `Installed, ${item.checker ?? 'owner'} confirms with proof`,
       asks: askWords(item),
-      ready: item.builtIn ? `Ready, built in ${item.builtIn}` : 'Ready',
+      ready: `Built${item.builtIn ? ` in ${item.builtIn}` : ''}, last check missing`,
       update: `In the next update${item.release && item.release !== 'next' ? ` (${item.release})` : ''}`,
       done: 'Done'
     }[mark]
@@ -196,12 +196,12 @@ export function itemCounts(marks: ItemMark[]) {
   return (
     [
       ['asks', 'for you'],
-      ['ready', 'ready'],
+      ['ready', 'last check'],
       ['confirm', 'to confirm'],
       ['update', 'in the next update'],
       ['doing', 'working'],
       ['failed', 'failed'],
-      ['started', 'started'],
+      ['started', 'nobody on it'],
       ['open', 'not started']
     ] as const
   )

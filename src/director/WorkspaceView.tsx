@@ -26,7 +26,8 @@ import { missingReading, type View } from './shared'
 import { RemoteState, RemoteDelay, notSeen } from './Remote'
 
 export function Workspace({ view, about }: { view: View; about: () => void }) {
-  usePanes()
+  const stripKey = view.remote ? view.board.run : ''
+  usePanes(stripKey)
   usePanelKeys()
   const chatZoom = zoomOf(usePanelPrefs(), 'chat') / 100
   const font = Math.round((view.settings?.font ?? 14) * chatZoom)
@@ -259,7 +260,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
         >
           <Strip
             // Each computer has readings of its own.
-            key={view.remote ? view.board.run : ''}
+            key={stripKey}
             unseen={unseen}
             now={now}
             onCapacity={capacity}

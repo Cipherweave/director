@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -90,8 +91,16 @@ func main() {
 	} else {
 		diagnostic("connect", err)
 	}
-	fmt.Fprintln(os.Stderr, "Director is not running or unavailable. Start this copy of Director.")
+	fmt.Fprintln(os.Stderr, unreachable(err))
 	os.Exit(1)
+}
+
+// unreachable tells a command that its shell may not reach the app from an app that is not open.
+func unreachable(err error) string {
+	if errors.Is(err, fs.ErrPermission) {
+		return "This shell may not reach Director: the sandbox of its program blocks it. Use the tool \"orchestration\" of director_session, with the same words as arguments."
+	}
+	return "Director is not running or unavailable. Start this copy of Director."
 }
 
 // tellRoom writes the free memory of this computer now, and again twice a second until its input ends: the
