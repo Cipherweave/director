@@ -1,3 +1,9 @@
+1.4.14
+
+- After a Reload a manager knows clearly more of its own earlier answers. Claude puts the same three sentences under every message from another agent; in a long chat they took up to half of the space. They are in the record once now.
+- What does not fit is not lost: the record names the file of the whole chat, and after several Reloads the files of up to 20 chats, and tells the agent to search there before it says that it does not know.
+- A chat that was at work when Director closed also hears which of its known background commands ended.
+
 1.4.13
 
 - After a Reload the Director and its managers also know their long answers. Before, answers longer than about 2,000 characters were left out, and nothing said so. What does not fit is counted and named.

@@ -231,7 +231,7 @@ export function rest(view: View) {
         const names = commands.get(n.id)
         if (
           names &&
-          n.state === 'Idle' &&
+          ['Idle', 'Working'].includes(n.state) &&
           !n.held &&
           !n.broken &&
           !n.escaped &&
