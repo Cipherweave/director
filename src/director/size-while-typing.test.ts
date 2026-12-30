@@ -55,8 +55,7 @@ async function shared(slow = 20) {
     },
     () => false,
     (reason) => reasons.push(reason),
-    'codex',
-    true
+    'codex'
   )
   const node = { id: key, screen: key, parent: 'd', messages: [] } as unknown as Chat
   const port = programPort(key, guard, screenTail(), node)

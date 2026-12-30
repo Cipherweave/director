@@ -4,6 +4,7 @@ import {
   useEffect,
   useId,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -22,11 +23,13 @@ import {
   rowFacts,
   rowMark,
   rowTime,
+  shownMark,
   stepWords,
-  withTasks,
   type RowMark
 } from '@/../../shared/agent-map/layers'
-import { called, taskWord } from '@/../../shared/agent-map/names'
+import { Scripts } from './Scripts'
+import { mapScripts } from '@/../../shared/agent-map/scripts'
+import { called } from '@/../../shared/agent-map/names'
 import { picked } from './press'
 import './branches.css'
 import './finished.css'
@@ -106,8 +109,10 @@ function Row({
   now,
   act,
   over,
-  recall
+  recall,
+  scripts
 }: {
+  scripts?: AgentNode[]
   over: Over
   cell: Place
   chosen: boolean
@@ -133,7 +138,7 @@ function Row({
     if (!mode || mode === 'undo') return
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        e.stopPropagation()
+        if (!document.querySelector('.map-scripts-list[data-state="open"]')) e.stopPropagation()
         setMode('')
       }
     }
@@ -188,12 +193,14 @@ function Row({
       <span className="map-time" title={node.stopped ?? node.waitsFor}>
         {node.stopped
           ? 'Stopped'
-          : node.state === 'Waiting'
-            ? 'Queued'
+          : node.waits
+            ? node.waits
             : mark === 'paused'
               ? 'Paused'
               : mark === 'asks'
-                ? 'Waiting'
+                ? node.state === 'Waiting for you'
+                  ? 'Waits for you'
+                  : 'Waiting'
                 : mark === 'failed'
                   ? 'Failed'
                   : step
@@ -271,7 +278,9 @@ function Row({
       data-level={level}
       data-leaving={cell.leaving || undefined}
       style={place(cell)}
-      onMouseEnter={(e) => over.enter(node.id, e.currentTarget)}
+      onMouseEnter={(e) => {
+        if (!(e.target as Element).closest('.map-scripts')) over.enter(node.id, e.currentTarget)
+      }}
       onMouseLeave={over.leave}
       onClick={(e) => {
         if (!picked(e)) act.select(node)
@@ -286,13 +295,11 @@ function Row({
     >
       <Branch cell={cell} />
       <span className="map-indent" />
-      <Mark
-        mark={step?.mark ?? mark}
-        says={node.stopped ?? (node.state === 'Waiting' ? 'Queued' : step?.state)}
-      />
+      <Mark mark={shownMark(node)} says={node.stopped ?? node.waits ?? step?.state} />
       <span className="map-logo">
         <Logo agent={node.agent} />
       </span>
+      {scripts && <Scripts scripts={scripts} closeRowHint={over.close} />}
       {mode === 'rename' ? (
         <input
           className="map-rename"
@@ -336,64 +343,21 @@ function Row({
     </div>
   )
 }
-/** Something an agent left running: a quiet row of its own, with nothing to press but a look. */
-function TaskRow({
-  cell,
-  now,
-  over,
-  press
-}: {
-  cell: Place
-  now: number
-  over: Over
-  press: () => void
-}) {
-  const { node, level } = cell,
-    more = node.agent === 'more',
-    worked = rowTime(node, now),
-    el = useRef<HTMLDivElement>(null)
+/** A summary of additional agents. */
+function MoreRow({ cell }: { cell: Place }) {
   return (
     <div
-      ref={el}
       className="map-row map-task"
-      data-mark={more ? 'more' : 'working'}
-      data-cell={node.id}
+      data-mark="more"
+      data-cell={cell.node.id}
       inert={cell.leaving}
       data-leaving={cell.leaving || undefined}
       style={place(cell)}
-      onMouseEnter={more ? undefined : (e) => over.enter(node.id, e.currentTarget)}
-      onMouseLeave={over.leave}
-      onClick={(e) => {
-        if (!picked(e)) press()
-      }}
     >
       <Branch cell={cell} />
       <span className="map-indent" />
       <Mark mark="working" />
-      {!more && (
-        <span className="map-logo">
-          <Logo agent="task" />
-        </span>
-      )}
-      <button
-        type="button"
-        className="map-open"
-        data-agent={node.id}
-        aria-describedby={over.id === node.id ? 'map-hover' : undefined}
-        onFocus={(e) => {
-          if (!more && e.currentTarget.matches(':focus-visible')) over.enter(node.id, el.current!)
-        }}
-        aria-label={more ? undefined : `${taskWord(node)}: ${node.name}`}
-        onBlur={over.leave}
-      >
-        <span className="map-name">{more ? node.name : taskWord(node)}</span>
-      </button>
-      {!more && (
-        <>
-          <span className="map-time">{duration(worked)}</span>
-          <span className="map-slot" />
-        </>
-      )}
+      <span className="map-name">{cell.node.name}</span>
     </div>
   )
 }
@@ -505,6 +469,7 @@ const NO_FINISHED: AgentNode[] = []
 export function Rows({
   nodes,
   finished = NO_FINISHED,
+  scripts: indexedScripts,
   selected,
   now,
   recall,
@@ -512,12 +477,12 @@ export function Rows({
 }: {
   nodes: AgentNode[]
   finished?: AgentNode[]
+  scripts?: ReadonlyMap<string, AgentNode[]>
   selected: string
   now: number
   recall?: (n: AgentNode) => void
 } & RowActions) {
   const [open, setOpen] = useState<ReadonlySet<string>>(new Set())
-  const [all, show] = useState<ReadonlySet<string>>(new Set())
   const list = useRef<HTMLDivElement>(null),
     [width, setWidth] = useState(0),
     [px, setPx] = useState(1)
@@ -542,11 +507,14 @@ export function Rows({
   }, [])
   // Which half each helper has: it keeps it while others come and go.
   const halves = useRef<Halves>(new Map())
-  const groups = finishedGroups(nodes, finished)
+  const agents = nodes.filter((n) => n.agent !== 'task')
+  const ids = new Set(agents.map((n) => n.id))
+  const finishedAgents = finished.filter((n) => n.agent !== 'task')
+  const groups = finishedGroups(agents, finishedAgents)
   const groupsById = new Map(
     [...groups].map(([parent, helpers]) => [`finished:${parent}`, helpers])
   )
-  const legacy = finished.filter((n) => n.kept && !nodes.some((active) => active.id === n.id))
+  const legacy = finishedAgents.filter((n) => n.kept && !ids.has(n.id))
   const toggles = [...groups].map(([parent, helpers]) => {
     const id = `finished:${parent}`
     return {
@@ -559,7 +527,7 @@ export function Rows({
   })
   // Whoever is going is out of the count at once: the map moves on while it fades. It waits for those under it.
   const below = new Map<string, AgentNode[]>()
-  for (const n of nodes)
+  for (const n of agents)
     if (n.parent) {
       const list = below.get(n.parent)
       if (list) list.push(n)
@@ -574,17 +542,12 @@ export function Rows({
     gone.set(n.id, all)
     return all
   }
-  const { cells, rows } = placed(
-      [
-        ...withTasks(
-          [...nodes, ...legacy].filter((n) => !going(n)),
-          all
-        ),
-        ...toggles
-      ],
-      width,
-      halves.current
-    ),
+  const active = [...agents, ...legacy].filter((n) => !going(n))
+  const scripts = useMemo(
+    () => indexedScripts ?? mapScripts(nodes, [...nodes, ...finished]),
+    [indexedScripts, nodes, finished]
+  )
+  const { cells, rows } = placed([...active, ...toggles], width, halves.current),
     marks = new Map(cells.map((c) => [c.node.id, edgeOf(c.node)]))
   // How far a half stands from its agent's left edge, both on whole pixels as the page rounds them.
   const edges = new Map(
@@ -616,8 +579,7 @@ export function Rows({
     .sort((a, b) => age(a.node.id) - age(b.node.id) || 0)
   useEffect(() => {
     const here = new Set(shown.map((c) => c.node.id))
-    for (const id of made.current.keys())
-      if (!here.has(id) && !nodes.some((n) => n.id === id)) made.current.delete(id)
+    for (const id of made.current.keys()) if (!here.has(id) && !ids.has(id)) made.current.delete(id)
   })
   useEffect(() => {
     const here = new Set([...cells.map((c) => c.node.id), ...nodes.map((n) => n.id)])
@@ -629,8 +591,7 @@ export function Rows({
     const ids = new Set(shown.map((c) => c.node.id))
     for (const id of oldGroups.current.keys()) if (!ids.has(id)) oldGroups.current.delete(id)
   })
-  const { over, panel } = useHover([...nodes, ...finished], now)
-  const flip = (id: string) => show((old) => toggleId(old, id))
+  const { over, panel } = useHover([...agents, ...finishedAgents], now)
   return (
     <div
       className="map-rows"
@@ -678,22 +639,13 @@ export function Rows({
               />
             )
           }
-          if (node.agent === 'task' || node.agent === 'more') {
-            return (
-              <TaskRow
-                key={node.id}
-                cell={cell}
-                now={now}
-                over={over}
-                press={() => (node.agent === 'more' ? flip(node.parent!) : over.press(node.id))}
-              />
-            )
-          }
+          if (node.agent === 'more') return <MoreRow key={node.id} cell={cell} />
           return (
             <Row
               over={over}
               key={node.id}
               cell={cell}
+              scripts={scripts.get(node.id)}
               chosen={selected === node.id}
               now={now}
               act={act}

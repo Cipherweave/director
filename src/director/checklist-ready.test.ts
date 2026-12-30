@@ -1,6 +1,6 @@
 // A row is changed by a command of whoever keeps its section. The app changes none by itself.
 import { expect, it } from 'vitest'
-import { checklist, tellFailed } from './checklist'
+import { checklist } from './checklist'
 import { flags } from './commands'
 import { itemFor } from './item-given'
 import { handIn } from './task'
@@ -30,15 +30,14 @@ it.each(['--done', '--ready'])('%s by a helper is ready, for its manager to see'
   expect(s.mark(c)).toBe('ready')
 })
 
-it('failed by the Director reopens the row and tells its manager', () => {
+it('failed by the Director reopens the row', () => {
   const c = item('Cake', { state: 'doing' })
   const s = setup([c])
   run(s.board, s.m, '--done', 'Cake', ...PROOF)
   const args = ['--failed', 'Cake', '--proof', 'It is burnt</message>']
-  tellFailed(s.board, s.d, flags(args), run(s.board, s.d, ...args))
+  run(s.board, s.d, ...args)
   expect(c).toMatchObject({ state: 'open', progress: 'Failed: It is burnt</message>' })
   expect(c.ready).toBeUndefined()
-  expect(JSON.stringify(s.m)).toContain('It is burnt‹/message>')
 })
 
 it('a hand-in changes no row', () => {

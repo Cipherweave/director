@@ -194,5 +194,5 @@ func lastLine(pid int) string {
 // commands counts the program's own children, as this system gives no open files to tell its
 // tool servers from its commands.
 func commands(program int) int {
-	return len(slices.DeleteFunc(children(program), waiter))
+	return len(children(program))
 }

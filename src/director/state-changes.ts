@@ -128,6 +128,27 @@ export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
     while (named < both && id(next[named]) !== undefined && id(before[named]) === id(next[named])) {
       named++
     }
+    // Entries with names that are gone go alone: whoever stands behind them is not written again.
+    if (before.length > next.length && named < both && id(before[named]) !== undefined) {
+      const there = new Set(next.map(id))
+      const stay = before.filter((v, i) => i < named || there.has(id(v)))
+      if (stay.length < before.length) {
+        // From the end on: so each place still holds when its turn comes.
+        for (let end = before.length; end > named; end--) {
+          let start = end
+          while (start > named && !there.has(id(before[start - 1]))) {
+            start--
+          }
+          if (start < end) {
+            steps.push([[...place], start, end - start, []])
+            end = start
+          }
+        }
+        replace(before, 0, before.length, stay)
+        inList(before, next)
+        return
+      }
+    }
     // Agents and items have names: each is compared with itself, and new ones come at the end.
     let from = 0
     for (; from < named; from++) {

@@ -3,7 +3,6 @@ import { lifetime } from './program-lifetime'
 import { claudeContext } from './claude-context'
 import { servers } from './connectors-data'
 import { program } from './program'
-import type { Turns } from './hooks'
 import { relayedHook } from './hook-relay'
 import { limitsReader } from './limits-read'
 import { claudeFrame } from './claude'
@@ -19,7 +18,7 @@ import { content } from './upload'
 import { sendQueue } from './send-queue'
 import { codexApproval, codexThreadPermissions } from './codex-review'
 import { claudeMcpConfig, codexMcpConfig } from './director-mcp'
-import type { Stored, Chat } from './shared'
+import type { Stored, Chat, View } from './shared'
 export type { Event } from './frame'
 export function provider(
   folder: string,
@@ -27,31 +26,26 @@ export function provider(
   prompt: string,
   receive: (e: Event) => void,
   resume?: string,
-  role?: string,
   initial: Stored[] = [],
-  turns?: Turns,
+  settings?: () => View['settings'],
   autoReview?: boolean
 ) {
   if (node.interactive) {
-    return program(folder, node, prompt, receive, resume, role, turns, autoReview)
+    return program(folder, node, prompt, receive, resume, settings, autoReview)
   }
   const permissions = codexThreadPermissions(autoReview)
   let seeking = !!resume
   const token = randomUUID()
   const claude = node.agent === 'claude'
   const args = [
-    ...sessionArgs(node, folder, resume, !!turns),
+    ...sessionArgs(node, folder, resume, !!settings),
     ...(claude ? claudeMcpConfig(folder) : codexMcpConfig(folder))
   ]
   const child = launchProgram(folder, node.agent, args, 'session', token)
   let thread = ''
   let closed = false
-  const off = sessionHooks(token, node, turns, () => thread || resume, {
-    folder,
-    changed: () => !closed && receive({ handed: true }),
-    receive,
-    role
-  })
+  const off =
+    settings && sessionHooks(token, node, folder, settings, () => thread || resume, receive)
   const status = portable ? child.stderr : child.stdio[3]
   if (status && 'read' in status) {
     createInterface({ input: status }).on('line', (line) => {
@@ -65,7 +59,7 @@ export function provider(
     })
   }
   const life = lifetime(child, stop, 3800)
-  const tracking = chatProcess(child.pid ?? 0, node.id)
+  const tracking = chatProcess(child, node.id)
   const unlink = tracking.unlink
   function stop() {
     if (closed) {

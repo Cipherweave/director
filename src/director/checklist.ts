@@ -11,11 +11,8 @@ import { onlyInstall, readyBuild } from './ready-state'
 import { isCommand, itemMark, sections, todo } from './item-state'
 import { waitFor } from './wait-for'
 import type { Board, Chat } from './shared'
-import { queueNews } from './news'
-import { quoted, untagged } from './quoted'
 import { link, unlink } from './item-given'
 import { meant } from './item-words'
-import { sentBack } from '../shared/agent-map/checklist-words'
 
 const CLI = 'director orchestration checklist'
 
@@ -247,22 +244,6 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   }
   area.checks.push(item)
   return state === 'doing' ? mark(board, n, item, 'doing', { progress }) : item
-}
-
-/** The manager of a row that was sent back hears of it, and is woken like for any news. */
-export function tellFailed(board: Board, n: Chat, arg: Arg, row: unknown) {
-  if (!arg('failed', false)) {
-    return
-  }
-  const item = row as MapCheck
-  const area = board.areas.find((a) => a.checks.includes(item))
-  const manager = board.nodes.find((x) => x.id === area?.manager && x.parent && !x.archived)
-  if (manager && manager !== n) {
-    queueNews(
-      manager,
-      sentBack(untagged(n.name), quoted(item.text, 90), quoted(item.progress ?? '', 300))
-    )
-  }
 }
 
 /**

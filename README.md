@@ -26,7 +26,7 @@ The pictures on this page show a made-up project.
 - A **manager** looks after one subject. It starts helpers and checks what they hand in.
 - A **helper** does one job and hands in the result.
 
-Each agent has a row with its program, its name, how long it has worked and whether it is working. Claude Code and Codex agents can be in the same team. A command that an agent left running has its own row too. Click an agent to open its chat.
+Each agent has a row with its program, its name, how long it has worked in its present chat and whether it is working. An agent that waits says what for when Director can tell, such as a helper or an answer from you. Claude Code and Codex agents can be in the same team. A command that an agent left running is a small icon beside the agent's logo; click it to see what it does. Click an agent to open its chat.
 
 You can change what each role is told, or add nothing, under **Settings → Roles**.
 
@@ -48,7 +48,7 @@ Each manager has its own section. The agents mark their items themselves: not st
 
 **Terminal** and **Chat** show the same conversation. Terminal is the real program. Chat is easier to read.
 
-**Reload** gives an agent a fresh session and hands over what it was doing. When you close Director and open it again, your agents and their chats come back.
+**Reload** gives an agent a fresh session and hands over what it was doing. When you close Director and open it again, your agents and their chats come back and wait until somebody writes to them.
 
 ### Your computer and your limits
 
@@ -57,11 +57,11 @@ Each manager has its own section. The agents mark their items themselves: not st
   <img src="docs/assets/director/meters-light.png" alt="Meters for memory, processor and disk, and the used part of the Claude and OpenAI limits">
 </picture>
 
-Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. An agent that does not fit waits in a queue and starts by itself when there is room.
+Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. When memory or disk space is short, a start is refused and says why.
 
-Agents can also run long tests and builds through Director. Those run beside each other as long as the memory allows, and the others wait their turn. When the computer runs out of memory, Director stops the test that outgrew its plan the most, not your agents. An agent whose test goes on without it shows **Test running** on the map, and gets a message when the test ends.
+Agents can also run long tests and builds through Director. Those run beside each other as long as the memory allows, and the others wait their turn. When the computer runs out of memory, Director stops a test that outgrew its plan, not your agents.
 
-The limits show how much of your Claude and OpenAI plan is used and when it resets, when the programs report it. You can set the largest number of agents, and how much of your limits to keep for yourself, under **Settings → Limits and computer**.
+The limits show how much of your Claude and OpenAI plan is used and when it resets, when the programs report it. How often Director reads them is set under **Settings → Limits and computer**.
 
 ### From another computer or a phone
 
@@ -144,6 +144,8 @@ To uninstall, remove Director from **Installed apps** on Windows, delete the App
 ## Your data and privacy
 
 Director stores conversations and settings on your computer. **Settings → About → Open folder** takes you to your data. If you want to erase it, close Director and delete that data folder.
+
+Once a few hundred commands and sub agents have ended over an hour ago, they move to files of their own in that folder (`old-….jsonl`), so updates of the map no longer go through them. Before the first ones move, Director puts one copy of the current state beside them (`director.json.before-old-rows`).
 
 | System  | Data folder                                   |
 | ------- | --------------------------------------------- |

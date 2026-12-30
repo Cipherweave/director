@@ -38,13 +38,11 @@ it.each(['manager', 'helper'])(
       update,
       new Map(),
       () => {},
-      () => ({ queued: false }),
       (n) => {
         n.deferred = unsentStart(n)
       },
       () => false,
-      () => {},
-      { tell: () => {}, ask: () => {}, tick: () => {} }
+      () => {}
     )
     const closed =
       kind === 'manager'

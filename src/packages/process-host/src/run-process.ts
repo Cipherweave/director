@@ -10,6 +10,8 @@ import type { LaunchedProcess, ProcessSpec, ProcessResult } from './process-spec
 import { DEFAULT_PROCESS_TIMEOUT_MS, DEFAULT_MAX_OUTPUT_BYTES } from './process-spec'
 // An unverifiable, silent tree must not leave barrier callers pending forever.
 const BARRIER_UNVERIFIED_EXIT_GRACE_MS = 10_000
+/** So long a start on another thread may take, on a computer whose disk stands still. */
+const START_LIMIT_MS = 120_000
 
 /** Nonzero exits resolve; spawn errors reject. Tail capture preserves final diagnostics. */
 export function runProcess(
@@ -262,6 +264,7 @@ export function runProcess(
     if (awaitingPid) {
       child.once('spawn', () => {
         awaitingPid = false
+        limit(0)
         if (stopDeferred) {
           clearTimeout(graceTimer)
           graceTimer = undefined
@@ -270,14 +273,23 @@ export function runProcess(
       })
     }
 
-    const timer =
-      spec.timeoutMs === null
-        ? undefined
-        : setTimeout(() => {
-            timedOut = true
-            requestStop()
-          }, spec.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS)
-    timer?.unref?.()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    // The time of a program begins when it runs; one that does not start at all is given up too.
+    function limit(extra: number): void {
+      clearTimeout(timer)
+      if (spec.timeoutMs === null || settled || timedOut) {
+        return
+      }
+      timer = setTimeout(
+        () => {
+          timedOut = true
+          requestStop()
+        },
+        (spec.timeoutMs ?? DEFAULT_PROCESS_TIMEOUT_MS) + extra
+      )
+      timer.unref?.()
+    }
+    limit(awaitingPid ? START_LIMIT_MS : 0)
 
     const onAbort = (): void => requestStop()
     spec.signal?.addEventListener('abort', onAbort, { once: true })
@@ -323,4 +335,4 @@ export function runProcess(
 }
 
 export { runProcessSync } from './run-process-sync'
-export { setDefaultProcessLauncher, spawnProcess } from './spawn-process'
+export { setDefaultProcessLauncher, setProcessStarter, spawnProcess } from './spawn-process'

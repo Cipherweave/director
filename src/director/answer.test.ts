@@ -1,8 +1,18 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
+import { appendFile, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { answerIn, beginning, keepAnswer, keepHandedIn, lastAnswer, questions } from './answer'
+import {
+  answerIn,
+  beginning,
+  keepAnswer,
+  keepHandedIn,
+  lastAnswer,
+  questions,
+  wholeAnswer
+} from './answer'
+import type { Hook } from './program-events'
 import { output } from './stream'
 import type { Chat } from './shared'
 
@@ -60,7 +70,7 @@ describe('what is kept', () => {
   it('the last words of the turn, and who asked; the newest wins', () => {
     const n = chat({ messages: [from('Director'), from('Computer', 'One.')] })
     keepAnswer(n, undefined, 5)
-    expect(n.result).toEqual({ text: 'One.', at: 5, by: 'Director', alone: true })
+    expect(n.result).toEqual({ text: 'One.', at: 5, by: 'Director' })
     n.messages.push(from('You'))
     keepAnswer(n, 'Two.', 6)
     expect(n.result).toEqual({ text: 'Two.', at: 6, by: 'You' })
@@ -154,4 +164,31 @@ describe('the end of a turn, as the programs say it', () => {
     output(n, { say: 'I look first.' })
     expect(n.result).toBeUndefined()
   })
+})
+
+it('an answer too long for the hook is read whole in the saved chat, and never an older one', async () => {
+  const home = await mkdtemp(join(tmpdir(), 'whole-'))
+  vi.stubEnv('DIRECTOR_MAP_TERMINAL_CODEX_HOME', home)
+  const id = '11111111-2222-4333-8444-777777777777'
+  const path = join(home, 'sessions', `rollout-2026-12-28T20-00-00-${id}.jsonl`)
+  await mkdir(join(home, 'sessions'))
+  const row = (text: string) =>
+    `${JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] } })}\n`
+  const [old, long] = [`old ${'ü'.repeat(9000)}`, `new ${'ü'.repeat(30000)}`]
+  await writeFile(path, row(old))
+  const n = chat({ agent: 'codex' })
+  const f = (text: string) =>
+    ({
+      hook_event_name: 'Stop',
+      session_id: id,
+      transcript_path: path,
+      answer_bytes: Buffer.byteLength(text)
+    }) as Hook
+  expect(await wholeAnswer(n, home, f(long), 1)).toBeUndefined()
+  const later = wholeAnswer(n, home, f(long), 20)
+  await appendFile(path, row(long))
+  expect(await later).toBe(long)
+  expect(await wholeAnswer(n, home, { ...f(''), last_assistant_message: 'Short.' })).toBe('Short.')
+  vi.unstubAllEnvs()
+  await rm(home, { recursive: true })
 })

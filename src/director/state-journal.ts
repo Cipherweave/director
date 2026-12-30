@@ -15,7 +15,7 @@ const beside = (path: string) => `${path}.changes`
 const print = () => createHash('sha256')
 
 /** A file held by another program, such as a virus scan at the start, is tried again for two seconds. */
-function readHeld(path: string) {
+export function readHeld(path: string) {
   for (let attempt = 0; ; attempt++) {
     try {
       return readFileSync(path)
@@ -212,6 +212,8 @@ export function journal(
     })
   }
   return {
+    /** The copy it compares with. */
+    held: () => kept,
     /** The state of this moment, as `end` is to write it. */
     now: () => copyOf(state()),
     async save() {

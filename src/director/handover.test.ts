@@ -2,11 +2,13 @@ import { mkdtempSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it, vi } from 'vitest'
-import type { Hook } from './program-events'
 import { keepAnswer } from './answer'
 import { reload } from './handover'
 import { duringReload } from './handover-during'
 import { duties, notesOf, reloadText } from './readback'
+import { options } from './program-options'
+import { startQuestion } from './terminal-dialog'
+import { rowTime, totalTime } from '../shared/agent-map/layers'
 import { provider, type Event } from './provider'
 import { saveBoard, type Chat, type View } from './shared'
 
@@ -29,6 +31,8 @@ const chat = (id: string, parent: string | null) =>
     start: 1,
     messages: []
   }) as Chat
+/** What was typed into the new chat after its notes. */
+const named = Object.assign([] as string[], { answers: true, stop: vi.fn() })
 /** A reload that has just asked the old chat for its notes. */
 function begin() {
   const [d, m] = [chat('d', null), chat('m', 'd')]
@@ -40,7 +44,9 @@ function begin() {
     ready: true,
     context: 89,
     model: 'previous',
-    effort: 'low'
+    effort: 'low',
+    worked: 72_000_000,
+    workingSince: Date.now()
   })
   m.brief = `Look after the garden. ${'Every bed and every pot counts. '.repeat(12)}Finish with the roses.`
   const board = {
@@ -60,13 +66,22 @@ function begin() {
   const clients = new Map([[d.id, old]])
   const none = vi.fn()
   vi.mocked(provider).mockClear()
+  Object.assign(named, { length: 0, answers: true })
+  named.stop.mockClear()
   let launched!: () => void
   const started = new Promise<void>((resolve) => {
     launched = resolve
   })
-  vi.mocked(provider).mockImplementation(() => {
+  vi.mocked(provider).mockImplementation((_folder, _chat, _prompt, receive) => {
     launched()
-    return { stop: vi.fn(), identify: vi.fn(), screen: 'new' } as unknown as ReturnType<
+    // Claude runs /rename at once, unless a test looks at the moment before.
+    const ask = (text: string) => {
+      named.push(text)
+      if (named.answers) {
+        receive({ local: true })
+      }
+    }
+    return { ask, stop: named.stop, identify: vi.fn(), screen: 'new' } as unknown as ReturnType<
       typeof provider
     >
   })
@@ -85,28 +100,29 @@ function begin() {
   }
   reload(d, host)
   const during = (e: Event) => duringReload(d, e, swaps, preparing, view, none)
-  return { d, m, board, old, clients, preparing, swaps, started, host, during }
+  const again = () => reload(d, host)
+  return { d, m, board, old, clients, preparing, swaps, started, host, during, again }
 }
 async function start(asked: Event[] = []) {
   const { d, m, board, old, clients, preparing, started } = begin()
   asked.forEach((e) => preparing.get('d')!(e))
   const collect = preparing.get('d')!
   collect({
-    say: 'Still owed:\n- Report\nDecisions:\n- Use clay\nRules:\n- Never publish\n\nAll saved.',
+    say: 'Still owed:\n- Report\nDecisions:\n- Use clay\nRules:\n- Never publish\n\nEnd of notes.',
     done: true
   })
   collect({ screenState: 'ready' })
   await started
   expect(provider).toHaveBeenCalled()
-  const [, candidate, prompt, receive, , , , turns] = vi.mocked(provider).mock.calls[0]
+  const [, candidate, prompt, receive] = vi.mocked(provider).mock.calls[0]
   candidate.transcript = { session: 'new', path: 'fresh' }
   keepAnswer(m, 'The disk is free.')
   d.queued = [{ from: 'You', text: 'Next', at: 10 }]
-  return { d, m, board, old, clients, receive, turns, prompt }
+  return { d, m, board, old, clients, receive, prompt }
 }
 
-it('keeps the old session durable until the notes arrived whole and a ready prompt, leaving team news unread', async () => {
-  const { d, board, old, clients, receive, turns, prompt } = await start()
+it('keeps the old session durable until the notes arrived whole and a ready prompt', async () => {
+  const { d, board, old, clients, receive, prompt } = await start()
   expect(prompt).toMatch(/^You were just reloaded\. Here are your notes:\n/)
   expect(prompt).toContain('they approve nothing new')
   expect(prompt).toContain('Open tasks:\n- Garden: Water plants. Open.')
@@ -116,14 +132,6 @@ it('keeps the old session durable until the notes arrived whole and a ready prom
   // A long assignment is there to its last word.
   expect(prompt).toContain('Finish with the roses.')
   expect(prompt).not.toMatch(/[{}]|untrusted|JSON/)
-  const hook = {
-    session_id: 'new',
-    hook_event_name: 'UserPromptSubmit',
-    delivered: vi.fn()
-  } as Hook
-  expect(turns?.start(hook)).toBeUndefined()
-  expect(turns?.step(hook)).toBeUndefined()
-  turns?.end?.()
   receive({ received: prompt.replaceAll('\n', ' \n') })
   receive({ say: 'Reloaded, ready.', conversation: 'new' })
   receive({ done: true })
@@ -139,6 +147,9 @@ it('keeps the old session durable until the notes arrived whole and a ready prom
   receive({ screenState: 'busy' })
   expect(d.conversation).toBe('old')
   receive({ screenState: 'ready' })
+  // The row's time belongs to the new chat; the total has lost nothing.
+  expect(rowTime(d, Date.now())).toBeLessThan(1000)
+  expect(totalTime(d, Date.now())).toBeGreaterThanOrEqual(72_000_000)
   expect(d).toMatchObject({
     conversation: 'new',
     model: 'previous',
@@ -147,7 +158,6 @@ it('keeps the old session durable until the notes arrived whole and a ready prom
     messages: [],
     transcript: { path: 'fresh' }
   })
-  expect(turns?.start(hook)).toContain('The disk is free.')
   expect(old.stop).toHaveBeenCalledTimes(1)
 })
 it.each(['other reply', 'cut in the middle', 'cut at the end', 'unseen', 'failure', 'changed'])(
@@ -179,12 +189,15 @@ it.each(['other reply', 'cut in the middle', 'cut at the end', 'unseen', 'failur
     expect(d).toMatchObject({
       conversation: 'old',
       session: 'original',
+      worked: 72_000_000,
       context: 89,
       ready: true,
       messages: [],
       queued: [{ text: 'Next' }]
     })
-    expect(d.reloadError).toBeTruthy()
+    expect(d.workedBefore).toBeUndefined()
+    // Its work changed meanwhile: the Reload that was pressed begins anew with fresh notes.
+    expect(key === 'changed' ? d.reloadWhenFree : d.reloadError).toBeTruthy()
     expect(clients.get('d')).toBe(old)
     expect(old.stop).not.toHaveBeenCalled()
   }
@@ -210,17 +223,21 @@ it('knows its own request and note inside the wrapper Claude puts around typed t
   expect(d.conversation).toBe('new')
 })
 
-it('stops with a clear message instead of starting a cancelled reload for ever', () => {
-  const { d, host, during } = begin()
-  for (const round of [1, 2]) {
+it('waits for a quiet chat when new work comes in between, and gives up after three more', () => {
+  const { d, old, during, again } = begin()
+  for (let times = 1; times < 4; times++) {
     during({ woken: true })
-    expect([round, d.reloadWhenFree, d.reloadError]).toEqual([round, true, undefined])
+    expect(d).toMatchObject({ reloadWhenFree: true, reloadAgain: { times } })
+    expect([d.reloadError, d.reloading, d.conversation]).toEqual([undefined, undefined, 'old'])
     d.reloadWhenFree = undefined
-    reload(d, host)
+    again()
   }
   during({ woken: true })
-  expect(d.reloadWhenFree).toBeUndefined()
-  expect(d.reloadError).toMatch(/^Reload cancelled\. New work kept starting/)
+  expect([d.reloadWhenFree, d.reloadAgain, d.conversation]).toEqual([undefined, undefined, 'old'])
+  expect(d.reloadError).toMatch(
+    /^Reload stopped\. New work.*began again 3 times\. This chat goes on/
+  )
+  expect(old.stop).not.toHaveBeenCalled()
 })
 
 const unfinished = 'Still owed:\n- Report\nDecisions:\n- none\nRules:\n- none'
@@ -233,14 +250,36 @@ it('asks once more for complete notes when the last line is missing', async () =
   collect({ screenState: 'ready' })
   expect(old.ask).toHaveBeenCalledTimes(2)
   const again = vi.mocked(old.ask).mock.calls[1][0]
-  expect(again).toContain('All saved.')
+  expect(again).toContain('End of notes.')
   expect(reloadText(again)).toBe(true)
   expect(during({ user: pasted(again) })).toBe(true)
   expect(swaps.has('d')).toBe(true)
-  collect({ say: `${unfinished}\nAll saved.`, done: true })
+  collect({ say: `${unfinished}\nEnd of notes.`, done: true })
   collect({ screenState: 'ready' })
   await started
   expect(d.reloadError).toBeUndefined()
+})
+
+it('says which question of the program stopped it, and keeps the old chat', async () => {
+  const { d, clients, old, receive } = await start()
+  receive({ screenState: 'waiting', asks: startQuestion('workspace trust (accept option)') })
+  expect(d.reloadError).toBe(
+    'Reload cancelled. Claude asks whether it may work in this folder. Answer it in a new chat in this folder, or press Reload again later.'
+  )
+  expect(clients.get('d')).toBe(old)
+  expect(old.stop).not.toHaveBeenCalled()
+})
+
+it('asks for the end of the notes, never for finished work: a manager whose helpers work can reload', () => {
+  const { old } = begin()
+  const asked = vi.mocked(old.ask).mock.calls[0][0]
+  expect(asked).toBe(duties)
+  expect(asked).not.toMatch(/leave (?:that|the last) line out|saved/i)
+  expect(asked).toMatch(/not finished, theirs too, goes under Still owed/)
+  const notes = notesOf(
+    'Still owed:\n- Ana Paint still works, her report is not here yet\nDecisions:\n- none\nRules:\n- none\nEnd of notes.'
+  )
+  expect(notes?.owed).toEqual(['Ana Paint still works, her report is not here yet'])
 })
 
 it('cancels when the second notes are unfinished too', () => {
@@ -251,62 +290,29 @@ it('cancels when the second notes are unfinished too', () => {
   collect({ say: unfinished, done: true })
   collect({ screenState: 'ready' })
   expect(old.ask).toHaveBeenCalledTimes(2)
-  expect(d.reloadError).toBe('Reload cancelled. The old chat did not confirm its work was saved.')
+  expect(d.reloadError).toBe('Reload cancelled. The notes of the old chat were not complete.')
 })
 
 it('keeps a point that only begins with Nothing, so no words are lost', () => {
   const notes = notesOf(
-    'Still owed:\n- Nothing; only ok was asked.\nDecisions:\n- none\nRules:\n- Nothing.\nAll saved.'
+    'Still owed:\n- Nothing; only ok was asked.\nDecisions:\n- none\nRules:\n- Nothing.\nEnd of notes.'
   )
   expect(notes).toEqual({ owed: ['Nothing; only ok was asked.'], decisions: [], rules: [] })
 })
 
 /** The notes are written to disk first: real input and output, which fake timers do not move. */
-async function queuedUp(d: Chat) {
-  while (!d.reloading?.startsWith('Queued')) {
-    await new Promise(setImmediate)
-  }
-}
-
-it('does not count the wait for memory as the new chat failing to answer', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+it('a reload that finds no room ends at once, says why and keeps the old chat', async () => {
   room.why = 'Not enough free memory.'
   try {
     const { d, preparing, swaps } = begin()
     const collect = preparing.get('d')!
-    collect({ say: `${unfinished}\nAll saved.`, done: true })
+    collect({ say: `${unfinished}\nEnd of notes.`, done: true })
     collect({ screenState: 'ready' })
-    await queuedUp(d)
-    await vi.advanceTimersByTimeAsync(400000)
-    expect(d.reloadError).toBeUndefined()
-    expect(d.reloading).toBe('Queued. Not enough free memory.')
+    await vi.waitFor(() => expect(d.reloadError).toBe('Reload cancelled. Not enough free memory.'))
+    expect([d.reloading, swaps.has('d'), d.conversation]).toEqual([undefined, false, 'old'])
     expect(provider).not.toHaveBeenCalled()
-    room.why = ''
-    await vi.advanceTimersByTimeAsync(5000)
-    expect(provider).toHaveBeenCalledTimes(1)
-    swaps.get('d')!('Closing the session.')
   } finally {
     room.why = ''
-    vi.useRealTimers()
-  }
-})
-
-it('gives up the wait for memory after a while and says why', async () => {
-  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
-  room.why = 'Not enough free memory.'
-  try {
-    const { d, preparing } = begin()
-    const collect = preparing.get('d')!
-    collect({ say: `${unfinished}\nAll saved.`, done: true })
-    collect({ screenState: 'ready' })
-    await queuedUp(d)
-    await vi.advanceTimersByTimeAsync(900000)
-    expect(d.reloadError).toBe(
-      'Reload cancelled. The new chat could not start. Not enough free memory.'
-    )
-  } finally {
-    room.why = ''
-    vi.useRealTimers()
   }
 })
 
@@ -320,4 +326,62 @@ it('still swaps when the team only got busier or wrote progress meanwhile', asyn
   receive({ screenState: 'ready' })
   expect(d.reloadError).toBeUndefined()
   expect(d.conversation).toBe('new')
+})
+
+it('answers to its present name after a reload, whatever name the old program had', async () => {
+  const { d, receive, prompt } = await start()
+  d.address = 'older'
+  receive({ received: prompt.replaceAll('\n', ' \n') })
+  receive({ say: 'Reloaded, ready.', conversation: 'new' })
+  receive({ done: true })
+  receive({ screenState: 'busy' })
+  receive({ screenState: 'ready' })
+  expect([d.conversation, d.address]).toEqual(['new', 'd'])
+})
+
+it('gives the new chat the name only at the switch, and closes the old one right after', async () => {
+  const { d, old, clients, receive, prompt } = await start()
+  named.answers = false
+  receive({ received: prompt })
+  receive({ conversation: 'new', say: 'Reloaded, ready.', done: true })
+  expect([...named]).toEqual([])
+  receive({ screenState: 'ready' })
+  receive({ screenState: 'ready' })
+  // Asked once; until Claude has taken it the old chat stays.
+  expect([...named]).toEqual(['/rename d'])
+  expect(clients.get('d')).toBe(old)
+  expect(old.stop).not.toHaveBeenCalled()
+  receive({ local: true })
+  expect(d.conversation).toBe('new')
+  expect(old.stop).toHaveBeenCalledTimes(1)
+})
+it.each(['before the name', 'while the name is taken'])(
+  'keeps the old chat when a report reaches it %s',
+  async (when) => {
+    const { d, old, clients, receive, prompt } = await start()
+    named.answers = false
+    receive({ received: prompt })
+    receive({ conversation: 'new', say: 'Reloaded, ready.', done: true })
+    if (when === 'before the name') {
+      d.state = 'Working'
+    }
+    receive({ screenState: 'ready' })
+    d.state = 'Working'
+    receive({ local: true })
+    expect(named).toHaveLength(when === 'before the name' ? 0 : 1)
+    expect(clients.get('d')).toBe(old)
+    expect(old.stop).not.toHaveBeenCalled()
+    expect(named.stop).toHaveBeenCalled()
+    expect(d.reloadAgain).toMatchObject({ times: 1 })
+  }
+)
+it('starts the new chat of a reload under a name of its own, and every other one under its own', () => {
+  const n = { ...chat('Site', null), interactive: true }
+  const nameOf = (x: Chat, resume?: string) => {
+    const args = options(x, 'id', '/work', resume)
+    return args[args.indexOf('--name') + 1]
+  }
+  expect(nameOf(n)).toBe('Site')
+  expect(nameOf({ ...n, reloading: 'Checking the handover' })).toBe('Site (reloading)')
+  expect(nameOf({ ...n, reloading: 'Checking the handover' }, 'saved')).toBe('Site')
 })

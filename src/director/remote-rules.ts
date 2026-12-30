@@ -81,12 +81,12 @@ export function cleanCommand(raw: unknown, phone = false): Command {
 }
 const NODE = new Set(
   `id parent name label agent model context line state start end steps kept closing
-background retired archived question helper attached stopped waitsFor worked workingSince pane
+background retired archived question helper attached stopped waitsFor worked workedBefore workingSince pane
 session workspace remote command output item lights folder interactive mapUnavailable terminalIssue
-ready undelivered reported result event askedAt newsSince typedAt exact trouble reopened run history
+ready reported result askedAt typedAt exact trouble reopened run history
 idleSince away reloading conversation connectors restored held coming rest cut workingItem messages
-effort heard wake health progress reloadError observed removed alerts writing completedTurn tasks depth
-swapped spent pending screen step`.split(/\s+/)
+effort heard health progress reloadError observed removed alerts writing completedTurn tasks depth
+swapped spent pending screen step reloadWhenFree reloadAgain`.split(/\s+/)
 )
 function cleanNode(n: Chat): Chat {
   const copy: Record<string, unknown> = {}
@@ -103,8 +103,8 @@ function cleanNode(n: Chat): Chat {
     copy.deferred = { text: '', files: [], returning: n.deferred.returning }
   }
   if (n.task) {
-    const { state, at, result, asked, item, copy: checkout, waits } = n.task
-    copy.task = { state, at, result, asked, item, copy: checkout, waits }
+    const { state, at, result, item, copy: checkout, waits } = n.task
+    copy.task = { state, at, result, item, copy: checkout, waits }
   }
   if (n.history) {
     copy.history = { session: n.history.session, end: n.history.end, path: '' }

@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
-  assess,
   fit,
   keepMemory,
   reserve,
@@ -8,7 +7,7 @@ import {
   type AgentLoad,
   type Computer
 } from '../shared/agent-map/resources'
-import { START_PEAK, heavyNeed, pushable, roomBook } from './room'
+import { START_PEAK, heavyNeed, roomBook } from './room'
 
 const gib = 1024 ** 3
 const mib = 1024 ** 2
@@ -33,16 +32,6 @@ const agent = (id: string, since: number, memory?: number): AgentLoad => ({
   cpu: 0,
   processes: []
 })
-const limit = (account: string, left: number, more = {}) => ({
-  account,
-  window: '5 hours',
-  left,
-  reset: 9e12,
-  at: 0,
-  stale: false,
-  ...more
-})
-
 afterEach(() => keepMemory(undefined))
 
 /** Looks at one Codex every two seconds; `memory` in MB at a second, undefined = not measured. */
@@ -137,23 +126,6 @@ describe('a start holds what it may still take', () => {
     expect(book.flying()).toBe(0)
     expect(book.need({}).growth?.ubuntu).toBe(START_PEAK - 200 * mib)
   })
-})
-
-it('a sub-agent keeps its seat until its end is told, and its memory counts for a minute', () => {
-  const book = roomBook()
-  book.rules.most = 2
-  const slot = book.start({ id: 'native:1', agent: 'codex', side: 'ubuntu' }, 0)
-  const parent = (at: number) => book.reading(at, [agent('parent', 0, 300 * mib)])
-  parent(2000)
-  const before = book.need({}, 2000)
-  for (let at = 4000; at <= 300000; at += 2000) {
-    parent(at)
-  }
-  const after = book.need({}, 300000)
-  expect([before.seats, after.seats]).toEqual([0, 0])
-  expect(before.growth!.ubuntu! - after.growth!.ubuntu!).toBeGreaterThanOrEqual(GUESS)
-  book.release(slot)
-  expect(book.need({}, 300000).seats).toBe(1)
 })
 
 describe('the highest start seen here', () => {
@@ -361,6 +333,18 @@ describe('Windows and Ubuntu apart', () => {
     // Windows itself nearly out: a freeze is close, so nothing starts at all.
     expect(fit({ ...c, windows: { total: 32e9, free: 0.6e9 } }, { side: 'ubuntu' }).room).toBe(0)
   })
+  it('Ubuntu holds memory it does not use: with 4 GB free in Windows and 5 GB there, agents fit', () => {
+    const jump = { windows: 3.4 * gib }
+    const codex = { side: 'ubuntu', agent: 'codex', peak: START_PEAK, jump } as const
+    keepMemory(5)
+    const at = (windows: number, wslHeld: number) => pc(6.5 * gib, windows, { wslHeld })
+    expect(fit(at(4 * gib, 1.5 * gib), codex).why).toMatch(/Windows memory.*4.1 GB stays free/)
+    expect(fit(at(4 * gib, 5 * gib), codex).room).toBeGreaterThan(0)
+    // Never more than Ubuntu holds, none on Windows itself, and none at all with Windows nearly out.
+    expect(fit(at(4 * gib, 5 * gib), { ...codex, growth: { ubuntu: 3 * gib } }).room).toBe(0)
+    expect(fit(at(4 * gib, 5 * gib), { ...codex, side: 'own' }).room).toBe(0)
+    expect(fit(at(0.6 * gib, 6 * gib), codex).room).toBe(0)
+  })
   it('leaves Ubuntu out for an agent that runs on Windows itself', () => {
     const c = pc(2 * gib, 6.5 * gib)
     expect(fit(c, { side: 'own' })).toMatchObject({ room: 8, reason: 'Windows memory' })
@@ -375,45 +359,12 @@ describe('Windows and Ubuntu apart', () => {
   })
 })
 
-describe('disk and limits', () => {
+describe('disk', () => {
   beforeEach(() => keepMemory(25))
   it('keeps 5 GB of disk free after a new copy', () => {
     const c = pc(9 * gib, 20 * gib, { disk: { total: 500 * gib, free: 7 * gib } })
     expect(fit(c, {}).reason).toBe('Ubuntu memory')
     expect(fit(c, { copy: gib })).toMatchObject({ room: 2, reason: 'disk' })
     expect(fit(c, { copy: 3 * gib }).why).toMatch(/disk space/)
-  })
-  it('Claude at 0 with OpenAI at 80: no Claude starts, OpenAI does', () => {
-    const c = pc(6.5 * gib, 20 * gib, { limits: [limit('Claude', 0), limit('OpenAI', 80)] })
-    const book = roomBook()
-    expect(fit(c, book.need({ agent: 'claude' }))).toMatchObject({ room: 0, reason: 'limits' })
-    expect(fit(c, book.need({ agent: 'codex' })).room).toBe(3)
-    expect(assess(c, book.need({})).room).toBe(8)
-  })
-  it('keeps 15% for the person', () => {
-    const at = (left: number) =>
-      fit(pc(9 * gib, 20 * gib, { limits: [limit('Claude', left)] }), {
-        agent: 'claude',
-        keep: 15
-      }).why
-    expect(at(16)).toBe('')
-    expect(at(14)).toBe('The Claude plan has 14% left (5 hours); 15% stays for you.')
-  })
-  it('pushes nobody on a plan it knows nothing about', () => {
-    const c = pc(9 * gib, 20 * gib, {
-      limits: [limit('Claude', 60), limit('OpenAI', 60, { stale: true })]
-    })
-    expect(pushable(c, { agent: 'claude' })).toBe(true)
-    expect(pushable(c, { agent: 'codex' })).toBe(false)
-    expect(pushable(pc(9 * gib, 20 * gib), { agent: 'claude' })).toBe(false)
-  })
-  it("counts the person's own most", () => {
-    const book = roomBook()
-    book.rules.most = 3
-    book.reading(0, [agent('a', 0), agent('b', 0)])
-    expect(fit(pc(9 * gib, 20 * gib), book.need({}))).toMatchObject({
-      room: 1,
-      reason: 'your own limit'
-    })
   })
 })

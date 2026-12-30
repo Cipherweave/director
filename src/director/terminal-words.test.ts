@@ -28,15 +28,15 @@ vi.mock('electron', () => ({
   dialog: {},
   ipcMain: { on: () => undefined }
 }))
+import { diskRests } from './disk-rest'
 import { sessions } from './sessions'
 import { signal } from './program-events'
 import { terminalCommand } from './program-io'
+import { rewrite } from './queue'
 import type { Chat, View } from './shared'
 
 const rule = '─'.repeat(60)
 const session = '0f0f0f0f-0000-4000-8000-000000000001'
-const real = setTimeout
-const pause = (ms: number) => new Promise((done) => real(done, ms))
 beforeEach(() => {
   const home = mkdtempSync(join(process.env.DIRECTOR_MAP_ROOT ?? tmpdir(), 'words-'))
   vi.stubEnv('CLAUDE_CONFIG_DIR', home)
@@ -96,10 +96,10 @@ async function open() {
   host.launch(node, '', true)
   for (let i = 0; i < 100 && !host.clients.has('a'); i++) {
     await vi.advanceTimersByTimeAsync(20)
-    await pause(5)
+    await diskRests(5)
   }
   let [step, clock] = [0, 0]
-  const hook = (hook_event_name: string, more: object = {}) =>
+  const hook = async (hook_event_name: string, more: object = {}) => {
     signal(
       fake.token,
       JSON.stringify({
@@ -110,14 +110,16 @@ async function open() {
         ...more
       })
     )
+    await diskRests(5)
+  }
   /** The box shows this for so long. */
   async function show(box: string, seconds: number, work = true) {
     for (let i = 0; i < seconds * 4; i++) {
       const busy = work ? `✻ Thinking… (${clock++}s · esc to interrupt)` : ''
       child.stdout.write(`\x1b[2J\x1b[H● Hi\r\n${busy}\r\n${rule}\r\n❯ ${box}\r\n${rule}\r\n  auto`)
-      await pause(3)
+      await diskRests(3)
       await vi.advanceTimersByTimeAsync(250)
-      await pause(3)
+      await diskRests(3)
     }
   }
   const row = (r: object) => appendFileSync(path, `${JSON.stringify(r)}\n`)
@@ -268,7 +270,7 @@ describe('words of the Terminal, decided while a message is on its way', () => {
     me.host.launch(me.node, words, true)
     for (let i = 0; i < 100 && !me.host.clients.has('a'); i++) {
       await vi.advanceTimersByTimeAsync(20)
-      await pause(5)
+      await diskRests(5)
     }
     await me.hook('SessionStart')
     await me.show('', 6, false)
@@ -350,7 +352,7 @@ it('two commands that wait for the end of the turn: nothing is typed before both
   const menu = async () => {
     me.child.stdout.write('\x1b[2J\x1b[HMemory\r\n❯ 1. User\r\n  2. Project')
     for (let i = 0; i < 8; i++) {
-      await pause(3)
+      await diskRests(3)
       await vi.advanceTimersByTimeAsync(250)
     }
   }
@@ -380,17 +382,23 @@ it('two commands that wait for the end of the turn: nothing is typed before both
 
 describe('a helper that had not taken its task', () => {
   const words = 'Paint it\n\nWhen it is finished: director orchestration worker-done'
-  it('gets it again with all that was typed, however it comes back', async () => {
+  it('gets it again only as the person sends it, with all that was typed', async () => {
     const me = await open()
     me.node.outgoing = { text: 'Paint it', words, from: 'Maya', at: Date.now() }
     me.host.close(me.node)
     me.host.launch(me.node, '', true)
     for (let i = 0; i < 100 && !me.host.clients.has('a'); i++) {
       await vi.advanceTimersByTimeAsync(20)
-      await pause(5)
+      await diskRests(5)
     }
     await me.hook('SessionStart')
     await me.show('', 6, false)
+    expect(me.typed('Paint it')).toBe(0)
+    const [q] = me.node.queued!
+    expect(q).toMatchObject({ text: 'Paint it', stays: 'unsure' })
+    expect(rewrite(me.node, q.at, q.text)).toBe(true)
+    me.host.deliver(me.node)
+    await me.show('', 2)
     expect(me.last()).toBe(words)
     expect(me.node.outgoing).toMatchObject({ text: 'Paint it', words })
     me.host.close(me.node)

@@ -39,7 +39,7 @@ export function noteTaker(
       notes = reply ? notesOf(reply) : undefined
       if (!notes) {
         if (asked > 1) {
-          return cancel('The old chat did not confirm its work was saved.')
+          return cancel('The notes of the old chat were not complete.')
         }
         asked++
         owing = true

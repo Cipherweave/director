@@ -40,6 +40,22 @@ describe('what the person calls an agent', () => {
     expect(calledBy([manager, one, two], two)('Reader')).toBeUndefined()
     expect(calledBy([manager, one, two], one)('Reader')).toBe('Photos')
   })
+  it('looks through all agents once for a whole chat, not once for each line', () => {
+    let looked = 0
+    const many = Array.from({ length: 1000 }, (_, i) => ({
+      id: `${i}`,
+      label: `Called ${i}`,
+      get name() {
+        looked++
+        return `Agent ${i}`
+      }
+    }))
+    const by = calledBy(many, manager)
+    for (let line = 0; line < 1000; line++) {
+      expect(by(`Agent ${line}`)).toBe(`Called ${line}`)
+    }
+    expect(looked).toBe(1000)
+  })
   it("is also the head of the manager's own section, never of another subject", () => {
     expect(areaName({ name: 'web site', manager: 'm' }, [manager])).toBe('Shop')
     expect(areaName({ name: 'Prices', manager: 'm' }, [manager])).toBe('Prices')

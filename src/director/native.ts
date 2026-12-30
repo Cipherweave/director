@@ -7,6 +7,7 @@ import { observedWork } from './usage'
 import { attachManager, resolveModel, sameName } from '../shared/agent-map/layers'
 import { activity, step } from './activity'
 import { joinRow } from './item-given'
+import { backOnBoard, waitsForOld } from './old-rows'
 import { HAND_IN, taskTitle, UNNAMED } from './observed'
 
 type Data = Record<string, unknown>
@@ -53,7 +54,9 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
   // A row this session reported: its own helper, or a helper of one of its helpers.
   const within = (x: Chat) => observedWithin(board.nodes, x, node)
   const own = (key: string) =>
-    key ? board.nodes.find((x) => x.observed === key && within(x)) : undefined
+    key
+      ? (board.nodes.find((x) => x.observed === key && within(x)) ?? backOnBoard(board, node, key))
+      : undefined
   // kind: a sub agent of the same program, another AI program it started, or a plain process.
   function task(
     key: string,
@@ -73,12 +76,32 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
     if (!key) {
       return
     }
+    // First the one it lives under: of two that come back the upper one stands before the other.
+    const above = own(under)
     let x = own(key) || (alias ? own(alias) : undefined)
+    if (!x) {
+      const { session } = node
+      const again = () => {
+        // Its session is over: nobody would tell of its end any more.
+        if (
+          node.session === session &&
+          !node.retired &&
+          !node.archived &&
+          node.state !== 'Paused'
+        ) {
+          task(key, name, status, detail, model, alias, under, kind, agent, seen)
+          update()
+        }
+      }
+      if (waitsForOld(board, again, frame.subtype === 'task_progress')) {
+        return
+      }
+    }
     if (!x) {
       if (ended.test(status)) {
         return
       }
-      const host = own(under) ?? node
+      const host = above ?? node
       // A sub agent that names no model runs the model of whoever started it. Another program
       // or a plain process does not: with no model named, the row shows none.
       const inherited = host.reported?.model || host.model
@@ -271,17 +294,22 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       if (t.id && t.subject) {
         todos([t], false)
       }
-      const x = own(key)
-      if (!x) {
-        continue
-      }
       const alias = str(result.backgroundTaskId) || str(result.taskId) || str(result.agentId)
-      if (result.isAsync || result.backgroundTaskId || result.status === 'async_launched') {
-        if (alias) {
+      const on = !!(result.isAsync || result.backgroundTaskId || result.status === 'async_launched')
+      const status = on || result.taskId ? '' : part.is_error ? 'failed' : 'done'
+      const heard = () => {
+        const x = own(key)
+        if (x && on && alias) {
           x.observed = alias
         }
-      } else if (!result.taskId) {
-        task(key, '', part.is_error ? 'failed' : 'done', '')
+        if (x && status) {
+          task(key, '', status, '')
+        }
+        return x
+      }
+      if (!heard()) {
+        // Its start may be waiting: then this comes after it.
+        waitsForOld(board, heard)
       }
     }
   }

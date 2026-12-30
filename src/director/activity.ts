@@ -1,5 +1,6 @@
 import type { Frame } from './frame'
 import type { Event } from './provider'
+import { masked } from './masked'
 import { plainCommand } from './plain-command'
 export function step(text: string) {
   const first = text
@@ -11,8 +12,6 @@ export function step(text: string) {
 }
 type Input = Record<string, unknown>
 const SHELL = /^(?:bash|shell|powershell|exec_command|local_shell|commandExecution)$/i
-/** Keys and tokens a command line may carry never reach a title (titles reach the map). */
-const masked = (text: string) => text.replace(/[\w+/=-]{24,}/g, '…')
 const words = (name: string) => {
   const text = name
     .replace(/^mcp__.+?__/, '')

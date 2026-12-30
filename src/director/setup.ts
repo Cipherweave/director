@@ -1,10 +1,10 @@
-import { saveMovesUp } from './model-choices'
 import { app, dialog, type BrowserWindow } from 'electron'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import {
   discover,
   terminalHome,
+  roleText,
   windows,
   mac,
   internalFolder,
@@ -12,18 +12,16 @@ import {
   root,
   portable
 } from './runtime'
-import { migrateRoles } from '../shared/agent-map/roles'
+import { migrateRoles, roleFor } from '../shared/agent-map/roles'
 import { ubuntuShare } from './ubuntu'
 import { ubuntuInstalled } from './first-run'
 import { dev, slug } from './channel'
 import { dataBase, hiddenLaunch } from './data-root'
-import { separateNews } from './news'
-import { noteCutOff } from './cut-off'
-import { separateCutOff } from './cut-off-migration'
+import { sinceReload } from './worktime'
 import { restoreItemWork } from './item-state'
 import { inTerminal } from './preferences'
-import { intoTerminal, unfinished } from './resume'
-import { effortFor, type View } from './shared'
+import { intoTerminal } from './resume'
+import { add, effortFor, tell, type View } from './shared'
 
 type Saved = View & { others?: View[]; order?: string[] }
 
@@ -133,6 +131,32 @@ export async function restore(view: View) {
   await find(view)
 }
 
+/** Earlier versions carried messages, notes and timers themselves. What still waits is shown, not sent. */
+function withoutPost(n: View['board']['nodes'][number]) {
+  const old = n as typeof n & Record<string, unknown>
+  const mine = n.queued?.filter((q) => q.from === 'You')
+  for (const q of n.queued ?? []) {
+    if (q.from !== 'You' && q.from !== 'Director app') {
+      add(n, q.text, q.from)
+      tell(
+        n,
+        'This message had not arrived before the app closed. Send it again if it is still needed.'
+      )
+    }
+  }
+  // After a start of the app nothing is typed into a terminal: the person sends it, or drops it.
+  n.queued = mine?.length
+    ? mine.map(({ text, from, at, files, stays = 'unsent' }) => ({ text, from, at, files, stays }))
+    : undefined
+  n.unread = undefined
+  for (const key of 'post mail lying undelivered news reminder wake cutOff stepsCut stepEnds stepsKnown'.split(
+    ' '
+  )) {
+    delete old[key]
+  }
+}
+
+const NOT_STARTED = 'Not started before the app closed'
 /** What was saved, as it stands while no program runs. Nothing here waits. */
 export function rest(view: View) {
   if (internalFolder(view.folder) && unused(view)) {
@@ -141,13 +165,9 @@ export function rest(view: View) {
     view.board.nodes = []
   }
   view.available = []
-  saveMovesUp(view)
   for (const n of view.board.nodes) {
     if (n.parent && !n.observed && view.settings && inTerminal(view.settings)) {
       intoTerminal(n)
-    }
-    if (!n.observed && !n.archived) {
-      noteCutOff(view.board.nodes, n)
     }
   }
   for (const n of view.board.nodes) {
@@ -159,8 +179,8 @@ export function rest(view: View) {
       }
       n.deferred = n.first = n.outgoing = undefined
     }
-    separateCutOff(n, view.board.nodes)
-    separateNews(n)
+    withoutPost(n)
+    sinceReload(n)
     if (n.kept && !n.removed && !n.archived) {
       n.away = undefined
       if (n.state === 'Done') {
@@ -174,16 +194,24 @@ export function rest(view: View) {
     n.restored = true
     n.slot = undefined
     n.startSide = undefined
-    // Earlier saves dropped the process queue marker but kept its unsent assignment.
-    if (
-      n.state === 'Starting' &&
-      n.deferred &&
-      n.task?.state === 'open' &&
-      n.task.wish &&
-      !n.conversation &&
-      !n.task.waits
-    ) {
-      n.task.waits = { for: 'room', since: n.start }
+    // Saved wait entries are assignments the owner can open explicitly.
+    if (!n.archived && n.task?.waits && (n.deferred || n.task.wish)) {
+      if (!n.deferred && n.task.wish) {
+        const { spec, text, from } = n.task.wish
+        const role = n.interactive ? roleText(roleFor(view.roles, n), n.folder || view.folder) : ''
+        const words = [role, spec].filter(Boolean).join('\n\n')
+        n.deferred = { text: words, returning: false, files: [] }
+        if (n.interactive) {
+          n.first = { text: words, at: n.start }
+          n.outgoing = { text, from, words, at: n.start }
+        }
+      }
+      n.task.waits = undefined
+    }
+    // An order that never went in starts nothing by itself: the person continues this agent.
+    const order = n.deferred?.text || n.deferred?.files.length || n.task?.waits
+    if (!n.archived && order) {
+      n.held = true
     }
     if (!n.archived) {
       if (n.observed) {
@@ -196,10 +224,7 @@ export function rest(view: View) {
       } else if (n.task?.waits) {
         n.state = n.held ? 'Paused' : 'Starting'
       } else if (n.interactive || n.deferred) {
-        n.cut ||=
-          !!n.question ||
-          ['Working', 'Waiting for you'].includes(n.state) ||
-          unfinished(view.board, n)
+        n.cut ||= !!n.question || ['Working', 'Waiting for you'].includes(n.state)
         n.state = 'Paused'
         n.line = ''
         n.screen = undefined
@@ -212,6 +237,9 @@ export function rest(view: View) {
         n.state = 'Idle'
         n.line = 'Ready'
       }
+    }
+    if (!n.archived && order) {
+      n.line = NOT_STARTED
     }
     n.pending = undefined
     n.question = false

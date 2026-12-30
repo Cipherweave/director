@@ -32,7 +32,7 @@ export function reflect(view: View, n: Chat, e: Event) {
         : !e.own && isTyped(e.user, draft))
     const text = sent ? draft.text : n.agent === 'claude' ? unpasted(e.user) : e.user
     if (n.kept) {
-      reopen(n, sent ? draft.from : 'You')
+      reopen(n)
     }
     add(n, text, sent ? draft.from : 'You')
     if (draft && n.agent === 'codex' && !sent) {
@@ -64,10 +64,10 @@ export function reflect(view: View, n: Chat, e: Event) {
     n.covered = e.covered || undefined
   }
   if (n.outgoing && (e.local || e.lost)) {
-    const { text, from, files, by, words } = n.outgoing
+    const { text, from, files, words } = n.outgoing
     if (e.lost === 'once') {
       // Nothing is lost: it waits again, before every later message.
-      n.queued = [{ text, from, files, by, words, at: Date.now() }, ...(n.queued ?? [])]
+      n.queued = [{ text, from, files, words, at: Date.now() }, ...(n.queued ?? [])]
     } else {
       add(n, text, from)
       if (files?.length) {

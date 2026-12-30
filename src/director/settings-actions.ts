@@ -5,7 +5,6 @@ import { discover, root } from './runtime'
 import { roleFits } from '../shared/agent-map/roles'
 import { chooseFolder } from './setup'
 import { folderFits, validSettings, type Preferences, type Preset } from './preferences'
-import { isOlder } from '../shared/agent-map/newest-model'
 import type { Command } from './shared'
 import type { Entry } from './workspace'
 function withSystemFolders(preset: Preset, view: Entry['view']) {
@@ -22,8 +21,8 @@ function withSystemFolders(preset: Preset, view: Entry['view']) {
 
 export async function editSettings(
   c: Command,
-  e: Entry,
-  list: Entry[],
+  e: Pick<Entry, 'view'>,
+  list: Pick<Entry, 'view'>[],
   settings: Preferences,
   win: BrowserWindow
 ) {
@@ -39,10 +38,7 @@ export async function editSettings(
         const folder = next[k][field] ?? before[field]
         const preset = {
           ...next[k],
-          exact:
-            isOlder(next[k].model) && (next[k].model !== before.model || before.exact)
-              ? true
-              : undefined,
+          exact: next[k].exact ?? before.exact,
           folder: before.folder,
           ubuntuFolder: before.ubuntuFolder
         }

@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { serve } from './commands'
+import { help, serve } from './commands'
 
 let folder = ''
 let server: ReturnType<typeof serve> | undefined
@@ -52,4 +52,13 @@ describe('a long request', () => {
     const reply = JSON.parse(await ask(path, `${JSON.stringify({ args: [pad] })}\n`))
     expect(reply).toEqual({ ok: true, result: 1 })
   })
+})
+
+it('explains how to reach and reopen a helper without telling agents how to wait for it', () => {
+  const notes = help.notes.join(' ')
+  expect(notes).toContain('Director delivers nothing.')
+  expect(notes).toContain('codex queue --thread ID --message "text"')
+  expect(notes).toContain('After an interruption look at the helper before sending again.')
+  expect(notes).toContain('worker-resume opens a paused helper or one that has yet to start.')
+  expect(notes).not.toMatch(/sleep 5|cat FILE|background command/)
 })

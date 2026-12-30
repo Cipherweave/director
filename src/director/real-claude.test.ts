@@ -34,7 +34,6 @@ import { watchTerminal } from './program-io'
 import { saveBoard, type Chat, type View } from './shared'
 import { claudeBox } from './claude-box'
 
-const BY = { head: 'From the Director you report to' }
 const RUNS = Number(process.env.RUNS ?? 3)
 const BIG = `BIGSTART\n${Array.from({ length: 200 }, (_, i) => `line ${i} some words "q" \\ é here`)
   .join('\n')
@@ -95,6 +94,7 @@ function open(name: string) {
     }
   }
   const host = sessions(view, update)
+  const clock = setInterval(() => host.team.tick(), 1000)
   const until = async (what: string, test: () => unknown, ms = 20000) => {
     for (const end = Date.now() + ms; Date.now() < end; await sleep(30)) {
       if (test()) {
@@ -102,7 +102,7 @@ function open(name: string) {
       }
     }
     throw new Error(
-      `${name}: waited for ${what}. ${JSON.stringify({ states, line: node.line, q: node.queued, o: node.outgoing, c: node.covered, s: node.sent, u: node.unread })}\n${text()}`
+      `${name}: waited for ${what}. ${JSON.stringify({ states, line: node.line, q: node.queued, o: node.outgoing, c: node.covered, u: node.unread })}\n${text()}`
     )
   }
   let screen = usageScreen()
@@ -112,6 +112,10 @@ function open(name: string) {
   const me = {
     node,
     host,
+    close() {
+      clearInterval(clock)
+      host.close(node)
+    },
     states,
     waits,
     log,
@@ -121,17 +125,12 @@ function open(name: string) {
     read,
     asks,
     say: (words: string) => host.say(node, words),
-    /** Another agent says it. */
-    tell: (...words: string[]) =>
-      words.forEach((text) => {
-        expect(host.say(node, text, 'Director', [], BY)).toEqual({ queued: false })
-      }),
     /** Read once by Claude, whoever said it and in whatever order; nothing is left over. */
     async once(...words: string[]) {
       await until('everything read', () => words.every(read), 40000)
       await until(
         'nothing left',
-        () => node.ready && !node.outgoing && !node.queued?.length && !node.sent && !node.unread,
+        () => node.ready && !node.outgoing && !node.queued?.length && !node.unread,
         25000
       )
       const last = asks().at(-1)!.all
@@ -152,7 +151,7 @@ function open(name: string) {
       )
       await until('the prompt', () => node.ready || node.queued?.length)
     },
-    /** The first words of a chat: from then on its inbox is known. */
+    /** The first words of a chat: give it an ordinary turn. */
     async hello() {
       me.say('Hello')
       await until('the answer', () => asks().length && node.ready && !node.outgoing)
@@ -313,6 +312,19 @@ const cases: Record<string, (me: Me) => Promise<void>> = {
     me.keys('1')
     await me.all('MARKA one')
     expect(existsSync(made)).toBe(true)
+  },
+  /** A command without a menu: its row in the saved chat says at once that it ran (handover.ts). */
+  async rename(me) {
+    await me.hello()
+    for (const name of ['Garden', 'Garden (reloading)']) {
+      const from = Date.now()
+      me.say(`/rename ${name}`)
+      await me.until('its row', () => real.world!.saved(me.node.id).includes(`renamed to: ${name}`))
+      const ran = Date.now()
+      await me.until('its end', () => !me.node.outgoing && me.node.ready, 40000)
+      console.log(`rename: ran after ${ran - from} ms, seen ${Date.now() - ran} ms later`)
+      expect(Date.now() - ran).toBeLessThan(3000)
+    }
   },
   async 'own menu at work'(me) {
     await me.begin('sleep')
@@ -577,21 +589,21 @@ const cases: Record<string, (me: Me) => Promise<void>> = {
     await me.all(BIG)
     steady(me)
   },
-  /** The program dies before it read them: they are typed again after the start, once. */
+  /** The program dies before it read them: nothing is typed after the start, as in any terminal. */
   async crash(me) {
     await me.begin('sleep')
     me.say('MARKA one')
     await me.until('it is taken', () => me.node.unread?.some((u) => u.text === 'MARKA one'))
     const saved = JSON.parse(JSON.stringify(saveBoard({ nodes: [me.node], areas: [], run: 'r' })))
       .nodes[0]
-    expect(saved.unread).toHaveLength(2)
+    expect(saved.unread).toBeUndefined()
     me.host.close(me.node)
     Object.assign(me.node, { state: 'Paused' })
     await sleep(1500)
     await me.start(true)
-    await me.all('MARKA one')
+    await sleep(5000)
+    expect([me.read('MARKA one'), me.box()]).toEqual([false, ''])
   },
-
   /** The app is gone while it types: the words went in, and no save says so. */
   async 'crash while typing'(me) {
     await me.hello()
@@ -600,235 +612,9 @@ const cases: Record<string, (me: Me) => Promise<void>> = {
   async 'crash before typing'(me) {
     await me.hello()
     await again(me, false)
-  },
-
-  // Other agents' messages, through Claude's own inbox.
-  /** Before its first prompt a chat says nothing of its permission mode: typed, with the sender. */
-  async 'agents before a prompt'(me) {
-    me.host.say(me.node, '!touch\tmade.txt', 'Director', [], BY)
-    await me.once('!touch    made.txt')
-    expect(me.asks().at(-1)!.all).toContain(BY.head)
-    expect(existsSync(`${real.world!.dir}/${me.node.id}/made.txt`)).toBe(false)
-    me.tell('AGENTB two')
-    await me.once('!touch    made.txt', 'AGENTB two')
-    expect(me.node.messages.filter((m) => m.pass && !m.note).map((m) => m.text)).toEqual([
-      'AGENTB two'
-    ])
-  },
-  /** With every permission given Claude would ask its person about each one, and have it twice. */
-  async 'bypass before a prompt'(me) {
-    me.host.say(me.node, 'AGENTA one', 'Director', [], BY)
-    await me.once('AGENTA one')
-    me.host.say(me.node, 'AGENTB two', 'Director', [], BY)
-    await me.once('AGENTA one', 'AGENTB two')
-    await sleep(12000)
-    await me.once('AGENTA one', 'AGENTB two')
-    expect(me.text()).not.toContain('Held message')
-  },
-  /** Opened with every permission, used without, and changed back by a key: no hook says that. */
-  async 'bypass by a key'(me) {
-    const mode = async (on: boolean) => {
-      for (let i = 0; i < 6 && /bypass permissions on/.test(me.text()) !== on; i++) {
-        me.keys('\x1b[Z')
-        await sleep(700)
-      }
-      expect(/bypass permissions on/.test(me.text())).toBe(on)
-    }
-    await mode(false)
-    await me.hello()
-    await mode(true)
-    me.host.say(me.node, 'AGENTA one', 'Director', [], BY)
-    await me.once('AGENTA one')
-    expect(me.text()).not.toContain('Held message')
-  },
-  /** Neither comes whole with its hook: each is still known for what it is. */
-  async 'two very long ones'(me) {
-    await me.begin('sleep')
-    const long = 'some more words '.repeat(1200)
-    me.tell(`AGENTA one ${long}`)
-    me.say(`MARKA one ${long}`)
-    await me.once('AGENTA one', 'MARKA one')
-    const mine = me.node.messages.filter((m) => m.from === 'You').map((m) => m.text.slice(0, 9))
-    expect(mine).toEqual(['DO:sleep', 'MARKA one'])
-  },
-  async 'agents at rest'(me) {
-    await me.hello()
-    me.tell('AGENTA one', 'AGENTB two')
-    await me.once('AGENTA one', 'AGENTB two')
-    expect(me.node.messages.filter((m) => m.pass && !m.note).map((m) => m.text)).toEqual([
-      'AGENTA one',
-      'AGENTB two'
-    ])
-  },
-  async 'agents at work'(me) {
-    await me.begin('sleep')
-    me.tell(...TEN)
-    await me.once(...TEN)
-    expect(me.waits).toEqual([])
-    expect(me.states.filter((s) => s !== 'Working')).toEqual(['Idle'])
-  },
-  async 'agents while writing'(me) {
-    await me.begin('long')
-    me.tell(...TEN)
-    await me.once(...TEN)
-    expect(me.waits).toEqual([])
-  },
-  /** An open question stays open: another agent's words are no answer to it. */
-  async 'agents at a question'(me) {
-    const made = `${real.world!.dir}/${me.node.id}/made.txt`
-    me.say('DO:ask')
-    await me.until(
-      'the question',
-      () => me.node.question && /Do you want to proceed/.test(me.text())
-    )
-    me.tell('AGENTA one')
-    me.say('MARKA one')
-    await sleep(4000)
-    expect([me.node.question, me.node.queued?.length, existsSync(made)]).toEqual([true, 1, false])
-    expect(me.text()).toContain('Do you want to proceed')
-    me.keys('1')
-    await me.once('AGENTA one', 'MARKA one')
-    expect(existsSync(made)).toBe(true)
-  },
-  async 'agents at a menu'(me) {
-    me.say('DO:menu')
-    await me.until('the menu', () => me.node.question && /Blue/.test(me.text()))
-    me.tell('AGENTA one')
-    me.say('MARKA one')
-    await sleep(4000)
-    expect([me.node.question, me.node.queued?.length]).toEqual([true, 1])
-    me.keys('\r')
-    await me.once('AGENTA one', 'MARKA one')
-    expect(me.asks().at(-1)!.all).toMatch(/Which colour\?[^}]*Red/)
-  },
-
-  // Where the two ways meet.
-  async 'both at rest'(me) {
-    await me.hello()
-    await both(me)
-  },
-  async 'both at work'(me) {
-    await me.begin('sleep')
-    await both(me)
-    expect(me.states.filter((s) => s !== 'Working')).toEqual(['Idle'])
-  },
-  async 'both while writing'(me) {
-    await me.begin('long')
-    await both(me)
-  },
-  async 'both beside half typed at rest'(me) {
-    await me.hello()
-    await aside(me, 'half typed')
-  },
-  async 'both beside half typed at work'(me) {
-    await me.begin('sleep')
-    await aside(me, 'half typed')
-  },
-  async 'both beside half lines at work'(me) {
-    await me.begin('sleep')
-    await aside(me, 'half typed\nsecond line\nthird')
-  },
-  /** Nobody listens where the inbox should be: typed at once, by the rules for typing. */
-  async 'refused at work'(me) {
-    await me.begin('sleep')
-    me.tell('AGENTA one', '!touch made.txt')
-    me.say('MARKA one')
-    await me.once('AGENTA one', '!touch made.txt', 'MARKA one')
-    expect(me.asks().at(-1)!.all.split(BY.head).length - 1).toBe(2)
-    expect(existsSync(`${real.world!.dir}/${me.node.id}/made.txt`)).toBe(false)
-    refusedOnce()
-  },
-  async 'refused at a question'(me) {
-    const made = `${real.world!.dir}/${me.node.id}/made.txt`
-    me.say('DO:ask')
-    await me.until(
-      'the question',
-      () => me.node.question && /Do you want to proceed/.test(me.text())
-    )
-    me.tell('AGENTA one')
-    await sleep(4000)
-    expect([me.node.question, me.node.queued?.length, existsSync(made)]).toEqual([true, 1, false])
-    me.keys('1')
-    await me.once('AGENTA one')
-    refusedOnce()
-  },
-  async 'refused beside half typed'(me) {
-    await me.hello()
-    me.keys('half typed')
-    await me.until('the half typed words', () => me.box())
-    await sleep(300)
-    me.tell('AGENTA one', 'AGENTB two')
-    await me.until('both read', () => me.read('AGENTA one') && me.read('AGENTB two'))
-    await me.until('the words back', () => me.box() === 'half typed')
-    const last = me.asks().at(-1)!.all
-    expect(['AGENTA one', 'AGENTB two', 'half typed'].map((w) => last.split(w).length - 1)).toEqual(
-      [1, 1, 0]
-    )
-  },
-  /** Claude takes the line and drops it in silence: said, and never typed as well. */
-  async 'dropped in silence'(me) {
-    await me.hello()
-    await dropped(me)
-  },
-  async 'dropped in silence at work'(me) {
-    await me.begin('sleep')
-    await dropped(me)
-  },
-  /** Claude stands still for longer than any clock of ours: it has the message once. */
-  async 'stands still'(me) {
-    await me.begin('long')
-    const pid = real.world!.claude(me.node.id)
-    process.kill(pid, 'SIGSTOP')
-    me.tell('AGENTA one')
-    await sleep(16000)
-    expect([me.node.queued, me.node.sent?.length]).toEqual([undefined, 1])
-    process.kill(pid, 'SIGCONT')
-    await me.once('AGENTA one')
-    await sleep(6000)
-    await me.once('AGENTA one')
-  },
-  /** The program is killed with both kinds unread, and opened again. */
-  async 'killed with both unread'(me) {
-    await me.begin('sleep')
-    me.tell('AGENTA one', 'AGENTB two')
-    me.say('MARKA one')
-    await me.until('it is taken', () => me.node.unread?.some((u) => u.text === 'MARKA one'))
-    await sleep(500)
-    const saved = JSON.parse(JSON.stringify(saveBoard({ nodes: [me.node], areas: [], run: 'r' })))
-      .nodes[0]
-    expect([saved.unread.length, saved.sent.length]).toEqual([2, 2])
-    real.world!.kill(me.node.id)
-    await sleep(1500)
-    me.host.close(me.node)
-    Object.assign(me.node, { state: 'Paused', unread: saved.unread, sent: saved.sent })
-    await me.start(true)
-    await me.once('AGENTA one', 'AGENTB two', 'MARKA one')
-  },
-  /** Each is read in one of the two conversations, never in both and never in none. */
-  async 'clear with both unread'(me) {
-    await me.begin('sleep')
-    const old = me.node.conversation
-    me.tell('AGENTA one')
-    me.say('/clear')
-    me.tell('AGENTB two')
-    me.say('MARKA one')
-    await me.until('a new conversation', () => me.node.conversation !== old, 30000)
-    await me.until('MARKA read', () => me.read('MARKA one'), 30000)
-    await me.until(
-      'nothing left',
-      () => me.node.ready && !me.node.outgoing && !me.node.queued?.length && !me.node.sent,
-      25000
-    )
-    const all = me.asks().map((a) => a.all)
-    const talks = [
-      all.findLast((a) => a.includes('DO:sleep'))!,
-      all.findLast((a) => !a.includes('DO:sleep'))!
-    ].join('\n')
-    expect(['AGENTA one', 'AGENTB two', 'MARKA one'].map((w) => talks.split(w).length - 1)).toEqual(
-      [1, 1, 1]
-    )
   }
 }
+
 async function begun(me: Me) {
   const free = slowed(me)
   try {
@@ -841,17 +627,6 @@ async function begun(me: Me) {
   await me.until('the words back', () => me.box() === 'half')
   await me.once('MARKA one')
   expect(me.asks().at(-1)!.all).not.toContain('half')
-}
-async function dropped(me: Me) {
-  me.tell('AGENTA one')
-  await me.until('it is said', () => !me.node.sent, 60000)
-  expect(me.node.messages.map((m) => m.text)).toContain('Message from Director not confirmed')
-  me.say('MARKA one')
-  await me.once('MARKA one')
-  // From now on they are typed.
-  me.host.say(me.node, 'AGENTB two', 'Director', [], BY)
-  await me.once('MARKA one', 'AGENTB two')
-  expect([me.read('AGENTA one'), me.node.queued]).toEqual([false, undefined])
 }
 /** Saved in the moment words are on their way, then everything ends, with them in the chat or not. */
 async function again(me: Me, went: boolean) {
@@ -866,25 +641,23 @@ async function again(me: Me, went: boolean) {
   await sleep(1500)
   me.host.close(me.node)
   // All of one moment: how far the chat was read too, or its own words would stand before that.
-  const { queued, unread, messages, transcript, transcriptCursor } = saved
+  const { queued, messages, transcript, transcriptCursor } = saved
   Object.assign(me.node, {
     state: 'Paused',
     queued,
-    unread,
+    unread: undefined,
     messages,
     transcript,
     transcriptCursor,
     outgoing: undefined
   })
   await me.start(true)
-  await me.until(
-    'the words',
-    () => me.read('MARKA one') && me.node.ready && !me.node.queued?.length
-  )
-  await sleep(3000)
+  await sleep(5000)
+  // Nothing is typed by itself: the words stay for the person, and hold up nothing.
+  expect([me.box(), !!me.read('MARKA one')]).toEqual(['', went])
   me.say('MARKB two')
-  await me.once('MARKA one', 'MARKB two')
-  expect(me.node.messages.filter((m) => m.text === 'MARKA one')).toHaveLength(1)
+  await me.once(...(went ? ['MARKA one'] : []), 'MARKB two')
+  expect(me.node.queued).toMatchObject([{ text: 'MARKA one', stays: 'unsure' }])
 }
 /** Lets Claude run for 6 of every 100 milliseconds, as on a computer with too much to do. */
 function slowed(me: Me) {
@@ -900,49 +673,6 @@ function slowed(me: Me) {
   })().catch(() => undefined)
   return () => void (on = false)
 }
-const TEN = Array.from({ length: 10 }, (_, i) => `AGENT${'ABCDEFGHIJ'[i]} words`)
-const MIX = ['MARKA one', 'MARKB two', 'MARKC three']
-async function both(me: Me) {
-  MIX.forEach((words, i) => {
-    me.tell(`AGENT${'ABC'[i]} words`)
-    me.say(words)
-  })
-  await me.once(...MIX, ...TEN.slice(0, 3))
-  const last = me.asks().at(-1)!.all
-  const places = MIX.map((w) => last.indexOf(w))
-  expect(places).toEqual(places.toSorted((a, b) => a - b))
-}
-/** The person's half typed words are there again, and nobody ever read them. */
-async function aside(me: Me, words: string) {
-  me.keys(words.includes('\n') ? `\x1b[200~${words}\x1b[201~` : words)
-  await me.until('the half typed words', () => me.box())
-  await sleep(300)
-  const before = me.box()
-  me.tell('AGENTA words')
-  me.say('MARKA one')
-  me.tell('AGENTB words')
-  await me.until(
-    'all read',
-    () => ['AGENTA words', 'MARKA one', 'AGENTB words'].every(me.read),
-    30000
-  )
-  await me.until('the words back', () => me.box() === before)
-  await me.until(
-    'the end',
-    () => me.node.state === 'Idle' && !me.node.outgoing && !me.node.queued?.length && !me.node.sent,
-    25000
-  )
-  const last = me.asks().at(-1)!.all
-  expect(
-    ['AGENTA words', 'MARKA one', 'AGENTB words', 'half typed'].map((w) => last.split(w).length - 1)
-  ).toEqual([1, 1, 1, 0])
-  expect(me.box()).toBe(before)
-}
-const refusedOnce = () =>
-  expect(
-    readFileSync(`${real.world!.dir}/signals.log`, 'utf8').split('did not take a message').length -
-      1
-  ).toBe(1)
 const picked = process.env.CASES?.split(',') ?? Object.keys(cases)
 const chats = picked.flatMap((name) =>
   Array.from({ length: RUNS }, (_, i) => ({ name, chat: `${name.replaceAll(' ', '-')}-${i}` }))
@@ -966,13 +696,6 @@ describe.runIf(process.env.DIRECTOR_REAL_CLAUDE)('the real Claude Code', () => {
     '$chat',
     async ({ name, chat }) => {
       const me = open(chat)
-      if (name.startsWith('refused') || name.startsWith('dropped')) {
-        real.world!.bend.set(chat, ({ inbox }) => {
-          if (inbox) {
-            inbox.socket = name.startsWith('refused') ? `${inbox.socket}x` : real.world!.deaf
-          }
-        })
-      }
       if (name.startsWith('bypass')) {
         real.world!.bypass.add(chat)
       }
@@ -990,7 +713,7 @@ describe.runIf(process.env.DIRECTOR_REAL_CLAUDE)('the real Claude Code', () => {
         )
         throw e
       } finally {
-        me.host.close(me.node)
+        me.close()
       }
     },
     90000

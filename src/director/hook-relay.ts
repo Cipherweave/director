@@ -1,16 +1,11 @@
-// A chat in Ubuntu passes its hooks through the program's own owner (config/agent-map/host/
-// relay_linux.go): the owner writes `{"call":{"id","args"}}` on its error output and gets
-// `{"reply":{"id","ok","result","error"}}` back on its input. Before, every hook started the
-// Windows helper, and Windows checked each of those starts: a busy processor while answers stream.
+// A chat in Ubuntu passes its calls through the program's own owner (config/agent-map/host/
+// relay_linux.go): the owner writes `{"call":{"id","args"}}` on its error output. A command gets
+// `{"reply":{"id","ok","result","error"}}` back on its input. What a hook saw has the id 0: it is only
+// looked at, and nothing goes back.
 import type { Writable } from 'node:stream'
-import type { OnDelivery } from './news'
 import { agentJson, untagged } from './quoted'
 
-export type Execute = (
-  args: string[],
-  caller: string | undefined,
-  delivered: OnDelivery
-) => Promise<unknown>
+export type Execute = (args: string[], caller: string | undefined) => Promise<unknown>
 
 let execute: Execute | undefined
 /** The same handler the app's socket uses (main.ts). */
@@ -26,7 +21,7 @@ const PREFIX = '{"call":'
 export function relayLine(
   line: string,
   token: string,
-  write: (text: string, sent: (ok: boolean) => void) => void,
+  write: (text: string) => void,
   handler: Execute | undefined = execute
 ): boolean {
   if (!line.startsWith(PREFIX)) {
@@ -39,16 +34,18 @@ export function relayLine(
   } catch {
     return true
   }
+  if (id === 0) {
+    if (Array.isArray(args) && args[0] === '--director-hook') {
+      void handler?.(args, token).catch(() => undefined)
+    }
+    return true
+  }
   if (!Number.isSafeInteger(id) || (id as number) < 1) {
     return true
   }
-  const receipts: ((sent: boolean) => void)[] = []
-  const answer = (reply: Record<string, unknown>, result?: unknown) =>
-    write(`${agentJson({ reply: { id, ...reply } })}\n`, (ok) => {
-      for (const done of receipts.splice(0)) {
-        done(ok && !!result)
-      }
-    })
+  const answer = (reply: Record<string, unknown>) =>
+    write(`${agentJson({ reply: { id, ...reply } })}
+`)
   void Promise.resolve()
     .then(() => {
       if (!Array.isArray(args) || !args.every((x) => typeof x === 'string') || !args.length) {
@@ -57,20 +54,19 @@ export function relayLine(
       if (!handler) {
         throw new Error('Session ended.')
       }
-      return handler(args, token, (done) => receipts.push(done))
+      return handler(args, token)
     })
     .then(
-      (result) => answer({ ok: true, result }, result),
+      (result) => answer({ ok: true, result }),
       (error) => answer({ ok: false, error: untagged(String(error)) })
     )
   return true
 }
 
-/** A hook of a chat in Ubuntu, through its owner: answered on the owner's input. */
+/** A call of a chat in Ubuntu, through its owner. */
 export const relayedHook = (line: string, token: string, input: Writable, closed: boolean) =>
-  relayLine(line, token, (text, sent) => {
-    if (closed || input.destroyed) {
-      return sent(false)
+  relayLine(line, token, (text) => {
+    if (!closed && !input.destroyed) {
+      input.write(text)
     }
-    input.write(text, (error) => sent(!error))
   })

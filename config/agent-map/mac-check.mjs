@@ -117,8 +117,7 @@ const env = {
   SHELL: '/bin/zsh',
   PATH: '/usr/bin:/bin:/usr/sbin:/sbin',
   TMPDIR: process.env.TMPDIR,
-  APP_DEMO_HOME: home,
-  APP_DEMO_TEAM: '1'
+  APP_DEMO_HOME: home
 }
 const data = join(home, 'Library/Application Support/Director/data')
 let child, browser, page, cdp
@@ -231,31 +230,6 @@ async function onboarding() {
   await heading('Choose a folder')
   note('PASS programs found only through the login shell, both sign ins done in a terminal tab')
 }
-async function helper() {
-  const director = await root()
-  await cmd('send', { id: director.id, text: 'DEMO_TEAM_START' })
-  const child = await until(
-    async () => {
-      const nodes = (await state()).board.nodes
-      const manager = nodes.find((n) => n.name === 'Maple demo' && n.parent === director.id)
-      const worker = nodes.find((n) => n.name === 'Pebble demo' && n.parent === manager?.id)
-      return (
-        manager &&
-        worker?.agent === 'claude' &&
-        worker.task?.state === 'handed in' &&
-        worker.task.result === 'Pebble demo result' &&
-        worker
-      )
-    },
-    'a stand-in manager starts a helper and the helper hands in',
-    300000
-  )
-  assert.equal(child.task.result, 'Pebble demo result')
-  note(
-    'PASS a stand-in manager starts one helper agent in the app and its task is handed in with the saved result'
-  )
-  await picture('helper-handed-in')
-}
 function busy() {
   const rows = tried('ps', ['-Aro', 'pcpu=,etime=,command=']).text.split('\n').slice(0, 25)
   writeFileSync(join(evidence, 'busy.txt'), rows.map((l) => l.slice(0, 200)).join('\n'))
@@ -337,6 +311,121 @@ async function terminal() {
   await cmd('closeTab', { id, force: true })
   note(`PASS a terminal tab is the person's own ${shell} with their PATH`)
 }
+/** A checklist, a map and a chat longer than their panels, written while the app is closed. */
+function longList() {
+  const file = join(data, 'director.json')
+  const saved = JSON.parse(readFileSync(file, 'utf8'))
+  saved.board.areas = [0, 1, 2, 3].map((a) => ({
+    id: `scroll-area-${a}`,
+    name: `Subject ${a}`,
+    checks: Array.from({ length: 12 }, (_, i) => ({
+      id: `scroll-item-${a}-${i}`,
+      text: `Row ${i} of subject ${a}, a sentence that may need two lines here`,
+      state: 'open',
+      revision: 1
+    }))
+  }))
+  const [first] = saved.board.nodes
+  // Held: nobody opens them, they only stand on the map.
+  for (let i = 0; i < 30; i++) {
+    saved.board.nodes.push({
+      ...first,
+      id: `scroll-agent-${i}`,
+      name: `Subject manager ${i}`,
+      parent: first.id,
+      depth: 1,
+      kept: true,
+      held: true,
+      state: 'Paused',
+      conversation: undefined,
+      session: undefined,
+      messages: []
+    })
+  }
+  const said = (i) => ({ from: 'You', text: `Line ${i} of a long chat`, at: Date.now() - 1e6 + i })
+  first.messages = [...Array.from({ length: 80 }, (_, i) => said(i)), ...first.messages]
+  writeFileSync(file, JSON.stringify(saved))
+}
+/** Checklist, map and chat to their last row: by the page's own wheel, then by the wheel of macOS itself. */
+async function scrolls() {
+  await until(
+    async () => (await page.locator('.am-list').innerText()).includes('Subject 3'),
+    'the long checklist'
+  )
+  await page.evaluate(() => {
+    const closed = '.am-list > .am-section > .am-area[aria-expanded="false"]'
+    document.querySelectorAll(closed).forEach((b) => b.click())
+  })
+  await page.bringToFront()
+  tried('osascript', ['-e', `tell application "${app}" to activate`])
+  await wait(1000)
+  const lists = [
+    ['checklist', '.am-list'],
+    ['map', '.am-tree'],
+    ['chat', '.chat article']
+  ]
+  for (const [name, css] of lists) {
+    await scroll(name, css)
+  }
+}
+async function scroll(name, css) {
+  const found = await page.evaluateHandle((css) => {
+    let e = document.querySelector(css)
+    while (e && !/auto|scroll/.test(getComputedStyle(e).overflowY)) {
+      e = e.parentElement
+    }
+    return e
+  }, css)
+  const list = found.asElement()
+  if (!list) {
+    return note(`NOT PROVEN scrolling of the ${name}: it is not shown`)
+  }
+  const at = () => list.evaluate((e) => [e.scrollTop, e.scrollHeight - e.clientHeight])
+  const back = () => list.evaluate((e) => void (e.scrollTop = 0))
+  const r = await list.boundingBox()
+  const [x, y] = [r.x + r.width / 2, r.y + r.height / 2]
+  assert((await at())[1] > 200, `the ${name} is longer than its panel`)
+  await back()
+  await page.mouse.move(x, y)
+  for (let i = 0; i < 40; i++) {
+    await page.mouse.wheel(0, 120)
+    await wait(20)
+  }
+  await wait(500)
+  const [there, all] = await at()
+  await picture(`6-${name}-end`)
+  assert(there >= all - 2, `the wheel moved the ${name} ${there} of ${all}`)
+  note(`PASS the wheel reaches the last row of the ${name} (${there} of ${all})`)
+  await back()
+  const [left, top] = await page.evaluate(() => [
+    window.screenX + (window.outerWidth - window.innerWidth) / 2,
+    window.screenY + window.outerHeight - window.innerHeight
+  ])
+  // As a touchpad does it: many small steps in points.
+  const file = join(work, 'scroll.swift')
+  writeFileSync(
+    file,
+    `import CoreGraphics
+import Foundation
+let at = CGPoint(x: ${left + x}, y: ${top + y})
+CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+usleep(300000)
+for _ in 0..<400 {
+  CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -12, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+  usleep(8000)
+}
+`
+  )
+  const sent = tried('swift', [file], { timeout: 120000 })
+  await wait(1000)
+  const [moved, whole] = await at()
+  tried('screencapture', ['-x', join(evidence, `screen-${name}.png`)])
+  note(
+    moved >= whole - 2
+      ? `PASS the wheel of macOS reaches the last row of the ${name} too (${moved} of ${whole})`
+      : `NOT PROVEN the wheel of macOS in the ${name}: ${moved} of ${whole}, swift ${sent.code} ${sent.text.slice(0, 200)}`
+  )
+}
 /** Out of sight for half a minute, as when the person works in another program. */
 async function away() {
   await cmd('window', { text: 'minimize' })
@@ -374,6 +463,7 @@ try {
   assert(existsSync(join(data, 'director.json')), 'the data is in Application Support')
   install(newer)
   inspect('1.0.1')
+  longList()
   await open()
   await until(async () => (await root())?.ready, 'the chat is ready in the newer version', 60000)
   const after = await root()
@@ -382,19 +472,8 @@ try {
   assert(after.messages.some((m) => m.text === 'DIRECTOR_DEMO_OK'))
   await picture('5-newer-version')
   note('PASS the newer version opens the same chat with its messages')
-  // Quitting is checked also when the helper check fails; the run still ends as failed.
-  const failed = await helper().then(
-    () => undefined,
-    async (error) => {
-      note(`FAIL ${error.stack}`)
-      await picture('failure-helper').catch(() => {})
-      return error
-    }
-  )
+  await scrolls()
   await quit()
-  if (failed) {
-    throw failed
-  }
   note(
     'ALL MAC CHECKS PASSED. No real account was used, and nothing here shows what Gatekeeper asks a person.'
   )
@@ -411,10 +490,6 @@ try {
     child.kill('SIGKILL')
   }
   await browser?.close().catch(() => {})
-  if (existsSync(join(home, 'team-error.log'))) {
-    copyFileSync(join(home, 'team-error.log'), join(evidence, 'team-error.log'))
-    note(`The stand-in's call failed: ${readFileSync(join(home, 'team-error.log'), 'utf8')}`)
-  }
   for (const name of ['signals.log', 'director.json']) {
     if (existsSync(join(data, name))) {
       copyFileSync(join(data, name), join(evidence, name))

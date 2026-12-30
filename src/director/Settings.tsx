@@ -15,7 +15,6 @@ import { folderFits, presetFolder, initial, type Preferences, type Preset } from
 import { command, send, report } from './client'
 import { PanelText } from './PanelText'
 import { AccountSettings } from './AccountSettings'
-import { TeamSize } from './TeamSize'
 import { useShown } from './useShown'
 import { TrustSettings } from './Trust'
 import { PresetModel } from './TeamModels'
@@ -176,12 +175,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
               <PanelText />
             </>
           )}
-          {page === 'Notifications' && (
-            <>
-              {toggle('waiting', 'An agent is waiting for you')}
-              {toggle('done', 'Everything is done')}
-            </>
-          )}
+          {page === 'Notifications' && <>{toggle('waiting', 'An agent is waiting for you')}</>}
           {page === 'Limits and computer' && (
             <>
               <label className="line">
@@ -196,12 +190,6 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                   }))}
                 />
               </label>
-              <TeamSize s={s} />
-              <p>
-                An agent starts as soon as there is memory for it. The app measures what is free and
-                what opening agents may still take. As much stays free as your other programs were
-                seen to need at once, or the share you set.
-              </p>
             </>
           )}
           {page === 'Agents' && (

@@ -53,7 +53,19 @@ test('indexed ownership and marks match the previous rules through random change
       row.state = ['open', 'doing', 'done'][random(3)] as 'open'
       row.assignee = `h${random(12)}`
       readBoard(board, () => {
-        expect(mapBoard(board, Date.now())).toEqual(beforeMap(board, Date.now()))
+        // What an agent waits for, and who works on a row by itself, is new since then.
+        const plain = <T extends { nodes: object[]; areas: { checks: object[] }[] }>({
+          nodes,
+          ...rest
+        }: T) => ({
+          ...rest,
+          areas: rest.areas.map((a) => ({
+            ...a,
+            checks: a.checks.map((c) => ({ ...c, facts: undefined }))
+          })),
+          nodes: nodes.map((n) => ({ ...n, waits: undefined, waitsFor: undefined }))
+        })
+        expect(plain(mapBoard(board, Date.now()))).toEqual(plain(beforeMap(board, Date.now())))
         for (const area of board.areas)
           for (const item of area.checks) {
             expect(after.itemOwner(board, area, item)?.id).toBe(

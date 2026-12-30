@@ -12,6 +12,10 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
     'write write write write',
     'No file: it writes text to the screen it keeps in memory.'
   ],
+  'src/director/at-close.ts': [
+    'rename writeFile',
+    'Once, as the app closes: who was at work, for whoever writes to them afterwards.'
+  ],
   'src/director/comeback.ts': [
     'exists',
     'Start: is a project folder on this computer still there. Folders of Ubuntu are not asked.'

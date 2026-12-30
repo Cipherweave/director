@@ -101,7 +101,7 @@ export function LastScreen({ node, font }: { node: Chat; font: number }) {
         )}
         {says.startsWith('Waiting for free') && button('Open now', open)}
         {slow && button('Try again', () => send('retryTerminal', node.id, node.screen))}
-        {!node.coming && button(node.line ? 'Try again' : 'Continue', open)}
+        {!node.coming && button('Continue', open)}
       </div>
     </div>
   )

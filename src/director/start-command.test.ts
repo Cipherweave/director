@@ -34,15 +34,7 @@ const SIGNALS = [
   'PermissionRequest',
   'Stop'
 ]
-const hook = [{ hooks: [{ type: 'command', command: RUN }] }]
-// The approved waking hook: a terminal Claude has it beside the signal on these three, and nowhere else.
-const wake = { type: 'command', command: `${RUN} wait`, asyncRewake: true, timeout: 2592000 }
-const WAKING = Object.fromEntries(
-  ['SessionStart', 'UserPromptSubmit', 'Stop'].map((k) => [
-    k,
-    [{ hooks: [{ type: 'command', command: RUN }, wake] }]
-  ])
-)
+const hook = [{ hooks: [{ type: 'command', command: RUN, async: true }] }]
 const settings = (names: string[], extra: object = {}) =>
   JSON.stringify({
     hooks: { ...Object.fromEntries(names.map((k) => [k, hook])), ...extra }
@@ -67,21 +59,24 @@ const CODEX_TOOL = [
 // Director, manager, helper.
 const ROLES = [0, 1, 2]
 const chat = (agent: Chat['agent'], depth: number, set?: boolean) =>
-  ({ agent, depth, ...(set ? { model: 'm', effort: 'low' } : {}) }) as Chat
+  ({ agent, depth, name: 'Price  check', ...(set ? { model: 'm', effort: 'low' } : {}) }) as Chat
+
+// The one others write to, also after a resume.
+const NAME = ['--name', 'Price check']
 
 describe.each(ROLES)('in a terminal, depth %i', (depth) => {
   it.each([undefined, 'saved'])('Claude (resumed: %s)', (resume) => {
     const tail = [
       '--settings',
       settings([...SIGNALS, 'StopFailure', 'Notification'], {
-        ...WAKING,
-        MessageDisplay: [{ hooks: [{ type: 'command', command: `${RUN} display`, timeout: 2 }] }]
+        MessageDisplay: [{ hooks: [{ type: 'command', command: `${RUN} display`, async: true }] }]
       })
     ]
     const id = resume ? ['--resume', resume] : []
     const fresh = resume ? [] : ['--session-id', 'ID']
     expect(options(chat('claude', depth), 'ID', '/demo', resume)).toEqual([
       ...TOOL,
+      ...NAME,
       ...id,
       ...fresh,
       ...tail
@@ -92,6 +87,7 @@ describe.each(ROLES)('in a terminal, depth %i', (depth) => {
       'm',
       '--effort',
       'low',
+      ...NAME,
       ...id,
       ...fresh,
       ...tail
@@ -116,6 +112,24 @@ describe.each(ROLES)('in a terminal, depth %i', (depth) => {
       'approvals_reviewer="user"'
     ])
   })
+})
+
+// Claude connects a chat it opens again by itself; only the new chat of a reload needs the flag.
+it('starts with Remote Control only what replaces a chat that had it on', () => {
+  const flag = '--remote-control'
+  const had = { ...chat('claude', 0), phone: true } as Chat
+  const on = { ...had, reloading: 'Checking the handover' } as Chat
+  const args = options(on, 'ID', '/demo')
+  expect(args.slice(args.indexOf(flag), args.indexOf(flag) + 3)).toEqual([
+    flag,
+    'Price check',
+    '--session-id'
+  ])
+  expect(options(on, 'ID', '/demo', 'saved')).not.toContain(flag)
+  expect(options(chat('claude', 0), 'ID', '/demo')).not.toContain(flag)
+  expect(options({ ...on, agent: 'codex' }, 'ID', '/demo')).not.toContain(flag)
+  // Any other new start: nobody switched it on there.
+  expect(options(had, 'ID', '/demo')).not.toContain(flag)
 })
 
 describe('on the app interface (Real terminal off)', () => {
@@ -208,9 +222,6 @@ describe('environment names', () => {
       // Mac: Director's own queue marker, only cleared.
       'heavy_darwin.go Unsetenv ownerMark',
       'host_windows.go Unsetenv "DIRECTOR_NATIVE_CHECK"',
-      // The inbox of a Claude the app itself runs in is not this chat's.
-      'inbox.go Unsetenv inboxSocket',
-      'inbox.go Unsetenv inboxToken',
       'relay_linux.go Setenv "DIRECTOR_RELAY"',
       'relay_linux.go Unsetenv "DIRECTOR_HOOK_RELAY"',
       'relay_linux.go Unsetenv "DIRECTOR_RELAY"'

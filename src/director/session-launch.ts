@@ -1,15 +1,18 @@
-import { freshPrompt, savedTalk } from './fresh-prompt'
+import { randomUUID } from 'node:crypto'
+import { startsAs } from './program-options'
 import { roleFor } from '../shared/agent-map/roles'
 import { cli, roleText } from './runtime'
 import { verify } from './commands'
-import { hooksOf } from './hooks'
 import { folderFits } from './preferences'
 import { opens } from './resume'
 import { queuedReason, sideOf } from './capacity'
-import { scheduleStart, cancelStart } from './start-queue'
+import { scheduleStart } from './start-queue'
 import { provider, type Event } from './provider'
 import { callerMark } from './heavy-owner'
-import type { Chat, Stored, View } from './shared'
+import { tell, type Chat, type Stored, type View } from './shared'
+import { newChat } from './worktime'
+
+const MISSING_CHAT = 'The earlier chat was not found.'
 
 export function launcher(
   view: View,
@@ -17,14 +20,7 @@ export function launcher(
   receive: (node: Chat, event: Event) => void,
   update: () => void
 ) {
-  function launch(
-    n: Chat,
-    text: string,
-    returning = false,
-    files: Stored[] = [],
-    force = false,
-    again = false
-  ) {
+  function launch(n: Chat, text: string, returning = false, files: Stored[] = [], force = false) {
     verify(cli)
     if (!view.available.includes(n.agent)) {
       throw new Error('Program unavailable. Check your programs in Connect.')
@@ -38,7 +34,7 @@ export function launcher(
       check: async () =>
         force || view.settings?.force ? '' : queuedReason(request.returning, view, n),
       start: () => {
-        const client = open(n, request, force, again)
+        const client = open(n, request)
         if (n.interactive || n.agent !== 'codex') {
           n.deferred = undefined
         }
@@ -47,32 +43,37 @@ export function launcher(
         }
         return client
       },
-      silent: () => {
-        n.deferred = request
-        receive(n, {
-          failure: 'Codex did not produce any output. Check the program and try again.'
-        })
-      },
       failed: (error) =>
         receive(n, { failure: error instanceof Error ? error.message : 'Could not start.' }),
       update
     })
   }
-  function open(n: Chat, request: NonNullable<Chat['deferred']>, force: boolean, again: boolean) {
+  function open(n: Chat, request: NonNullable<Chat['deferred']>) {
     const { text, returning, files } = request
     n.coming = undefined
     const folder = n.folder || view.folder
     if (!folderFits(folder, view.windows, view.wsl)) {
       throw new Error('Choose a folder in this tab’s system.')
     }
-    const role = roleText(roleFor(view.roles, n), folder)
     const resume =
       returning && n.conversation && /^[a-z0-9][a-z0-9_-]{0,180}$/i.test(n.conversation)
         ? n.conversation
         : undefined
-    const snapshot = returning ? savedTalk(n) : undefined
+    let missing = returning && !resume && (!!n.conversation || n.messages.length > 0)
+    if (missing) {
+      n.conversation = undefined
+      n.session = randomUUID()
+      Object.assign(n, newChat(n))
+      tell(n, MISSING_CHAT)
+    }
+    if (returning && n.reported?.model) {
+      n.model = n.reported.model
+    }
     n.reported = undefined
-    const prompt = resume || n.interactive ? text : freshPrompt(n, text, role, snapshot)
+    const prompt =
+      resume || n.interactive || !text
+        ? text
+        : [roleText(roleFor(view.roles, n), folder), text].filter(Boolean).join('\n\n')
     const client = provider(
       n.folder || view.folder,
       n,
@@ -87,15 +88,6 @@ export function launcher(
           })
           return
         }
-        if (e.restart && !again) {
-          client.stop()
-          clients.delete(n.id)
-          cancelStart(n)
-          n.screen = undefined
-          launch(n, text, returning, files, force, again || !!e.restart)
-          update()
-          return
-        }
         if (
           e.submitted ||
           (!n.interactive && e.conversation && !request.text && !request.files.length)
@@ -103,18 +95,29 @@ export function launcher(
           n.deferred = undefined
         }
         receive(n, e)
+        if (missing && n.ready && n.line === 'Ready') {
+          missing = false
+          n.line = MISSING_CHAT
+          update()
+        }
       },
       resume,
-      role,
       files,
-      hooksOf(view, n, update),
+      () => view.settings,
       view.settings?.codexAutoReview
     )
     n.screen = client.screen
     n.ready = false
+    n.address = startsAs(n)
     clients.set(n.id, client)
     n.callers = [...((returning && n.callers) || []), ...callerMark(client.token)].slice(-8)
-    n.line = n.interactive ? 'Opening terminal' : text ? 'Thinking' : 'Ready'
+    n.line = missing
+      ? MISSING_CHAT
+      : n.interactive
+        ? 'Opening terminal'
+        : text
+          ? 'Thinking'
+          : 'Ready'
     n.state = n.interactive ? 'Starting' : text ? 'Working' : 'Idle'
     n.end = undefined
     opens(n, returning)

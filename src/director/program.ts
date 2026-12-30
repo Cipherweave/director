@@ -1,6 +1,6 @@
 import { job } from './job-marks'
-import { lifetime } from './program-lifetime'
-import { DENY, register } from './hook-channel'
+import { lifetime, MAKING } from './program-lifetime'
+import { register } from './hook-channel'
 import { relayedHook } from './hook-relay'
 import { countCompactions } from './compactions'
 import { screenTail } from './screen-tail'
@@ -23,6 +23,7 @@ import {
 } from './program-events'
 import { replies } from './program-replies'
 import { promptOrigin } from './prompt-origin'
+import { brought } from './writer'
 import { drafts } from './growing'
 import { hookName, recorder } from './signals'
 import { connected } from './connectors-data'
@@ -30,16 +31,12 @@ import { programScreen } from './program-screen'
 import { programPort } from './program-io'
 import { jobRows } from '../main/memory/map-computer'
 import { childSession, programObserver } from './program-observe'
-import { handing } from './hand-in'
-import { inbox } from './inbox'
+import { wholeAnswer } from './answer'
 import { commandIn, isTyped, lengthOf, notThere, rowsFrom, stillUnread, type Place } from './unread'
-import { settleTyped } from './typed-before'
 import { uncovers } from './resume'
 import { codexReviews } from './codex-review'
-import { subagentRoom } from './subagent-room'
 import { chatProcess } from '../main/memory/agent-process-registry'
-import type { Turns } from './hooks'
-import type { Chat, Stored } from './shared'
+import type { Chat, Stored, View } from './shared'
 import type { Event } from './provider'
 
 export function program(
@@ -48,8 +45,7 @@ export function program(
   task: string,
   receive: (e: Event) => void,
   resume?: string,
-  role = '',
-  turns?: Turns,
+  settings?: () => View['settings'],
   autoReview?: boolean
 ) {
   const [token, screen, id] = [randomUUID(), randomUUID(), resume || randomUUID()]
@@ -79,8 +75,15 @@ export function program(
     token,
     !!node.nativeCheck
   )
-  const began = Date.now()
-  const tracking = chatProcess(child.pid ?? 0, node.id)
+  let began = Date.now()
+  child.once('spawn', () => {
+    began = Date.now()
+    guard.launched()
+    if (node.first) {
+      node.first.at = began
+    }
+  })
+  const tracking = chatProcess(child, node.id)
   const unlink = tracking.unlink
   let closed = false,
     started = false,
@@ -95,6 +98,12 @@ export function program(
       } else if (event.screenState === 'opening') {
         node.terminalIssue = undefined
       }
+      // At its prompt, and only the still screen said so: no hook announced the end of the turn.
+      if (event.screenState === 'ready') {
+        node.broken = guard.unsaid() || undefined
+      } else if (event.screenState === 'busy') {
+        node.broken = undefined
+      }
       receive(event)
     },
     (frame) => {
@@ -105,7 +114,6 @@ export function program(
     () => closed || child.stdout.readableLength > 0,
     record,
     node.agent,
-    !!node.parent,
     {
       /** What is typed next stands behind this. A disk that does not answer holds nothing up. */
       async place(ours = true) {
@@ -127,6 +135,9 @@ export function program(
         typed && commandIn(await rows(read?.session === typed.session ? read : typed), typed.bytes)
     }
   )
+  if (life.unmade()) {
+    guard.launched(MAKING)
+  }
   const [tail, uncover] = [screenTail(), uncovers(node, () => !closed && receive({}))]
   const port = programPort(screen, guard, tail, node)
   const decoder = new StringDecoder('utf8')
@@ -143,59 +154,22 @@ export function program(
     })
   })
   const seen = programObserver(node, folder, receive, () => closed)
-  const subRoom = subagentRoom(node, folder, () => turns?.settings?.())
   const said = replies(node, folder)
   const reviewer = node.agent === 'codex' ? codexReviews(node, folder) : undefined
   const asked = promptOrigin(node, folder, receive, () => closed)
   const draft = drafts(receive)
   // Every message of the turn: Claude takes more in while it works.
   let turn: { prompts: string[]; id?: string } | undefined
-  // Claude takes everything at once. What waits for Codex goes in after a step of its work.
-  const handed =
-    node.agent === 'codex'
-      ? handing(node, folder, record, () => !closed && receive({ handed: true }))
-      : undefined
-  const box = claude
-    ? inbox(
-        node,
-        {
-          place,
-          rows,
-          write: (frame) => !closed && void child.stdin.write(`${JSON.stringify(frame)}\n`),
-          bypass: guard.bypass
-        },
-        !!task,
-        (unsure) => !closed && receive({ handed: true, unsure })
-      )
-    : undefined
-  const off = register(token, (f) =>
-    f.hook_event_name === 'DirectorWait'
-      ? Promise.resolve(turns?.wait?.(f))
-      : handleHook(f).finally(guard.check)
-  )
+  const off = register(token, (f) => handleHook(f).finally(guard.check))
   /** Which of these Claude still has in its own queue as a turn ends with these words. */
   const unread = async <T extends { prompt: string }>(taken: T[], answer: string) =>
     read ? stillUnread(() => rows(read!), taken, answer.trim()).catch(() => []) : []
-  /** What the last program was given and never read, because it ended, goes in again, first. */
-  async function lostWith(f: Hook) {
-    const last = node.transcript ?? { session: f.session_id, path: f.transcript_path ?? '' }
-    const cursor = node.transcriptCursor
-    const from = { ...last, bytes: cursor?.session === last.session ? cursor.bytes : 0 }
-    // One begun anew knows none of it.
-    const unsure = await settleTyped(node, resume ? rows : () => Promise.resolve([]), from, began)
-    if (unsure.length) {
-      receive({ unsure })
-    }
-  }
   /** Its conversation, also to the host: that one belongs to this program alone. */
   function follow(session: string) {
     void (session !== conversation && child.stdin.write(`${JSON.stringify({ chat: session })}\n`))
     conversation = session
   }
-  async function handleHook(f: Hook) {
-    if (node.reloading && f.hook_event_name === 'PreToolUse') {
-      return DENY
-    }
+  async function handleHook(f: Hook): Promise<void> {
     if (f.hook_event_name === 'MessageDisplay') {
       return void (!closed && f.session_id === conversation && draft(f))
     }
@@ -210,14 +184,11 @@ export function program(
       if (conversation === f.session_id && !f.agent_id && remember(node, f)) {
         await countCompactions(node, folder, f).catch(() => undefined)
         receive({ compacted: true })
-        // Its guide was only in what the program just summed up.
-        return role
       }
       return
     }
     if (childSession(node.agent, conversation, f)) {
       if (remember(node, f)) {
-        await subRoom.hook(f)
         await seen.hook(f)
       }
       return
@@ -231,22 +202,20 @@ export function program(
         : undefined
       node.history = undefined
       node.transcriptCursor = undefined
-      handed?.forget()
       asked.forget()
       // Messages typed after the command are read in the new conversation, with no hook of their own.
-      const next = [...(node.unread ?? []).map((u) => u.prompt), ...(box?.open() ?? [])]
+      const next = (node.unread ?? []).map((u) => u.prompt)
       turn = next.length ? { prompts: next } : undefined
       read = node.transcript && { ...node.transcript, bytes: 0 }
       said.start(next, f.session_id)
-      box?.hook(f)
       receive({ conversation, context: 0, cleared: true })
       guard.event(name)
-      return role
+      return
     }
     if (conversation && f.session_id !== conversation) {
       if (name === 'SessionStart' && resume && !started) {
         receive({ rejected: true, failure: 'The program opened a different chat.' })
-        return DENY
+        return
       }
       record('ignored: session mismatch')
       return
@@ -263,6 +232,7 @@ export function program(
       return
     }
     follow(f.session_id)
+    node.phone = (claude && f.phone === true) || undefined
     // Its question comes on the screen at this moment: from here on nothing is typed into it.
     const menu =
       node.agent === 'claude' &&
@@ -273,16 +243,15 @@ export function program(
     if (menu) {
       guard.event('PermissionRequest')
     }
-    await subRoom.hook(f)
     if (name === 'SessionStart' && !started && claude) {
-      await lostWith(f).catch(() => undefined)
+      // What stood in the queue of the program before ended with it, as in any terminal.
+      node.unread = undefined
     }
     if (f.transcript_path && !f.agent_id) {
       node.transcript = { session: f.session_id, path: f.transcript_path }
     }
-    // What stood in the queue of the program before went with it.
     read ??= await place().catch(() => undefined)
-    const another = box?.hook(f)
+    const another = name === 'UserPromptSubmit' && (!!f.prompt_other || brought(f.prompt))
     if (name === 'SessionStart' || name === 'Stop') {
       await countCompactions(node, folder, f).catch(() => undefined)
       if (closed) {
@@ -304,15 +273,12 @@ export function program(
         f.model && /^claude-[a-z0-9.-]+(?:\[1m\])?$/i.test(f.model) ? f.model : undefined
       receive({ conversation, reported: model ? { model } : undefined })
       guard.event(name)
-      return role
+      return
     } else if (name === 'SubagentStart' || name === 'SubagentStop') {
       return
     } else if (name === 'UserPromptSubmit') {
       // Claude says it as soon as it takes the words in: at work the turn it is on goes on.
       const during = !!turn && node.agent === 'claude' && guard.busy()
-      if (!during) {
-        await handed?.settle(f)
-      }
       if (node.reloading) {
         receive({ received: f.prompt ?? '' })
       }
@@ -326,14 +292,13 @@ export function program(
       }
       await asked.heard(f, guard.entered, another)
       // Ours is still on its way: a prompt without its words was another.
-      guard.event(another ? 'InboxPrompt' : name, f.prompt ?? (node.outgoing && ''))
+      guard.event(another ? 'OthersPrompt' : name, f.prompt ?? (node.outgoing && ''))
       if (during && !closed) {
         // No state changed that would ask for the next one of several.
         receive({})
       }
-      return !closed && !f.agent_id && !during ? turns?.start(f) : undefined
+      return
     } else if (name === 'Stop') {
-      await handed?.settle(f)
       const over = f.last_assistant_message ?? ''
       const end = await place().catch(() => undefined)
       const [left, open] = await Promise.all([
@@ -344,15 +309,14 @@ export function program(
       // As long as a command is followed, the rows of all that wait before it are needed.
       if (end && !left.length && !open.length && !guard.held()) {
         // One that goes in at this moment stands before the end, and its hook comes later.
-        const going = [node.outgoing, ...(node.sent ?? [])].flatMap((s) => s?.in ?? [])
+        const going = [node.outgoing?.in ?? []].flat()
         const same = going.filter((p) => p.session === end.session).map((p) => p.bytes)
         read = { ...end, bytes: Math.min(end.bytes, ...same) }
       }
       if (!turn) {
         // A turn the program began by itself (a finished helper woke it) still ends here.
         record('turn ended without a prompt of ours')
-        turns?.end?.()
-        receive({ ended: { answer: f.last_assistant_message } })
+        receive({ ended: { answer: await wholeAnswer(node, folder, f) } })
         guard.event(name)
         return
       }
@@ -370,8 +334,11 @@ export function program(
       for (const part of said.rest(reply, f)) {
         receive({ say: part.text, beforeTool: part.beforeTool, conversation })
       }
-      turns?.end?.()
-      const answer = f.last_assistant_message ?? reply?.at(-1)?.text
+      const answer =
+        (await wholeAnswer(node, folder, f)) ?? (f.answer_bytes ? undefined : reply?.at(-1)?.text)
+      if (closed) {
+        return
+      }
       if (next.length) {
         // Claude goes on at once with what was typed while it wrote: nothing has ended.
         record(`${next.length} message still to read: the turn goes on`)
@@ -385,7 +352,10 @@ export function program(
       // A sub agent edits for the row it belongs to. Its steps are no turn of the chat, which may
       // long have ended: they would hold the chat "working", and its messages, until all are done.
       if (f.agent_id) {
-        return name === 'PreToolUse' ? undefined : guard.helped()
+        if (name !== 'PreToolUse') {
+          guard.helped()
+        }
+        return
       }
       // What it wrote before this step appears before it, as it is written.
       for (const part of await said.read(f).catch(() => [])) {
@@ -396,15 +366,15 @@ export function program(
         if (!menu) {
           guard.event(name)
         }
-        if (name.startsWith('PostToolUse')) {
-          return [handed?.step(), turns?.step(f)].filter(Boolean).join('\n\n') || undefined
-        }
       }
       return
     } else if (name === 'Notification') {
       if (f.notification_type === 'idle_prompt') {
         // The screen guard decides: mid turn it believes this only once the busy line is gone.
-        return started ? guard.event('idle_prompt') : undefined
+        if (started) {
+          guard.event('idle_prompt')
+        }
+        return
       }
       if (f.notification_type && !ASKS.has(f.notification_type)) {
         return
@@ -419,7 +389,7 @@ export function program(
     }
   }
   createInterface({ input: child.stderr }).on('line', (line) => {
-    if (!relayedHook(line, token, child.stdin, closed) && !box?.line(line)) {
+    if (!relayedHook(line, token, child.stdin, closed)) {
       seen.lineReceived(line, child.pid ?? 0, report, record)
     }
   })
@@ -428,9 +398,7 @@ export function program(
       return
     }
     closed = true
-    subRoom.close()
     seen.stop()
-    box?.stop()
     guard.close()
     port.close()
     off()
@@ -442,10 +410,9 @@ export function program(
     if (!closed) {
       stop()
       record(`terminal closed, exit ${child.exitCode}; host said: ${report.strays() || 'nothing'}`)
-      const restart = report.flaked(tail.text(), child.exitCode, began)
       const failure = report.ended(tail.text(), child.exitCode)
       const rejected = !!resume && !started && report.noChat(tail.text())
-      receive({ failure, restart, rejected, gone: report.gone() })
+      receive({ failure, rejected, gone: report.gone() })
     }
   }
   child.on('close', ended)
@@ -453,7 +420,6 @@ export function program(
   return {
     screen,
     token,
-    inbox: box,
     stop,
     ask(text: string, files: Stored[] = []) {
       const input = terminalContent(text, files, folder, node.agent === 'claude')

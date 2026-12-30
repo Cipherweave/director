@@ -12,9 +12,7 @@ describe('the one title of a step', () => {
     expect(title('Bash', {})).toBe('Run a command')
     const secret = `curl -H "Authorization: ${'a1B2'.repeat(10)}" x`
     expect(title('Bash', { command: secret })).toBe('Run a command')
-    expect(title('Bash', { command: 'ls', description: secret })).toBe(
-      'curl -H "Authorization: …" x'
-    )
+    expect(title('Bash', { command: 'ls', description: secret })).toBe('curl -H "Authorization: …')
   })
   it('names file tools by action and file name, searches by what they look for', () => {
     expect(title('Edit', { file_path: '/repo/src/director/program.ts' })).toBe('Edit program.ts')

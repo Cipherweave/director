@@ -100,7 +100,7 @@ it('stands so in both files a new chat reads after a reload', async () => {
     ] as never
   })
   const view = { board: world(n).board, folder, settings: {} } as unknown as View
-  await record(view, n, folder, 'next', { owed: [FAKE], decisions: [], rules: [] })
+  await record(view, n, folder, 'next', { owed: [FAKE], decisions: [], rules: [] }, '')
   const [note, history] = ['handover-next.json', 'history-next.json'].map((name) =>
     readFileSync(join(folder, name), 'utf8')
   )

@@ -45,11 +45,12 @@ it('chat arrival and child lifecycle facts replace stale map signs and placement
   const off = sessionHooks(
     'map-truth',
     manager,
-    { start: () => undefined, step: () => undefined },
+    '/tmp',
+    () => undefined,
     () => session,
-    { folder: '/tmp', changed: () => {}, receive }
+    receive
   )
-  const hook = (hook_event_name: string, extra: object = {}) =>
+  const hook = async (hook_event_name: string, extra: object = {}) => {
     signal(
       'map-truth',
       JSON.stringify({
@@ -58,6 +59,8 @@ it('chat arrival and child lifecycle facts replace stale map signs and placement
         ...extra
       })
     )
+    await new Promise((done) => setTimeout(done, 5))
+  }
   try {
     await hook('PreToolUse', {
       tool_use_id: 'review',

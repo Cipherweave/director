@@ -58,11 +58,13 @@ async function open() {
     session
   )
   let step = 0
-  const hook = (hook_event_name: string, extra: object = {}) =>
+  const hook = async (hook_event_name: string, extra: object = {}) => {
     signal(
       fake.token,
       JSON.stringify({ session_id: session, hook_event_name, event_id: `e${step++}`, ...extra })
     )
+    await new Promise((done) => setImmediate(done))
+  }
   /** The screen of `seconds` seconds, drawn anew each second. */
   async function show(screen: (tick: number) => string, seconds: number) {
     for (let i = 0; i < seconds; i++) {

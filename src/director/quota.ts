@@ -3,7 +3,8 @@ import { writeLatest } from './file-writer'
 import { readdirSync, readFileSync } from 'node:fs'
 import { root, guestHome, terminalHome } from './runtime'
 import { quotaReader } from './limits'
-import { claudeSeenAt, doubtClaude, snapshot, restoreLimits } from './usage'
+import { claudeBrings, claudeSeenAt, doubtClaude, snapshot, restoreLimits } from './usage'
+import { recorder } from './signals'
 import { claudePace } from '../main/memory/map-limits'
 import { teamOf } from './preferences'
 import type { Program, View } from './shared'
@@ -11,8 +12,12 @@ import type { provider } from './provider'
 
 /**
  * Each check of Claude's limits reads gigabytes of saved chats: often enough to fill the computer's
- * memory again and again. In between, the status lines of running agents bring the numbers.
+ * memory and to keep its drive busy. The status lines of running agents bring the same numbers for
+ * nothing. So while a Claude agent is open and has brought some, the app does not check by itself:
+ * only at the person's Refresh, after a limit message, and when a window has started again.
  */
+const HOUR = 60 * 60000
+const note = recorder('limits')
 /** A window's new numbers did not come yet, or checks keep failing. */
 const NEAR = 5 * 60000
 /** How long to wait after a check of Claude made at `last`. A window that started again since: no wait. */
@@ -98,6 +103,16 @@ export function automaticLimits(
   const retry: Record<string, number> = {}
   /** An agent was told its limit is reached: the numbers here are too old, however young. */
   const hits = new Set<string>()
+  const started = Date.now()
+  /** A running Claude agent brings the numbers, or is about to: right after a start all of them open. */
+  function brings(data: NonNullable<Cache['data']>, now: number) {
+    const mine = view.board.nodes.filter((n) => n.agent === 'claude' && n.interactive)
+    return claudeBrings()
+      ? mine.some((n) => clients.has(n.id))
+      : mine.some((n) => n.conversation && !n.archived) &&
+          now - started < 2 * NEAR &&
+          now - (data.updatedAt ?? 0) < HOUR
+  }
   function request(agent: Program, force = false) {
     const wait = (last: number, now: number) =>
       agent === 'claude'
@@ -123,6 +138,12 @@ export function automaticLimits(
     const again = now >= (retry[mode + agent] ?? Infinity)
     if (agent === 'claude' && !again && seen >= 0 && fresh >= 0 && fresh < 60000) {
       later(now + 60000 - fresh)
+      return Promise.resolve(true)
+    }
+    const asks = force || hits.has(mode + agent) || again || cooldown <= 0
+    if (agent === 'claude' && !asks && entry.data && !entry.error && brings(entry.data, now)) {
+      later(now + NEAR)
+      status.error = undefined
       return Promise.resolve(true)
     }
     // After a restart, or at the person's own Refresh, the saved wait does not count.
@@ -160,6 +181,9 @@ export function automaticLimits(
     persist()
     publish()
     const selected = mode
+    if (agent === 'claude') {
+      note(`check of Claude began${force ? ', asked by Refresh' : ''}`)
+    }
     const job = read(agent, folder)
       .then((ok) => {
         if (!ok) {
@@ -198,6 +222,10 @@ export function automaticLimits(
       })
       .finally(() => {
         active.delete(agent)
+        if (agent === 'claude') {
+          const how = entry.error || status.failed ? 'without an answer' : 'with an answer'
+          note(`check of Claude ended after ${Math.round((Date.now() - now) / 1000)} s ${how}`)
+        }
         status.busy = false
         // The wait counts from the answer: a slow computer is not asked without a pause.
         entry.at = Date.now()

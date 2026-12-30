@@ -21,10 +21,25 @@ import { setRelayHandler } from './hook-relay'
 
 const KEY = 'sk-ant-api03-madeup-0000000000000000000000000000000000000000'
 type Block = { type: string; [k: string]: unknown }
-type Ask = { chat: string; main: boolean; sub: boolean; all: string }
+type Ask = { chat: string; main: boolean; sub: boolean; all: string; tail: string }
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-export function world() {
+/** What a chat reports when its words ask for it: long, with signs that programs mark up. */
+export const reportOf = (mark: string, size: number) =>
+  `BEGIN-${mark} “ü” 🚀 <b>&</b> "q" \\ \n${Array.from({ length: size / 9 }, (_, i) => `${mark}${String(i).padStart(6, '0')}`).join(' ')}\nEND-${mark}`
+/** What both stand-ins answer to these words: a report, or what a reload asks for. */
+export function wished(words: string) {
+  const [, mark, size] = /DO:report:([A-Za-z0-9]+):(\d+)/.exec(words) ?? []
+  return mark
+    ? reportOf(mark, Number(size))
+    : words.includes('You were just reloaded. Here are your notes:')
+      ? 'Reloaded, ready.'
+      : /Director is about to reload this chat|Write your notes|End of notes/.test(words)
+        ? 'Still owed:\n- none\nDecisions:\n- none\nRules:\n- none\n\nEnd of notes.'
+        : undefined
+}
+
+export function world(data?: string) {
   const dir = mkdtempSync(join(process.env.DIRECTOR_TEST_ROOT ?? tmpdir(), 'real-'))
   const [home, config, run] = ['home', 'config', 'run'].map((name) => join(dir, name))
   ;[home, config, run].forEach((path) => mkdirSync(path, { mode: 0o700 }))
@@ -64,7 +79,7 @@ export function world() {
     const ended = tail.some(
       (m) => Array.isArray(m.content) && m.content.some((x) => x.type === 'tool_result')
     )
-    asks.push({ chat, main, sub, all: JSON.stringify(rows) })
+    asks.push({ chat, main, sub, all: JSON.stringify(rows), tail: text })
     const wish = ended ? undefined : /DO:(\w+)/.exec(text)?.[1]
     const tool = (name: string, input: object): Block => ({
       type: 'tool_use',
@@ -81,10 +96,14 @@ export function world() {
       slow = 10000
     } else if (!main) {
       out = [{ type: 'text', text: 'ok' }]
+    } else if (!ended && wished(text)) {
+      out = [{ type: 'text', text: wished(text)! }]
     } else if (sub && !ended) {
       out = [wait(9)]
     } else if (wish === 'sleep') {
       out = [wait(12)]
+    } else if (wish === 'halt') {
+      out = [wait(90)]
     } else if (wish === 'long') {
       out = [{ type: 'text', text: 'word '.repeat(60) }]
       slow = 10000
@@ -147,17 +166,13 @@ export function world() {
     req.on('data', (d) => (body += d))
     req.on('end', () => void reply(req, res, body).catch(() => res.destroy()))
   })
-  setRelayHandler(async (args, token, delivered) => {
+  setRelayHandler(async (args, token) => {
     const start = Date.now()
     const chat = [...tokens].find((x) => x[1] === token)?.[0] ?? ''
     const hook = JSON.parse(args[1])
     bend.get(chat)?.(hook)
-    const answer = await signal(token, JSON.stringify(hook), delivered)
-    if (hook.hook_event_name !== 'DirectorWait') {
-      // How long our own part of a hook held Claude up.
-      held.push({ ms: Date.now() - start, hook: `${chat} ${hook.hook_event_name}` })
-    }
-    return answer
+    signal(token, JSON.stringify(hook))
+    held.push({ ms: Date.now() - start, hook: `${chat} ${hook.hook_event_name}` })
   })
   /** Takes every line and does nothing with it. */
   const deaf = createServer((c) => void c.resume().on('error', () => undefined))
@@ -259,7 +274,7 @@ export function world() {
             SHELL: '/bin/bash',
             USER: 'tester',
             DIRECTOR_FOLDER: folder,
-            DIRECTOR_DATA: dir,
+            DIRECTOR_DATA: data ?? dir,
             DIRECTOR_CALLER: token,
             DIRECTOR_HOOK_RELAY: '1',
             DIRECTOR_WINDOWS: '/bin/false',

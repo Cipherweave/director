@@ -1,11 +1,9 @@
-import { outputOf } from './hook-answer-fixture'
 // The whole way inside the app: the hosts of all agents go silent at once, Ubuntu does not answer
 // twice, then it does. Only the programs, the check of Ubuntu and the clock are stand-ins.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { randomUUID } from 'node:crypto'
-import type { Turns } from './hooks'
 
-type Start = { id: string; resume?: string; receive: (e: object) => void; turns: Turns }
+type Start = { id: string; resume?: string; receive: (e: object) => void }
 const fake = vi.hoisted(() => {
   process.env.DIRECTOR_MAP_ROOT ??= '/demo/data'
   return { starts: [] as Start[], answers: [] as boolean[], tries: 0 }
@@ -40,12 +38,9 @@ vi.mock('./provider', () => ({
     n: { id: string },
     _prompt: string,
     receive: Start['receive'],
-    resume: string | undefined,
-    _role: string,
-    _files: unknown,
-    turns: Turns
+    resume: string | undefined
   ) => {
-    fake.starts.push({ id: n.id, resume, receive, turns })
+    fake.starts.push({ id: n.id, resume, receive })
     return {
       token: n.id,
       screen: `screen-${fake.starts.length}`,
@@ -60,11 +55,8 @@ vi.mock('electron', () => ({
   ipcMain: { on: () => undefined }
 }))
 import { sessions } from './sessions'
-import { restore } from './setup'
-import { saveBoard } from './shared'
-import { CONTINUE_LOST, LOST } from './ubuntu-link'
-import { sessionHooks } from './session-hooks'
-import { signal } from './program-events'
+import { LOST } from './ubuntu-link'
+import { resume } from './resume'
 import type { Chat, View } from './shared'
 
 const node = (id: string, parent: string | null, extra: Partial<Chat> = {}) =>
@@ -85,28 +77,13 @@ const node = (id: string, parent: string | null, extra: Partial<Chat> = {}) =>
     ...extra
   }) as Chat
 
-async function hear(n: Chat, started: Start, sent = true) {
-  const off = sessionHooks(n.id, n, started.turns)
-  const receipts: ((ok: boolean) => void)[] = []
-  try {
-    const answer = await signal(
-      n.id,
-      JSON.stringify({ session_id: n.conversation, hook_event_name: 'UserPromptSubmit' }),
-      (done) => receipts.push(done)
-    )
-    receipts.forEach((done) => done(sent))
-    return outputOf(answer)?.additionalContext
-  } finally {
-    off?.()
-  }
-}
 beforeEach(() => {
   vi.useFakeTimers()
   Object.assign(fake, { starts: [], answers: [false, false], tries: 0 })
 })
 afterEach(() => vi.useRealTimers())
 
-it('opens every agent again with its own chat and tells each what of it was cut off', async () => {
+it('opens every agent again with its own chat and types nothing for anyone', async () => {
   const nodes = [
     node('Director', null),
     node('Garden', 'Director'),
@@ -155,15 +132,8 @@ it('opens every agent again with its own chat and tells each what of it was cut 
     ['Garden', chats[1]],
     ['Kitchen', chats[2]]
   ])
-  expect(view.setupNotice).toBe('Ubuntu answers again. 3 agents continued.')
-  expect(nodes[0].queued).toBeUndefined()
-  expect(nodes[1].queued?.map((q) => q.text)).toEqual([CONTINUE_LOST])
-  expect(nodes[2].queued).toBeUndefined()
-  expect((await hear(nodes[0], fake.starts[0])) ?? '').not.toContain('water.sh')
-  expect((await hear(nodes[1], fake.starts[1])) ?? '').not.toContain('water.sh')
-  expect(await hear(nodes[2], fake.starts[2])).toContain('- Water: sh water.sh')
-  expect(nodes[2].cutOff).toBeUndefined()
-  expect((await hear(nodes[2], fake.starts[2])) ?? '').not.toContain('water.sh')
+  expect(view.setupNotice).toBe('Ubuntu answers again. 3 agents open again.')
+  expect(nodes.flatMap((n) => n.queued ?? [])).toEqual([])
   expect(nodes.flatMap((n) => n.messages)).toEqual([])
   expect(nodes[3].state).toBe('Paused')
   // The late words of a host that is gone already change nothing.
@@ -172,43 +142,29 @@ it('opens every agent again with its own chat and tells each what of it was cut 
   expect(fake.starts).toHaveLength(3)
 })
 
-it('after a restart each agent still knows which of its commands the end cut off', async () => {
-  const nodes = [
-    node('Director', null, { state: 'Idle' }),
-    node('Kitchen', 'Director', { state: 'Working' }),
-    node('Water', 'Kitchen', {
-      observed: 'x',
-      helper: 'Process',
-      state: 'Working',
-      command: 'sh water.sh'
-    })
-  ]
-  // What stood in the file when the app was ended: nobody had the time to write more.
-  const board = JSON.parse(JSON.stringify(saveBoard({ nodes, areas: [], run: 'r' })))
+it('leaves an unexpected program exit paused until the person continues that chat', async () => {
+  const n = node('Director', null)
   const view = {
-    board,
+    board: { nodes: [n], areas: [], run: 'r' },
     folder: '/home/demo/garden',
     wsl: true,
-    roles: { director: '', manager: '' },
+    available: ['claude'],
+    roles: { director: '' },
     quotas: {}
   } as unknown as View
-  await restore(view)
-  // Opened and closed once more without going on: still known, and not twice.
-  await restore(view)
-  const [director, kitchen, row] = view.board.nodes
-  expect([director.cutOff, kitchen.cutOff, row.archived]).toEqual([
-    undefined,
-    [{ name: 'Water', command: 'sh water.sh' }],
-    true
-  ])
-  // The person writes to it first: it reads of them as that turn begins, once, never in Chat.
   const host = sessions(view, () => undefined)
-  host.say(kitchen, 'Good morning')
-  expect(await hear(kitchen, fake.starts[0], false)).toContain('- Water: sh water.sh')
-  expect(saveBoard(view.board).nodes[1].cutOff).toEqual([{ name: 'Water', command: 'sh water.sh' }])
-  expect(await hear(kitchen, fake.starts[0])).toContain('- Water: sh water.sh')
-  expect(kitchen.cutOff).toBeUndefined()
-  expect((await hear(kitchen, fake.starts[0])) ?? '').not.toContain('water.sh')
-  expect(kitchen.queued).toBeUndefined()
-  expect(JSON.stringify(kitchen.messages)).not.toContain('water.sh')
+  host.launch(n, '', true)
+  n.state = 'Working'
+  const conversation = n.conversation
+  const endedAt = Date.now()
+  fake.starts[0].receive({ failure: 'The program exited with code 1.' })
+  await vi.advanceTimersByTimeAsync(60000)
+
+  expect(fake.starts).toHaveLength(1)
+  expect(n).toMatchObject({ state: 'Paused', end: endedAt, cut: true })
+  expect(n.line).toContain('The program exited with code 1.')
+  expect(resume(n, host)).toBe(true)
+  expect(fake.starts).toHaveLength(2)
+  expect(fake.starts[1].resume).toBe(conversation)
+  host.close(n)
 })

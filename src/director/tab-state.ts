@@ -46,15 +46,6 @@ export function notify(list: Entry[], settings: Preferences, notices: Map<string
     if (before && before !== t.state && t.state === 'Waiting for you' && settings.waiting) {
       events.push('An agent is waiting for you')
     }
-    if (
-      before === 'Working' &&
-      t.state === 'Idle' &&
-      settings.done &&
-      e.view.board.nodes.every((n) => n.archived || ['Done', 'Idle'].includes(n.state)) &&
-      e.view.board.areas.every((a) => a.checks.every((q) => q.state === 'done'))
-    ) {
-      events.push('Everything is done')
-    }
   }
   for (const body of new Set(events)) {
     if (!hiddenLaunch() && Notification.isSupported()) {

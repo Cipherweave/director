@@ -9,7 +9,7 @@ import { ConnectorButton } from './Connectors'
 import { Menu } from './Chrome'
 import { command, report, send } from './client'
 import { Spinner } from '../../design/agent-map/Spinner'
-import { helpersText, workingHelpers } from './reload-wait'
+import { againText, helpersText, workingHelpers } from './reload-wait'
 import { SharePanel } from './Share'
 import { GuestMark } from './Trust'
 import { Connect, RemoteMark } from './Remote'
@@ -41,9 +41,10 @@ export function Bar({
   const [panel, show] = useState<'share' | 'connect'>()
   const helpers = node ? workingHelpers(view.board.nodes, node).length : 0
   const waitingFor =
-    helpers && node?.reloadWhenFree !== 'now'
+    (node && againText(node)) ??
+    (helpers && node?.reloadWhenFree !== 'now'
       ? `${helpersText(helpers)}. ${node && called(node)} reloads when they finish`
-      : `Still working: ${node && called(node)} reloads when this turn ends`
+      : `Still working: ${node && called(node)} reloads when this turn ends`)
   // A reload that could not happen is said out loud, whichever view is open.
   const failed = node?.reloadError
   useEffect(() => {
@@ -177,11 +178,13 @@ export function Bar({
           {node.reloading ? <Spinner /> : <RotateCw />}
           {node.reloading
             ? 'Reloading…'
-            : node.reloadWhenFree
-              ? helpers && node.reloadWhenFree !== 'now'
-                ? 'Reloads when helpers finish'
-                : 'Reloads when this turn ends'
-              : 'Reload'}
+            : node.reloadAgain && node.reloadWhenFree
+              ? 'Waits to reload'
+              : node.reloadWhenFree
+                ? helpers && node.reloadWhenFree !== 'now'
+                  ? 'Reloads when helpers finish'
+                  : 'Reloads when this turn ends'
+                : 'Reload'}
         </Button>
       )}
       <dialog ref={reloadAsk} className="confirm-tab reload-ask">

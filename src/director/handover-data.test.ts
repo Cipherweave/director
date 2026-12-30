@@ -177,3 +177,33 @@ describe('a tab that takes over another conversation', () => {
     }
   })
 })
+
+it('reads only those it names, however many have gone before', () => {
+  const top = node('Top', null)
+  let read = 0
+  const nodes = [top]
+  for (let i = 0; i < 500; i++) {
+    const x = node(`h${i}`, i % 7 ? 'Top' : (nodes.at(-1)?.id ?? 'Top'), { archived: i % 3 > 0 })
+    Object.defineProperty(x, 'messages', {
+      get() {
+        read++
+        return [{ from: 'Top', text: `job ${i}` }]
+      }
+    })
+    nodes.push(x)
+  }
+  const { team } = buildHandover({
+    node: top,
+    nodes,
+    areas: [],
+    folder: '/work',
+    model: '',
+    turns: [],
+    notes: '',
+    fullHistory: '',
+    confirmation: ''
+  })
+  expect(team.map((x) => x.name)).toEqual(nodes.slice(-30).map((x) => x.name))
+  expect(team[29]).toMatchObject({ startedBy: 'Top', task: 'job 499' })
+  expect(read).toBeLessThanOrEqual(60)
+})

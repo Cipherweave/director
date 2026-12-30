@@ -18,3 +18,20 @@ export function track(nodes: Chat[], now: number) {
     }
   }
 }
+
+/** What changes on the row when its agent goes on in a new chat: the time so far is the earlier chats'. */
+export function newChat(n: Pick<Chat, 'worked' | 'workingSince'>, now = Date.now()) {
+  const running = n.workingSince != null
+  const worked = (n.worked ?? 0) + (running ? Math.max(0, now - n.workingSince!) : 0)
+  return { worked, workedBefore: worked, workingSince: running ? now : undefined }
+}
+
+/**
+ * An agent reloaded by a version that did not note this: how long it worked in its present chat is
+ * not known, only that it cannot be longer than the time since that reload.
+ */
+export function sinceReload(n: Chat, now = Date.now()) {
+  if (n.swapped && n.workedBefore === undefined) {
+    n.workedBefore = Math.max(0, (n.worked ?? 0) - Math.max(0, now - n.swapped))
+  }
+}

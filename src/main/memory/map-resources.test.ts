@@ -13,12 +13,12 @@ describe('worker capacity', () => {
     expect(assess({ ...host, cpu: 98 }).room).toBe(16)
     expect(assess({ ...host, memory: undefined }).room).toBe(0)
   })
-  it('lets an empty plan stop a start only when a share of it is kept for the person', () => {
+  it('never lets an empty plan stop a start: Claude and Codex say so themselves', () => {
     const limits = [
       { account: 'Claude', window: 'Today', left: 0, reset: null, at: 1, stale: false }
     ]
     expect(assess({ ...host, limits }).room).toBe(16)
-    expect(assess({ ...host, limits }, { keep: 10 })).toMatchObject({ room: 0, reason: 'limits' })
+    expect(assess({ ...host, limits }).reason).toBe(assess(host).reason)
   })
   it('marks red through saturation and clears after recovery', () => {
     expect(percent({ total: 1, free: 1 })).toBe(0)

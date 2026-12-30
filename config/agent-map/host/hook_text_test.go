@@ -21,19 +21,38 @@ func TestLongMultilingualPrompt(t *testing.T) {
 	}
 }
 
-func TestLongPromptNamesTheMessageItIs(t *testing.T) {
+func TestLongAnswerSaysHowLongItIs(t *testing.T) {
+	for text, want := range map[string]any{strings.Repeat("ü", 8000): nil, strings.Repeat("ü", 8001): 16002} {
+		got := hookFields(map[string]any{"hook_event_name": "Stop", "last_assistant_message": text})
+		if got["answer_bytes"] != want || (got["last_assistant_message"] == nil) != (want != nil) {
+			t.Errorf("%d bytes: %v", len(text), got["answer_bytes"])
+		}
+	}
+}
+
+// Whether Remote Control is on goes to the map; the ID of that session never does.
+func TestRemoteControlGoesOnAsYesOnly(t *testing.T) {
+	for mark, want := range map[any]any{true: true, nil: nil, "session_01": nil} {
+		got := hookFields(map[string]any{"hook_event_name": "Stop", "director_phone": mark})
+		if got["phone"] != want || got["director_phone"] != nil {
+			t.Errorf("%v: %v", mark, got)
+		}
+	}
+}
+
+func TestLongPromptThatNobodyTypedSaysSo(t *testing.T) {
 	long := strings.Repeat("a long line\n", 5000)
-	tag := "<cross-session-message from-name=\"Maya\">\nFrom the Director you report to (message 0a1b2c3d):\n" + long
+	tag := "<cross-session-message from=\"uds:/run/1.sock\" from-name=\"Maya\">\n" + long
 	for prompt, want := range map[string]any{
-		tag: "0a1b2c3d",
-		"Another Claude session sent a message:\n" + tag: "0a1b2c3d",
+		tag: true,
+		"Another Claude session sent a message:\n" + tag: true,
 		long + tag: nil,
 		long:       nil,
 	} {
 		data, err := hookData(map[string]any{}, prompt)
 		var got map[string]any
-		if err != nil || json.Unmarshal(data, &got) != nil || got["prompt_omitted"] != true || got["prompt_message"] != want {
-			t.Errorf("%.40q: %v", prompt, got["prompt_message"])
+		if err != nil || json.Unmarshal(data, &got) != nil || got["prompt_omitted"] != true || got["prompt_other"] != want {
+			t.Errorf("%.40q: %v", prompt, got["prompt_other"])
 		}
 	}
 }

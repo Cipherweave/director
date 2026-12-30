@@ -10,6 +10,9 @@ export type Heavy = {
   /** The fingerprint of the chat that started it. A host from before does not say it. */
   owner?: string
 }
+/** A name may hold anything: line breaks and marks nobody sees are left out. */
+const ODD = /[\p{C}\p{Zl}\p{Zp}"]/gu
+const plainName = (s: string) => s.replace(ODD, '').slice(0, 60)
 let last: { at: number; rows: Heavy[] } | undefined
 
 export type OwnedStep = { id: string; name: string; owner: string; waiting: boolean }
@@ -53,57 +56,3 @@ export function noteHeavy(list: unknown, now = Date.now(), host = 0) {
 export const heavySteps = (now = Date.now()) => (last && now - last.at < 30000 ? last.rows : [])
 export const ownedSteps = (now = Date.now()): OwnedStep[] =>
   [...owned.values()].filter((s) => now - s.at < SILENT)
-
-/** The end of a step nobody waited for. */
-export type StepEnd = {
-  id: string
-  name: string
-  owner: string
-  passed: boolean
-  at: number
-  log?: string
-  /** Its line for the agent, from when the app set out to say it. Saved first, then said. */
-  out?: { at: number; line: string }
-}
-/** Every host tells them for a while, a new one also those from before: here each is known once. */
-const ended = new Map<string, StepEnd & { seen: number; taken?: boolean }>()
-/**
- * Both stand in a message an agent reads, and a file name may hold anything: line breaks, marks nobody
- * sees and quotes would let it look like words of the app. Such a path is left out, not repaired.
- */
-const ODD = /[\p{C}\p{Zl}\p{Zp}"]/u
-const plainName = (s: string) => s.replace(new RegExp(ODD, 'gu'), '').slice(0, 60)
-const plainPath = (v: unknown) =>
-  typeof v === 'string' && v && v.length <= 1000 && !ODD.test(v) ? v : undefined
-/** More than all hosts can still tell. */
-const REMEMBERED = 1000
-
-export function noteEnded(list: unknown, now = Date.now()) {
-  for (const e of Array.isArray(list) ? list : []) {
-    const fits =
-      [e?.id, e?.name, e?.owner].every((v) => typeof v === 'string' && v) &&
-      typeof e.passed === 'boolean' &&
-      Number.isFinite(e.at) &&
-      !ended.has(e.id)
-    if (fits) {
-      const { id, name, owner, passed, at } = e
-      const log = plainPath(e.log)
-      ended.set(id, { id, name: plainName(name), owner, passed, at, log, seen: now })
-    }
-  }
-  for (const [id, e] of ended) {
-    if (ended.size <= REMEMBERED) {
-      break
-    }
-    if (e.taken) {
-      ended.delete(id)
-    }
-  }
-}
-export const newEnds = () => [...ended.values()].filter((e) => !e.taken)
-export function takeEnd(id: string) {
-  const e = ended.get(id)
-  if (e) {
-    e.taken = true
-  }
-}

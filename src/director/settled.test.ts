@@ -6,7 +6,6 @@ import { isSettled, passOver, SETTLED_WAIT } from './settled'
 import { copyOf } from './state-changes'
 import { journal } from './state-journal'
 import { savedState } from './state-saver'
-import { separateCutOff } from './cut-off-migration'
 import { windowBoard } from './window-view'
 import { windowFeed, windowState } from './window-changes'
 import { saveBoard, type Chat, type View } from './shared'
@@ -138,11 +137,4 @@ it('a settled agent is saved as every other: what belongs to a running session s
   const { nodes } = saveBoard({ run: 'r', areas: [], nodes: [plain, live] })
   expect(nodes[0]).toEqual(plain)
   expect(nodes[1]).toMatchObject({ ready: undefined, workingSince: undefined, worked: 5000 })
-})
-
-it('a start does not go through the whole board for each agent', () => {
-  let reads = 0
-  const nodes = new Proxy([] as Chat[], { get: (list, key) => (reads++, Reflect.get(list, key)) })
-  separateCutOff(agent('a', { queued: [{ from: 'You', text: 'Go on', at: 1 }] }), nodes)
-  expect(reads).toBe(0)
 })

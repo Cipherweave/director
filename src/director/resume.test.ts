@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('./signals', () => ({ recorder: () => () => undefined }))
-import { CONTINUE, COVER, opens, paused, resume, sleepers, uncovers, wake } from './resume'
+import { COVER, opens, paused, resume, uncovers, wake } from './resume'
 import type { Chat } from './shared'
 
 const node = (name: string, parent: string | null, extra: Partial<Chat> = {}) =>
@@ -21,18 +21,12 @@ const node = (name: string, parent: string | null, extra: Partial<Chat> = {}) =>
   }) as Chat
 function host() {
   const launched: string[] = []
-  const said: [string, string, string][] = []
   return {
     launched,
-    said,
     preflight: async () => undefined,
     launch: (n: Chat) => {
       launched.push(n.name)
       n.state = 'Starting'
-    },
-    say: (n: Chat, text: string, from?: string) => {
-      said.push([n.name, text, from ?? 'You'])
-      n.state = 'Working'
     }
   }
 }
@@ -47,44 +41,20 @@ const team = () => [
 ]
 
 describe('one Continue', () => {
-  it('wakes the agent and everything the app paused under it, never what the person paused', () => {
-    const nodes = team()
-    expect(sleepers(nodes, nodes[0]).map((n) => n.name)).toEqual(['Director', 'Site', 'Worker'])
-    // The person continues the one they paused themselves.
-    expect(sleepers(nodes, nodes[2]).map((n) => n.name)).toEqual(['Data'])
-    // A Director that is already open still wakes what sleeps under it.
-    nodes[0].state = 'Idle'
-    expect(sleepers(nodes, nodes[0]).map((n) => n.name)).toEqual(['Site', 'Worker'])
-  })
-  it('opens a session again without a word, and tells one cut off mid turn to go on, once', () => {
+  it('opens a session again without a word, also one cut off mid turn', () => {
     const h = host()
     const idle = node('Idle one', null)
     const cut = node('Cut one', null, { cut: true })
     expect([resume(idle, h), resume(cut, h)]).toEqual([true, true])
     expect(h.launched).toEqual(['Idle one', 'Cut one'])
     expect(idle.queued).toBeUndefined()
-    expect(cut.queued?.map((q) => [q.text, q.from])).toEqual([[CONTINUE, 'Director app']])
+    expect(cut.queued).toBeUndefined()
     expect([cut.cut, cut.held]).toEqual([undefined, undefined])
     // Nothing happens to one that is not paused.
     expect(resume(node('Up', null, { state: 'Idle' }), h)).toBe(false)
   })
-  it('a non interactive session is told to go on in the name of the app, never of the person', () => {
-    const h = host()
-    const n = node('Cut one', null, { cut: true, interactive: false })
-    resume(n, h)
-    expect(h.said).toEqual([['Cut one', CONTINUE, 'Director app']])
-  })
-  it('is told once, also when the app ended before the words went in', () => {
-    const h = host()
-    const n = node('Cut one', null, { cut: true })
-    resume(n, h)
-    // The app is ended now: the words still wait, and its turn counts as cut again.
-    Object.assign(n, { state: 'Paused', cut: true })
-    resume(n, h)
-    expect(n.queued?.map((q) => q.text)).toEqual([CONTINUE])
-  })
   it('one that cannot start says why and still knows that it was in the middle of work', () => {
-    const n = node('Cut one', null, { cut: true, cutOff: [{ name: 'Water' }] })
+    const n = node('Cut one', null, { cut: true })
     const broken = {
       ...host(),
       launch: () => {
@@ -92,12 +62,7 @@ describe('one Continue', () => {
       }
     }
     expect(wake([n], broken, () => undefined)).toBe(0)
-    expect([n.state, n.line, n.cut, n.cutOff]).toEqual([
-      'Paused',
-      'The program is missing.',
-      true,
-      [{ name: 'Water' }]
-    ])
+    expect([n.state, n.line, n.cut]).toEqual(['Paused', 'The program is missing.', true])
     expect(n.queued).toBeUndefined()
   })
 })
@@ -124,9 +89,7 @@ it('neither bulk restore nor Continue can bypass a waiting start', () => {
     task: { state: 'open', at: 1, waits: { for: 'room', since: 1 } }
   })
   rows.push(queued)
-  for (const list of [paused(rows), sleepers(rows, rows[0])]) {
-    expect(list).not.toContain(queued)
-  }
+  expect(paused(rows)).not.toContain(queued)
   const h = host()
   queued.held = true
   expect(resume(queued, h)).toBe(true)

@@ -22,8 +22,7 @@ describe('a typed message the program did not take', () => {
       (k) => keys.push(JSON.stringify(k)),
       () => false,
       () => {},
-      'claude',
-      true
+      'claude'
     )
     const show = async (box = '', above?: string) => {
       guard.feed(Buffer.from(page(box, above)))
@@ -118,8 +117,7 @@ describe('a typed message the program did not take', () => {
       (k) => keys.push(JSON.stringify(k)),
       () => false,
       () => {},
-      'codex',
-      true
+      'codex'
     )
     const show = async (box: string) => {
       guard.feed(Buffer.from(`\x1b[2J\x1b[H• Done\r\n\r\n› ${box}\r\n\r\n  gpt-6.2-sol`))

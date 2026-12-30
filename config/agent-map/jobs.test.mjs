@@ -32,7 +32,12 @@ const { jobs } = createRequire(import.meta.url)(outfile)
   async function send(frame) {
     let seen
     const server = createServer((socket) => {
-      createInterface({ input: socket }).once('line', (line) => {
+      const lines = createInterface({ input: socket })
+      // The hook only reports and may be gone before the answer, as the app expects (commands.ts).
+      for (const end of [socket, lines]) {
+        end.on('error', () => undefined)
+      }
+      lines.once('line', (line) => {
         seen = JSON.parse(JSON.parse(line).args[1])
         socket.end('{"Ok":true,"Result":null}\n')
       })
@@ -44,6 +49,10 @@ const { jobs } = createRequire(import.meta.url)(outfile)
     })
     hook.stdin.end(JSON.stringify({ session_id: '0f0f0f0f-0000-4000-8000-000000000000', ...frame }))
     await once(hook, 'exit')
+    // It does not wait for an answer: its report may be read only after its end.
+    for (const end = Date.now() + 5000; !seen && Date.now() < end; ) {
+      await wait(20)
+    }
     server.close()
     await once(server, 'close')
     return seen
