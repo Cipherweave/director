@@ -69,7 +69,9 @@ describe('one Ubuntu shell for many calls', () => {
   // Seen on Windows: each burst of a few git calls at once started three or four shells, and all of
   // them ended together 30 s later, so every burst paid wsl.exe starts again.
   it('a burst of short calls at once takes turns on one shell', async () => {
-    const shell = runner()
+    // On a slow computer eight calls can take longer than the usual half second, and then a second
+    // shell is right. Here only the order counts: a call that waits must not start another at once.
+    const shell = runner({ growAfterMs: 8000 })
     for (let round = 0; round < 3; round++) {
       const all = await Promise.all(
         Array.from({ length: 8 }, (_, i) => shell.run(`printf '%s' ${i}`, { timeoutMs: 10_000 }))

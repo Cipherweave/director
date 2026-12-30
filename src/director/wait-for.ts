@@ -86,6 +86,19 @@ export function waitAgent(board: Board, actor: Chat, waits?: string, kind = wait
 }
 
 /**
+ * Put on hold by the Director, in whatever words: it stays until the Director or the person lifts
+ * it. A time, a program or another agent it named ends as each of those does.
+ */
+export function onHold(board: Board, item: MapCheck, now = Date.now()) {
+  if (!item.waits || !item.waitsBy || item.state === 'done') return false
+  const by = board.nodes.find((n) => n.id === item.waitsBy)
+  if (!by || by.parent) return false
+  const kind = waitFor(board, item.waits, now)
+  if (kind === 'time' || kind === 'program') return false
+  return kind !== 'agent' || !waitAgent(board, by, item.waits, kind)
+}
+
+/**
  * A wait for the one above or the person that an agent gave itself. Nobody said that work may stop
  * there: it counts as a question. Finished work that waits for a look is no question.
  */

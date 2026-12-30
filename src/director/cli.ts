@@ -16,8 +16,12 @@ socket.on('connect', () =>
 socket.on('data', (chunk) => {
   output += chunk
 })
-socket.on('error', () => {
-  console.error('Director is not running or unavailable. Start this copy of Director.')
+socket.on('error', (error: NodeJS.ErrnoException) => {
+  console.error(
+    ['EPERM', 'EACCES'].includes(error.code ?? '')
+      ? 'This shell may not reach Director: the sandbox of its program blocks it. Use the tool "orchestration" of director_session, with the same words as arguments.'
+      : 'Director is not running or unavailable. Start this copy of Director.'
+  )
   process.exitCode = 1
 })
 socket.on('end', () => {

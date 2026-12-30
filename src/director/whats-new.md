@@ -1,3 +1,17 @@
+1.4.14
+
+- After a Reload a manager knows clearly more of its own earlier answers. Claude puts the same three sentences under every message from another agent; in a long chat they took up to half of the space. They are in the record once now.
+- What does not fit is not lost: the record names the file of the whole chat, and after several Reloads the files of up to 20 chats, and tells the agent to search there before it says that it does not know.
+- A chat that was at work when Director closed also hears which of its known background commands ended.
+- A manager goes on with every row on its checklist that is not done, also with rows it never began. A row rests when you or the Director put it on hold, or while it waits for a person, an agent, a time or a program.
+- A manager that stops with work left no longer rests for good. Director tells it again after 10, 20 and 40 minutes and then every hour, until a row moves. Esc and Pause still stop it.
+- A wait that a manager gave itself does not end its work. Director names it again after 10, 20 and 40 minutes; after that it counts.
+- A hold from the Director stays on a row. A manager can lift it only by giving the words that allowed it; Director cannot check whether those words are true.
+- A manager that still carried a task from an old version was not told to finish its rows. It is now.
+- The checklist says "nobody on it" and "last check missing", so you can tell finished work from work that stands still. A waiting row on the map says what it waits for.
+- The last rows of the checklist stay in reach. After opening another computer once, a new window size could leave them hidden under the Computer panel, also on your own computer.
+- A Codex chat whose sandbox keeps it from Director is told so, with the way that works, and no longer that Director is not running.
+
 1.4.13
 
 - After a Reload the Director and its managers also know their long answers. Before, answers longer than about 2,000 characters were left out, and nothing said so. What does not fit is counted and named.

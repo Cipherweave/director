@@ -3,7 +3,7 @@
 import { boardIndex, boardNow, readBoardFacts } from './board-index'
 import { atWork, isCommand, itemOwner } from './item-state'
 import { called, taskWord } from '../shared/agent-map/names'
-import { asksOnly, waitFor } from './wait-for'
+import { asksOnly, waitFor, waitsUntil } from './wait-for'
 import { againText } from './reload-wait'
 import type { Board, Chat } from './shared'
 
@@ -13,6 +13,10 @@ export type Waits = { short: string; why: string }
 const LONG = 10000
 const NAME = 16
 const who = (name: string, others = 'another agent') => (name.length <= NAME ? name : others)
+
+/** Never only "Waiting": the row says what for, in the width it has. */
+const ITS_COMMAND = 'Waits for its command'
+const cut = (text: string) => (text.length <= 20 ? text : `${text.slice(0, 19).trim()}…`)
 
 const clock = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
@@ -61,7 +65,11 @@ function row(board: Board, n: Chat): Waits | undefined {
         : 'Waits for you'
       : head && (agent || kind === 'agent')
         ? `${asks ? 'Asks' : 'Waits for'} ${who(head)}`
-        : 'Waiting'
+        : kind === 'program'
+          ? ITS_COMMAND
+          : kind === 'time'
+            ? `Waits until ${clock(waitsUntil(c.waits, boardNow(board))!)}`
+            : `Waits: ${cut(c.waits)}`
   return { short, why: `${asks ? 'Asks' : 'Waits'}: ${c.waits}` }
 }
 
@@ -74,9 +82,8 @@ function command(list: Chat[]): Waits | undefined {
   const short =
     {
       Testing: 'Waits for its test',
-      Building: 'Waits for its build',
-      Running: 'Waits for its command'
-    }[taskWord(first)] ?? 'Waiting'
+      Building: 'Waits for its build'
+    }[taskWord(first)] ?? ITS_COMMAND
   return { short, why: `Waits for its own command: ${first.name}` }
 }
 
@@ -129,7 +136,9 @@ export function waitsFor(board: Board, n: Chat): Waits | undefined {
       if (!step || now - (step.at ?? now) < LONG) {
         return
       }
-      return step.waits ? { short: 'Waiting', why: `Waits in a command: ${step.text}` } : undefined
+      return step.waits
+        ? { short: ITS_COMMAND, why: `Waits in a command: ${step.text}` }
+        : undefined
     }
     if (n.state !== 'Idle' || n.outgoing) {
       return

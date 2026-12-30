@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import {
   createWriteStream,
@@ -19,11 +20,23 @@ import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { evidence, install, run } from './clean-package.mjs'
 import { upgrade } from './clean-upgrade.mjs'
+import { checkHelpers, demoPids, demoProcessGone, helperSignals, packageProcessesGone } from './clean-helpers.mjs'
 import { goEnv } from './go.mjs'
 import { removeAtExit } from './test-folder.mjs'
 
 const real = process.argv.includes('--real')
 const windows = process.platform === 'win32'
+const packaged = process.env.APP_CLEAN_EXE
+const helpersOnly = process.argv.includes('--helpers-only')
+assert(!helpersOnly || (packaged && !real), '--helpers-only requires a packaged copy and the stand-in')
+const hiddenWindows = windows && Boolean(packaged)
+const check = `director-check=${randomUUID().replaceAll('-', '')}`
+if (hiddenWindows) {
+  const installed = realpathSync.native(process.env.LOCALAPPDATA)
+  const exe = realpathSync.native(resolve(packaged))
+  assert(!exe.toLowerCase().startsWith(join(installed, 'Director').toLowerCase() + '\\'),
+    'Use a separate packaged copy for a hidden Windows check')
+}
 mkdirSync(evidence, { recursive: true })
 const work = mkdtempSync(join(tmpdir(), 'dc-'))
 removeAtExit(work)
@@ -62,7 +75,7 @@ Object.assign(env, {
   XDG_RUNTIME_DIR: home,
   // On Windows a hidden launch gets a random check folder: run as the person would, in this
   // runner's own throwaway profile, so the installer's relaunch opens the same saved data.
-  ...(windows ? {} : { DIRECTOR_BACKGROUND_LAUNCH: '1' }),
+  ...(!windows || hiddenWindows ? { DIRECTOR_BACKGROUND_LAUNCH: '1' } : {}),
   ELECTRON_NO_ATTACH_CONSOLE: '1',
   APP_DEMO_HOME: home
 })
@@ -94,9 +107,9 @@ if (!real || team) {
   }
 }
 env.PATH = tools + (windows ? ';' : ':') + (env.PATH ?? '')
-const exe = process.env.APP_CLEAN_EXE ? resolve(process.env.APP_CLEAN_EXE) : install(env)
+const exe = packaged ? realpathSync.native(resolve(packaged)) : install(env)
 const data = windows
-  ? join(local, 'Director/data')
+  ? join(local, 'Director/data', hiddenWindows ? check : '')
   : join(home, '.local/share/director-appimage/data')
 const log = createWriteStream(join(evidence, real ? 'real-check.log' : 'check.log'))
 const note = (text) => {
@@ -136,7 +149,8 @@ async function open() {
       '--disable-gpu',
       '--disable-background-timer-throttling',
       '--disable-renderer-backgrounding',
-      '--remote-debugging-port=0'
+      '--remote-debugging-port=0',
+      ...(hiddenWindows ? [`--${check}`] : [])
     ],
     { env, windowsHide: true, stdio: ['ignore', output, output] }
   )
@@ -428,37 +442,49 @@ try {
   }
   const saved = await session()
   if (!real) {
-    await collapse(saved)
+    if (!helpersOnly) {
+      await collapse(saved)
+    }
+    await checkHelpers({ page, cmd, state, root, until, note, ...helperSignals(home) })
   }
   if (team) {
     await teamCheck()
   }
-  await (!real && !process.env.APP_CLEAN_EXE
-    ? upgrade({ env, exe, data, saved, close, note })
-    : close())
-  await open()
-  await until(
-    async () => (await root())?.ready,
-    'ready after package reinstall and relaunch',
-    60000
-  )
-  const after = await root()
-  assert.equal(after.id, saved.id)
-  assert.equal(after.conversation, saved.conversation)
-  assert(after.messages.some((m) => m.text === saved.prompt))
-  assert(
-    after.messages.some((m) => m.text.includes(real ? 'DIRECTOR_CLEAN_OK' : 'DIRECTOR_DEMO_OK'))
-  )
-  assert.notEqual(after.state, 'Paused')
-  await picture(real ? 'real-relaunch' : 'update-relaunch')
-  note(
-    `PASS saved Director identity, conversation and both messages survive ${
-      process.env.APP_CLEAN_EXE
-        ? 'relaunch (package reinstall not exercised)'
-        : 'package reinstall and relaunch'
-    }`
-  )
+  if (!helpersOnly) {
+    await (!real && !process.env.APP_CLEAN_EXE
+      ? upgrade({ env, exe, data, saved, close, note })
+      : close())
+    await open()
+    await until(
+      async () => (await root())?.ready,
+      'ready after package reinstall and relaunch',
+      60000
+    )
+    const after = await root()
+    assert.equal(after.id, saved.id)
+    assert.equal(after.conversation, saved.conversation)
+    assert(after.messages.some((m) => m.text === saved.prompt))
+    assert(
+      after.messages.some((m) => m.text.includes(real ? 'DIRECTOR_CLEAN_OK' : 'DIRECTOR_DEMO_OK'))
+    )
+    assert.notEqual(after.state, 'Paused')
+    await picture(real ? 'real-relaunch' : 'update-relaunch')
+    note(
+      `PASS saved Director identity, conversation and both messages survive ${
+        process.env.APP_CLEAN_EXE
+          ? 'relaunch (package reinstall not exercised)'
+          : 'package reinstall and relaunch'
+      }`
+    )
+  }
   await close()
+  if (!real) {
+    const pids = demoPids(home)
+    assert(pids.length >= 4, 'clean helpers: stand-in process records missing')
+    await until(() => pids.every(demoProcessGone) && packageProcessesGone(exe),
+      'clean helpers: all app and stand-in programs exit after closing')
+    note('PASS clean helpers: no app or stand-in program remains after closing')
+  }
   note('ALL CHECKS PASSED; demo onboarding does not prove real account trust or model behavior')
 } catch (error) {
   note(`FAIL ${error.message}`)

@@ -157,3 +157,6 @@ func bePolite() {
 		unix.Syscall(unix.SYS_IOPRIO_SET, 1, 0, 2<<13|7)
 	}
 }
+
+// Linux gives every orphan to us, also one nobody saw before.
+func holdStill() {}
