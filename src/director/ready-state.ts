@@ -11,6 +11,7 @@ export function readyBuild(board: Board, item: MapCheck, build: string) {
   if (build && !/^[\w][\w.+-]{0,127}$/.test(build)) {
     throw new Error('Name the build with --in "commit or version".')
   }
+  if (item.ready) return build || item.builtIn
   const waiting = waiter(board, item)
   const reason =
     (onlyInstall(item.waits) ? '' : item.waits) ||

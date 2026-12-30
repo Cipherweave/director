@@ -52,7 +52,13 @@ func main() {
 		os.Exit(keep(limit, args[2], args[3:]))
 	}
 	if len(args) > 0 && args[0] == "--director-hook" {
-		hand(len(args) == 2 && args[1] == "display")
+		if len(args) == 2 && args[1] == "rows" {
+			handRows()
+		} else if len(args) == 2 && args[1] == "finish" {
+			handFinish()
+		} else {
+			hand(len(args) == 2 && args[1] == "display")
+		}
 		return
 	}
 	if long := requestTooLong(args); long != "" {
@@ -110,7 +116,8 @@ func tellRoom() {
 func hand(display bool) {
 	start, _ := birth(os.Getpid())
 	at := []float64{float64(start), float64(time.Now().UnixMicro()) / 1000}
-	time.AfterFunc(2*time.Second, func() { os.Exit(0) })
+	timer := time.AfterFunc(2*time.Second, func() { os.Exit(0) })
+	defer timer.Stop()
 	var raw map[string]any
 	if json.NewDecoder(io.LimitReader(os.Stdin, 8<<20)).Decode(&raw) != nil {
 		return
@@ -129,6 +136,25 @@ func hand(display bool) {
 	}
 	if line == nil {
 		return
+	}
+	// Both Codex events include a turn ID. Carry the regular map event and its
+	// optional reply in the same call, with the hook command left as registered.
+	event, _ := raw["hook_event_name"].(string)
+	turn, _ := raw["turn_id"].(string)
+	if !display && turn != "" && raw["agent_id"] == nil && (rowsEvent(event) || event == "Stop") &&
+		(os.Getenv("DIRECTOR_RELAY") != "" || os.Getenv("DIRECTOR_WINDOWS") == "") {
+		data, err := hookData(hookFields(raw), raw["prompt"])
+		if err == nil {
+			mode, wait := "rows", rowsWait
+			if event == "Stop" {
+				mode, wait = "finish", finishWait
+			}
+			if timer.Stop() {
+				timer.Reset(wait)
+				writeRowsReply(timer, event, callLine(data, mode))
+			}
+			return
+		}
 	}
 	if os.Getenv("DIRECTOR_RELAY") != "" {
 		// In Ubuntu the session's own long lived owner carries it over, with no new program.
@@ -160,9 +186,9 @@ func hookLine(raw map[string]any) []byte {
 	return callLine(data)
 }
 
-func callLine(data []byte) []byte {
+func callLine(data []byte, mode ...string) []byte {
 	line, err := json.Marshal(map[string]any{
-		"caller": os.Getenv("DIRECTOR_CALLER"), "args": []string{"--director-hook", string(data)},
+		"caller": os.Getenv("DIRECTOR_CALLER"), "args": append([]string{"--director-hook", string(data)}, mode...),
 	})
 	if err != nil {
 		return nil

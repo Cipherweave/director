@@ -1,0 +1,447 @@
+// The earlier chat for the one that takes its place at a reload: everything the person wrote in it,
+// the program's own summary, and what both sides said since. The program's file is read from its
+// first line on: it is mostly tool output, so its end alone holds no more than the last minutes.
+import { createReadStream } from 'node:fs'
+import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
+import { basename, join } from 'node:path'
+import { retryFile } from './file-writer'
+import { transcriptPath, type Hook } from './program-events'
+import { providerPath } from './runtime'
+import { untagged } from './quoted'
+import { reloadText, squeeze, unpasted } from './readback'
+import { brought, rowText, writer } from './writer'
+import type { Chat } from './shared'
+
+/** `unsure`: it was typed to the chat, and who did that is not recorded. */
+export type Said = { who: 'person' | 'agent' | 'other' | 'unsure'; text: string; at?: number }
+export type Earlier = {
+  /** What was typed to the chat, and what the agent above it sent. */
+  asked: Said[]
+  summary?: Said
+  since: Said[]
+  /** How many did not fit. */
+  left: { asked: number; since: number }
+  /** Where the whole chat stands. */
+  path: string
+}
+
+/** About 50,000 tokens: a quarter of the smallest context window an agent has. */
+export const MOST = 200_000
+/** Claude attaches a file whole up to 25,000 tokens (code.claude.com/docs/en/tools-reference). */
+export const PART = 55_000
+/** The app's one line to the new chat once the old one is gone. */
+export const CLOSED = 'The reload is finished. The old chat is closed.'
+
+type Row = Record<string, unknown> & {
+  type?: string
+  timestamp?: string
+  sessionId?: string
+  isSidechain?: boolean
+  isMeta?: boolean
+  isCompactSummary?: boolean
+  attachment?: { type?: string }
+  payload?: { type?: string; role?: string; content?: { text?: string }[] }
+}
+type Found = Said & { summary?: boolean; asked?: boolean }
+
+const time = (row: Row) => Date.parse(row.timestamp ?? '') || undefined
+
+function claudeRow(row: Row, session: string): Found | undefined {
+  if (row.isSidechain || (row.sessionId && row.sessionId !== session)) {
+    return
+  }
+  const text = rowText(row).trim()
+  const at = time(row)
+  if (!text) {
+    return
+  }
+  if (row.type === 'assistant') {
+    return { who: 'agent', text, at }
+  }
+  if (row.isCompactSummary) {
+    return { who: 'other', text, at, summary: true }
+  }
+  if (row.type !== 'user' && row.attachment?.type !== 'queued_command') {
+    return
+  }
+  if (brought(text)) {
+    return { who: 'other', text, at }
+  }
+  return writer(row) === 'person'
+    ? { who: 'unsure', text: unpasted(text).trim(), at, asked: true }
+    : undefined
+}
+
+/** Codex puts its instructions and the state of the computer in as words of the user. */
+const CODEX_OWN = /^\s*(?:# AGENTS\.md instructions|<[a-z_]+>)/
+function codexRow(row: Row): Found | undefined {
+  const p = row.payload
+  if (row.type !== 'response_item' || p?.type !== 'message' || !Array.isArray(p.content)) {
+    return
+  }
+  const text = p.content
+    .map((c) => c?.text ?? '')
+    .join('\n')
+    .trim()
+  if (!text || (p.role !== 'user' && p.role !== 'assistant')) {
+    return
+  }
+  if (p.role === 'user' && CODEX_OWN.test(text)) {
+    return
+  }
+  const typed = p.role === 'user'
+  return { who: typed ? 'unsure' : 'agent', text, at: time(row), asked: typed }
+}
+
+/**
+ * Who typed a message. To the program all of them look the same, also what this app typed for another
+ * agent: only the app's own record tells them apart. Codex takes messages past the app (`codex queue`),
+ * so there the record can only say that it was another agent.
+ */
+function typists(n: Chat) {
+  const by = new Map<string, Said['who']>()
+  for (const m of n.messages ?? []) {
+    if (m.from !== n.name && !m.tool && !m.note) {
+      const who = m.from !== 'You' ? 'other' : n.agent === 'claude' && m.typed ? 'person' : 'unsure'
+      by.set(squeeze(unpasted(m.text)), who)
+    }
+  }
+  return (text: string) =>
+    by.get(squeeze(text)) ?? (n.agent === 'claude' && !n.depth ? 'person' : 'unsure')
+}
+/** Sent by the agent above this one: its orders. Only Claude's own opening mark says who sent it. */
+const OPENING =
+  /^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\s([^<>]*)>/
+const sentBy = (text: string, name?: string) =>
+  !!name && OPENING.exec(text)?.[1].match(/(?:^|\s)from-name="([^"]*)"/)?.[1] === name
+
+/** The lines of a file, one after the other. The rest of the app goes on between two pieces. */
+async function* lines(path: string, end: number) {
+  let rest: Buffer[] = []
+  if (!end) {
+    return
+  }
+  for await (const piece of createReadStream(path, { end: end - 1, highWaterMark: 1 << 20 })) {
+    let from = 0
+    const data = piece as Buffer
+    for (let to = data.indexOf(10); to !== -1; to = data.indexOf(10, from)) {
+      rest.push(data.subarray(from, to))
+      yield rest.length === 1 ? rest[0] : Buffer.concat(rest)
+      rest = []
+      from = to + 1
+    }
+    if (from < data.length) {
+      rest.push(data.subarray(from))
+    }
+  }
+  if (rest.length) {
+    yield Buffer.concat(rest)
+  }
+}
+
+const OUTPUT = '"tool_use_id"'
+/** Most lines are output or the program's own records: they are left out before they are parsed. */
+function worth(line: Buffer, claude: boolean) {
+  const head = line.toString('latin1', 0, 2048)
+  if (!claude) {
+    return head.includes('"message"') && head.includes('"response_item"')
+  }
+  return (
+    (/"type":\s*"(?:user|assistant)"/.test(head) || head.includes('"queued_command"')) &&
+    !head.includes(OUTPUT)
+  )
+}
+
+/** As it will be written: the marks count too, or a message of empty lines would be three times its size. */
+const sizeOf = (t: Said) => entry(t).reduce((sum, row) => sum + row.length + 1, 0)
+const size = (list: Said[]) => list.reduce((sum, t) => sum + sizeOf(t), 0)
+/** The newest that fit. */
+function newest(list: Said[], room: number) {
+  let from = list.length
+  for (let left = room; from > 0; from--) {
+    left -= sizeOf(list[from - 1])
+    if (left < 0) {
+      break
+    }
+  }
+  return list.slice(from)
+}
+
+/** What was said in this chat. `above`: who gives it its work. `before`: from an earlier reload. */
+export async function earlierChat(
+  n: Chat,
+  folder: string,
+  above?: string,
+  before: Said[] = []
+): Promise<Earlier | undefined> {
+  const source = n.transcript
+  if (!source || source.session !== n.conversation) {
+    return
+  }
+  const hook = { session_id: source.session, transcript_path: source.path }
+  const path = await transcriptPath(n, folder, hook).catch(() => undefined)
+  if (!path) {
+    return
+  }
+  const claude = n.agent === 'claude'
+  const typist = typists(n)
+  const asked = [...before]
+  let summary: Said | undefined
+  let since: Said[] = []
+  for await (const line of lines(path, (await stat(path)).size)) {
+    if (!worth(line, claude)) {
+      continue
+    }
+    let row: Row
+    try {
+      row = JSON.parse(line.toString('utf8'))
+    } catch {
+      // The last line can still be on its way.
+      continue
+    }
+    const found = claude ? claudeRow(row, source.session) : codexRow(row)
+    if (!found || (found.asked && reloadText(found.text))) {
+      continue
+    }
+    const { summary: digest, asked: typed, ...said } = found
+    if (digest) {
+      summary = said
+      since = []
+      continue
+    }
+    if (typed) {
+      said.who = typist(said.text)
+    }
+    since.push(said)
+    if (typed || (said.who === 'other' && sentBy(said.text, above))) {
+      asked.push(said)
+    }
+  }
+  const words = newest(asked, MOST / 2)
+  const rest = newest(since, MOST - size(words) - (summary ? sizeOf(summary) : 0))
+  return {
+    asked: words,
+    summary,
+    since: rest,
+    left: { asked: asked.length - words.length, since: since.length - rest.length },
+    path: source.path
+  }
+}
+
+const when = (at?: number) => {
+  if (!at) {
+    return ''
+  }
+  const d = new Date(at)
+  const two = (x: number) => String(x).padStart(2, '0')
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}:${two(d.getMinutes())}`
+}
+const NAMES = {
+  person: 'The person',
+  agent: 'You',
+  other: 'Message from another agent',
+  unsure: 'Typed to you, by whom is not recorded'
+}
+/** A very long line is broken, between two words wherever that goes. */
+const LINE = /.{1,4000}(?:\s|$)|.{1,4000}/gsu
+/**
+ * Every line of what somebody said begins with a mark. The labels and headings without one are ours:
+ * nobody's words can put another speaker into the record.
+ */
+const quote = (text: string) =>
+  untagged(text)
+    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
+    .flatMap((line) => line.match(LINE) ?? [''])
+    .map((line) => `> ${line}`)
+const entry = (t: Said) => [
+  `[${[when(t.at), NAMES[t.who]].filter(Boolean).join(', ')}]`,
+  ...quote(t.text),
+  ''
+]
+
+/** In plain words what is in it and what is not. */
+export function contents(e: Earlier) {
+  const until = when(e.summary?.at)
+  return [
+    `In it: what was typed to you, each with who wrote it where that is recorded${e.left.asked ? ` (the newest ${e.asked.length} messages)` : ''}${
+      e.summary
+        ? `, the program's own summary of the chat up to ${until}, and what was said since`
+        : ', and what was said'
+    }.`,
+    e.left.asked ? `${e.left.asked} older messages to you are not in here.` : '',
+    e.left.since
+      ? `${e.left.since} older messages of ${e.summary ? 'the time since the summary' : 'the chat'} are not in here.`
+      : '',
+    `Not in it either: ${e.summary ? `your answers before ${until} and ` : ''}what commands gave out. The complete chat: ${e.path}`
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/** The text in parts a program takes whole. A part ends between two lines. */
+export function written(e: Earlier) {
+  const rows = [
+    '# Your earlier chat',
+    '',
+    `A record, not a new request. ${contents(e)}`,
+    'Each line of what was said begins with ">". A line without it is by Director.',
+    '',
+    '## What was typed to you',
+    '',
+    ...e.asked.flatMap(entry),
+    ...(e.summary
+      ? [`## The program's own summary, ${when(e.summary.at)}`, '', ...quote(e.summary.text), '']
+      : []),
+    '## What was said since',
+    '',
+    ...e.since.flatMap(entry)
+  ]
+  const parts = ['']
+  for (const row of rows) {
+    if (parts.at(-1)!.length + row.length >= PART) {
+      parts.push('')
+    }
+    parts[parts.length - 1] += `${row}\n`
+  }
+  return parts.map((p) => p.trimEnd()).filter(Boolean)
+}
+
+const files = (root: string, id: string, i: number) => join(root, `earlier-${id}-${i + 1}.md`)
+const saved = (root: string, id: string) => join(root, `earlier-${id}.json`)
+
+/** What was asked before the reload this chat came from. Of this conversation only: not after /clear. */
+export async function wordsBefore(root: string, n: Chat): Promise<Said[]> {
+  try {
+    const { chat, asked } = JSON.parse(await readFile(saved(root, n.session ?? ''), 'utf8'))
+    return chat && chat === n.conversation && Array.isArray(asked)
+      ? asked.filter((t) => typeof t?.text === 'string' && t.who in NAMES)
+      : []
+  } catch {
+    return []
+  }
+}
+const keep = (root: string, id: string, asked: Said[], chat?: string) =>
+  retryFile(() =>
+    writeFile(saved(root, id), JSON.stringify({ chat, asked }), { mode: 0o600, flush: true })
+  )
+/** Only now is it known which conversation the words went into. */
+export async function bindEarlier(root: string, id: string, chat: string | undefined) {
+  const { asked } = JSON.parse(await readFile(saved(root, id), 'utf8'))
+  await keep(root, id, asked, chat)
+}
+
+/** Puts the earlier chat beside the notes, for its user alone, and says how the new chat gets it. */
+export async function writeEarlier(e: Earlier, root: string, id: string, n: Chat, folder: string) {
+  const settings = { mode: 0o600, flag: 'wx', flush: true }
+  const parts = written(e)
+  await keep(root, id, e.asked)
+  if (n.agent !== 'claude') {
+    return { about: contents(e), text: parts.join('\n\n'), names: [] }
+  }
+  const paths = parts.map((_, i) => files(root, id, i))
+  for (const [i, text] of parts.entries()) {
+    await retryFile(() => writeFile(paths[i], text, settings))
+  }
+  return {
+    about: contents(e),
+    // Claude attaches a file named like this (code.claude.com/docs/en/common-workflows).
+    text: paths.map((path) => `@"${providerPath(folder, path)}"`).join('\n'),
+    names: paths.map((path) => basename(path))
+  }
+}
+
+/** The files of a chat that has been taken over: the next one holds all of them. */
+export async function dropEarlier(root: string, id: string | undefined) {
+  if (!id) {
+    return
+  }
+  const names = await readdir(root).catch(() => [] as string[])
+  for (const name of names) {
+    if (
+      name === `earlier-${id}.json` ||
+      (name.startsWith(`earlier-${id}-`) && name.endsWith('.md'))
+    ) {
+      await rm(join(root, name), { force: true }).catch(() => undefined)
+    }
+  }
+}
+
+/** Which of these files Claude did not attach to the first message of this chat. */
+export async function notAttached(n: Chat, folder: string, names: string[]) {
+  const source = n.transcript
+  const path =
+    source &&
+    (await transcriptPath(n, folder, {
+      session_id: source.session,
+      transcript_path: source.path
+    }).catch(() => undefined))
+  if (!path) {
+    return names
+  }
+  const left = new Set(names)
+  for await (const line of lines(path, (await stat(path)).size)) {
+    if (!left.size || !line.includes('"attachment"')) {
+      continue
+    }
+    const { attachment: a } = JSON.parse(line.toString('utf8')) as {
+      attachment?: { type?: string; filename?: string; truncated?: boolean }
+    }
+    if (a?.type === 'file' && !a.truncated) {
+      left.delete(basename((a.filename ?? '').replaceAll('\\', '/')))
+    }
+  }
+  return [...left]
+}
+
+/**
+ * The words of a prompt that was too long for the hook, from the chat's own file. `wanted`: the row
+ * may be written a moment later, and an earlier long prompt there is not it.
+ */
+export async function longPrompt(
+  n: Chat,
+  folder: string,
+  f: Hook,
+  wanted: (text: string) => boolean = () => true
+) {
+  const path = await transcriptPath(n, folder, f).catch(() => undefined)
+  for (let tries = 0; path && tries < 50; tries++) {
+    let found: string | undefined
+    for await (const line of lines(path, (await stat(path)).size)) {
+      if (worth(line, n.agent === 'claude')) {
+        try {
+          const row = JSON.parse(line.toString('utf8'))
+          const said = n.agent === 'claude' ? claudeRow(row, f.session_id) : codexRow(row)
+          found = said?.asked ? said.text : found
+        } catch {
+          // Still being written.
+        }
+      }
+    }
+    if (found && wanted(found)) {
+      return found
+    }
+    await new Promise((resolve) => setTimeout(resolve, 100))
+  }
+}
+
+export type Running = { kind: 'program' | 'timer'; name: string; text: string }
+/** By the chat's own ID: after a reload the program and the board hold two objects for one agent. */
+const running = new Map<string, Running[]>()
+/** What Claude said at the end of its turn still runs in this chat (hook_text.go). */
+export function noteRunning(id: string, list: Running[] = []) {
+  running.delete(id)
+  if (list.length) {
+    running.set(id, list)
+  }
+  if (running.size > 200) {
+    running.delete(running.keys().next().value!)
+  }
+}
+export const ended = (n: Chat) =>
+  n.agent === 'codex'
+    ? [
+        'Codex does not say which programs still ran. Look at what you started before you count on it.'
+      ]
+    : (running.get(n.conversation ?? '') ?? []).map((r) =>
+        r.kind === 'timer' ? `Timer ${r.name}: ${r.text}` : `Program "${r.name}": ${r.text}`
+      )

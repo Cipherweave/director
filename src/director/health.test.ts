@@ -46,8 +46,11 @@ it('counts only matched failures and actual reopen transitions', () => {
   fail('2')
   properties(m, { native: { type: 'system', subtype: 'compact_boundary' } })
   properties(m, { context: 76 })
+  expect(() => checklist(board, d, flags(['--id', '1', '--set', 'open']))).toThrow(
+    'This row is done. Add a new row for the new part.'
+  )
   for (let i = 0; i < 2; i++) {
-    checklist(board, d, flags(['--id', '1', '--set', 'open']))
+    checklist(board, d, flags(['--failed', 'Review', '--proof', 'The check failed']))
   }
   expect(healthLine(m)).toBe(
     'context 76%, 1 compaction, same command failed 2 times, work reopened 1 time'

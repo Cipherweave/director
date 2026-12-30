@@ -144,7 +144,7 @@ func (r *hookRelay) handle(c net.Conn) {
 	} else if json.Unmarshal(line, &input) != nil || len(input.Args) == 0 {
 		answer.Error = "Invalid arguments"
 	} else if input.Caller == r.caller {
-		if input.Args[0] == "--director-hook" {
+		if input.Args[0] == "--director-hook" && (len(input.Args) != 3 || (input.Args[2] != "rows" && input.Args[2] != "finish")) {
 			// Only to look at: nobody waits for an answer, and there is none.
 			if line, err := json.Marshal(map[string]any{"call": map[string]any{"id": 0, "args": input.Args}}); err == nil {
 				r.send(line)

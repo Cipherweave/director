@@ -161,6 +161,10 @@ describe('a Codex that says nothing until its first turn', () => {
     guard.feed(Buffer.from(ready))
     await vi.advanceTimersByTimeAsync(3100)
     expect(wrote).toEqual(['Say hello'])
+    // Without its words in the box there is no Enter: on a busy computer it would only add a row.
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(wrote).toEqual(['Say hello'])
+    guard.feed(Buffer.from(ready.replace('› ', '› Say hello')))
     await vi.advanceTimersByTimeAsync(400)
     expect(wrote).toEqual(['Say hello', '\r'])
   })
@@ -181,7 +185,9 @@ describe('a Codex that says nothing until its first turn', () => {
     expect(asks).toEqual([expect.stringContaining('Press 1 to read them before you decide')])
     guard.send({ action: 'input', text: '2' })
     guard.feed(Buffer.from(ready))
-    await vi.advanceTimersByTimeAsync(3600)
+    await vi.advanceTimersByTimeAsync(3200)
+    guard.feed(Buffer.from(ready.replace('› ', '› Say hello')))
+    await vi.advanceTimersByTimeAsync(400)
     expect(wrote).toEqual([{ data: '2' }, { data: 'Say hello' }, { data: '\r' }])
   })
   it('requires the exact helper instructions after a blank line before pressing Enter', async () => {

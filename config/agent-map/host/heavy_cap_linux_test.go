@@ -177,11 +177,6 @@ func (b bench) inRoom(script string) (*exec.Cmd, *bytes.Buffer, *bytes.Buffer) {
 // A first guess of 256 MB, and a step that grows to 600: more than the 512 MB it was ended at before.
 // While memory is free nobody ends it.
 func TestAStepThatGrowsLateFinishesWhileMemoryIsFree(t *testing.T) {
-	const mb = uint64(1) << 20
-	start := room{free: 1000 * mb, total: 1024 * mb}
-	if before := limitBefore(start.total/4, start, nil, time.Now()); before != 512*mb {
-		t.Fatal("the old limit was", gb(before))
-	}
 	for _, systemd := range []bool{true, false} {
 		t.Run(map[bool]string{true: "systemd", false: "measured"}[systemd], func(t *testing.T) {
 			if systemd {

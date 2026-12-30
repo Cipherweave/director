@@ -1,4 +1,5 @@
 import { app, dialog, type BrowserWindow } from 'electron'
+import { cutOff } from './fact-line'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import {
@@ -224,7 +225,7 @@ export function rest(view: View) {
       } else if (n.task?.waits) {
         n.state = n.held ? 'Paused' : 'Starting'
       } else if (n.interactive || n.deferred) {
-        n.cut ||= !!n.question || ['Working', 'Waiting for you'].includes(n.state)
+        n.cut ||= cutOff(n, n.state === 'Working')
         n.state = 'Paused'
         n.line = ''
         n.screen = undefined

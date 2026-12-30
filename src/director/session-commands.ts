@@ -3,6 +3,8 @@ import { models } from './catalog'
 import { projectRoom } from './capacity'
 import { measure } from './usage'
 import { flags, help } from './commands'
+import { finishHook } from './manager-finish'
+import { checklistContext } from './checklist-context'
 import { checklist } from './checklist'
 import { handIn } from './task'
 import { recordProgress } from './progress-note'
@@ -29,6 +31,22 @@ export function executor(
     const actor = pair && find(pair[0])
     if (!actor || actor.archived || actor.closing || changing(actor.id)) {
       throw new Error('This command requires a live Director session.')
+    }
+    if (group === '--director-hook' && rest[0] === 'finish') {
+      const input = JSON.parse(op)
+      if (
+        input?.hook_event_name !== 'Stop' ||
+        !!input.turn_id !== (actor.agent === 'codex') ||
+        (actor.conversation && input.session_id !== actor.conversation)
+      ) {
+        return
+      }
+      const reason = finishHook(view.board, actor, input)
+      update()
+      return reason
+    }
+    if (group === '--director-hook' && rest[0] === 'rows') {
+      return checklistContext(view.board, actor, op)
     }
     if (group === 'ping') {
       return view.board.run

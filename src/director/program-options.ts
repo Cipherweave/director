@@ -5,6 +5,7 @@ import { hookFile, nativeInfo } from './native-launch'
 import { windows } from './runtime'
 import { codexReviewArgs } from './codex-review'
 import { claudeMcpConfig, codexMcpConfig } from './director-mcp'
+import { checklistManager } from './checklist-context'
 import { showsMessages } from './message-display'
 
 /** The program a model belongs to, so that naming the model is enough. */
@@ -55,6 +56,21 @@ export const hookOf = (more = '') => [
   { hooks: [{ type: 'command', command: `${HOOK}${more}`, async: true }] }
 ]
 
+export function claudeHooks(names: string[], node: Chat) {
+  const manager = !!node.parent && checklistManager(node)
+  const events = manager ? [...new Set([...names, 'Interrupt', 'StopFailure'])] : names
+  return Object.fromEntries(
+    events.map((event) => [
+      event,
+      manager && event === 'Stop'
+        ? [...hookOf(), { hooks: [{ type: 'command', command: `${HOOK} finish`, timeout: 12 }] }]
+        : checklistManager(node) && (event === 'UserPromptSubmit' || event === 'PostToolUse')
+          ? [...hookOf(), { hooks: [{ type: 'command', command: `${HOOK} rows`, timeout: 1 }] }]
+          : hookOf()
+    ])
+  )
+}
+
 export function options(
   node: Chat,
   id: string,
@@ -76,9 +92,7 @@ export function options(
   ]
   const model = node.model ? ['--model', node.model] : []
   if (node.agent === 'claude') {
-    const hooks: Record<string, unknown> = Object.fromEntries(
-      [...names, 'StopFailure', 'Notification'].map((k) => [k, hookOf()])
-    )
+    const hooks = claudeHooks([...names, 'StopFailure', 'Notification'], node)
     if (showsMessages(folder)) {
       hooks.MessageDisplay = hookOf(' display')
     }
@@ -112,7 +126,13 @@ export function options(
       hooks,
       ...(context ? { statusLine: { type: 'command', command: HOOK } } : {})
     })
-    return [...args, '--settings', native ? hookFile(settings, context) : settings]
+    return [
+      ...args,
+      '--settings',
+      native
+        ? hookFile(settings, context, false, checklistManager(node) ? node.id : undefined)
+        : settings
+    ]
   }
   return [
     ...(resume ? ['resume', resume] : []),

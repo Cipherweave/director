@@ -16,8 +16,15 @@ export function showSteps(nodes: Chat[], now: number) {
     const mine = n.callers && !n.archived ? steps.filter((s) => n.callers!.includes(s.owner)) : []
     const runs = mine.filter((s) => !s.waiting)
     const names = [...new Set((runs.length ? runs : mine).map((s) => s.name))].join(', ')
-    const step = mine.length ? { name: names, waiting: !runs.length } : undefined
-    if (n.step?.name !== step?.name || n.step?.waiting !== step?.waiting) {
+    const since = runs.length ? undefined : mine.find((s) => s.since)?.since
+    const step = mine.length
+      ? { name: names, waiting: !runs.length, ...(since && { since }) }
+      : undefined
+    if (
+      n.step?.name !== step?.name ||
+      n.step?.waiting !== step?.waiting ||
+      n.step?.since !== step?.since
+    ) {
       n.step = step
       changed = true
     }

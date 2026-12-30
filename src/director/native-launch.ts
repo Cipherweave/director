@@ -1,6 +1,6 @@
 import { hiddenLaunch } from './data-root'
 import { runProcess } from '@director/process-host'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { root, shellEnvironment, targetFor, windows } from './runtime'
@@ -65,14 +65,11 @@ export function nativeInfo(agent: Program) {
 
 /** What each file holds since the app started: the same words are not written again at every start. */
 const held = new Map<string, string>()
-export function hookFile(settings: string, context: boolean, stream = false) {
+export function hookFile(settings: string, context: boolean, stream = false, manager?: string) {
+  const suffix = manager ? `-${createHash('sha256').update(manager).digest('hex')}` : ''
   const file = join(
     root,
-    stream
-      ? 'claude-stream-hooks.json'
-      : context
-        ? 'claude-context-hooks.json'
-        : 'claude-hooks.json'
+    `claude${stream ? '-stream' : context ? '-context' : ''}-hooks${suffix}.json`
   )
   if (held.get(file) === settings) {
     return file

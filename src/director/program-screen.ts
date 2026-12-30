@@ -51,6 +51,9 @@ export function programScreen(
   const banner = observeBanner(agent, receive)
   // What it rested on when the question came up: a sub agent may ask while the chat rests.
   let before = ''
+  let oldChatOpen = false
+  /** The app has chosen the whole chat; `over`: that changed nothing, so the person is asked. */
+  let whole: { timer: ReturnType<typeof setTimeout>; over?: boolean } | undefined
   let revision = 0,
     parsed = 0,
     task = initial
@@ -361,7 +364,7 @@ export function programScreen(
       box: failed && 'gone' in failed && failed.gone ? '' : typed(),
       runs: running(parser.text()),
       asks: !!veto(),
-      question,
+      question: question || oldChatOpen,
       working,
       // A turn a hook announced ends by a hook, unless its busy line came and went.
       ends: drawn || lit,
@@ -375,7 +378,7 @@ export function programScreen(
     }
     record(`at rest: ${found}`)
     if (found === 'answered') {
-      question = false
+      question = oldChatOpen = false
       event(running(parser.text()) ? 'screen' : 'idle_screen')
     } else if (found === 'turn over') {
       event('idle_screen')
@@ -405,8 +408,37 @@ export function programScreen(
       check()
     }
   }
+  /**
+   * Nobody should have to touch a terminal for this one question. runtime.ts tells
+   * Claude not to ask; a Claude that asks all the same gets the second choice, the whole chat, once.
+   */
+  function chooseWhole() {
+    whole ??= {
+      timer: setTimeout(() => {
+        if (oldChat() !== undefined) {
+          record('old chat question: chose the whole chat')
+          write({ data: '2' })
+        }
+        whole!.timer = setTimeout(() => {
+          whole!.over = true
+          check()
+        }, 5000)
+      }, 1000)
+    }
+  }
   function check() {
     if (closed || pending()) {
+      return
+    }
+    // Claude’s complete resume menu can replace a busy screen before any hook arrives.
+    oldChatOpen ||= oldChat() !== undefined
+    if (oldChatOpen) {
+      working = false
+      clearTimeout(stale)
+      chooseWhole()
+      if (whole?.over) {
+        report('waiting', 'old chat question on screen', startQuestion('old chat'))
+      }
       return
     }
     if (
@@ -605,7 +637,7 @@ export function programScreen(
       working = false
       turn.idle()
       settling = true
-      if (!task && state() !== 'timeout') {
+      if (!task && !oldChatOpen && state() !== 'timeout') {
         report('idle', `${name} received`)
       }
       // Start the guard interval once per hook. Repaints and resize events never restart it.
@@ -671,7 +703,18 @@ export function programScreen(
     },
     /** A turn is open: at work, or it asks something. */
     busy: () => working || question,
+    canWake: () =>
+      !!idle &&
+      !working &&
+      !running(parser.text()) &&
+      !manual &&
+      !outbound.active() &&
+      boxFree() &&
+      typed() === '' &&
+      !veto(),
     entered,
+    /** Codex only: how to know the words that are on their way; nothing when none are. */
+    sending: () => ('ours' in outbound && outbound.active() ? outbound.ours : undefined),
     held: () => !!command,
     retry: outbound.retry,
     missing,
@@ -745,13 +788,14 @@ export function programScreen(
           }
           // The answer to a question before the start is not a message of its own: the task still waits.
           // Neither is the answer to the question about an old chat.
-          if ((begun || state() !== 'waiting') && !oldChat()) {
+          if ((begun || state() !== 'waiting') && !oldChatOpen && !oldChat()) {
             task = ''
           }
           manual = c.text !== String.fromCharCode(27)
+          if (!manual) receive({ interrupted: true })
           still.watch(true)
           if (claude) {
-            pressed(c.text)
+            if (!oldChatOpen) pressed(c.text)
             keyed = revision
           }
           record(manual ? 'input from Terminal' : 'escape from Terminal')
@@ -775,6 +819,7 @@ export function programScreen(
       outbound.clear()
       clearTimeout(settle)
       clearTimeout(stale)
+      clearTimeout(whole?.timer)
       forgetCommand()
       parser.dispose()
     }

@@ -1,4 +1,6 @@
+import { finishStatus } from './manager-finish'
 import { waitsFor } from './waits-for'
+import { asksOnly } from './wait-for'
 import { shownMark, stepWords, type RowMark } from '../shared/agent-map/layers'
 import type { ItemMark } from '../shared/agent-map/types'
 import { readBoardFacts } from './board-index'
@@ -23,7 +25,7 @@ export type PhoneView = {
     id: string
     name: string
     done: number
-    items: { id: string; text: string; mark: ItemMark; note?: string }[]
+    items: { id: string; text: string; mark: ItemMark; note?: string; reason?: string }[]
   }[]
   chat?: { id: string; messages: PhoneMessage[]; working: boolean; asks: boolean }
 }
@@ -67,7 +69,10 @@ export function phoneView(view: View, open?: string): PhoneView {
       if (above === parent && depth < 16) {
         const waits = waitsFor(board, n)
         const mark = shownMark({ ...n, waits: waits?.short })
-        const line = (waits?.why ?? stepWords(n)?.line ?? n.line).slice(0, 200)
+        const line = (waits?.why ?? finishStatus(board, n) ?? stepWords(n)?.line ?? n.line).slice(
+          0,
+          200
+        )
         team.push({ id: n.id, name: called(n), depth, model: modelLabel(n.model), mark, line })
         walk(n.id, depth + 1)
       }
@@ -80,7 +85,8 @@ export function phoneView(view: View, open?: string): PhoneView {
         id: c.id,
         text: c.text,
         mark: itemMark(board, area, c),
-        note: c.failed ?? c.question ?? c.waits ?? c.progress
+        note: c.progress,
+        reason: c.failed ?? c.question ?? (asksOnly(board, c) ? `Asks: ${c.waits}` : c.waits)
       }))
       const left = items.filter((c) => c.mark !== 'done')
       return {

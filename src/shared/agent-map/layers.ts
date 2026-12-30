@@ -80,7 +80,7 @@ export const STOPPED = 'Stopped before finishing'
 export function stoppedEarly(n: {
   state: string
   line?: string
-  cut?: boolean
+  cut?: boolean | 'question'
   held?: unknown
   trouble?: string
 }) {
@@ -131,9 +131,11 @@ export function stepWords(
   }
   const { name, waiting } = n.step
   return waiting
-    ? { state: 'Queued', line: `Waiting for a turn: ${name}`, mark: 'idle' as const }
+    ? { state: 'Queued', line: `Waits for free memory: ${name}`, mark: 'idle' as const }
     : { state: 'Test running', line: `Test running: ${name}`, mark: 'working' as const }
 }
+export const RESUME_CHAT = 'Resume chat?'
+
 /** The mark as it is drawn: a step that runs looks like work, an agent that only waits does not. */
 export const shownMark = (
   n: Parameters<typeof stepWords>[0] & Pick<AgentNode, 'waits' | 'reloadAgain'>
@@ -149,18 +151,23 @@ export function itemWords(
     stopped?: string
     checker?: string
     waitsIn?: string
+    /** The wait is only its agent's own question (wait-for.ts). */
+    asksOnly?: boolean
   }
 ) {
   if (mark === 'failed') {
     return item.failed ? `Failed. ${item.failed}` : 'Failed'
   }
   if (mark === 'started') {
-    const why = item.stopped ?? (item.waits && `Waiting: ${item.waits}`)
+    const why =
+      item.stopped ?? (item.waits && `${item.asksOnly ? 'Asks' : 'Waiting'}: ${item.waits}`)
     return why ? `Started. ${why}` : 'Started'
   }
   if (mark !== 'open') {
     return {
-      doing: item.waits ? `Waiting: ${item.waits}` : 'Being worked on',
+      doing: item.waits
+        ? `${item.asksOnly ? 'Asks' : 'Waiting'}: ${item.waits}`
+        : 'Being worked on',
       confirm: `Installed, ${item.checker ?? 'owner'} confirms with proof`,
       asks: askWords(item),
       ready: item.builtIn ? `Ready, built in ${item.builtIn}` : 'Ready',
@@ -172,11 +179,16 @@ export function itemWords(
 }
 
 /** What the person is waited for: the question itself, or where it is asked. */
-export const askWords = (item: { question?: string; waitsIn?: string; waits?: string }) =>
+export const askWords = (item: {
+  question?: string
+  waitsIn?: string
+  waits?: string
+  asksOnly?: boolean
+}) =>
   item.question
     ? `Waits for you: “${item.question}”`
     : item.waits
-      ? `Waits for you: ${item.waits}`
+      ? `${item.asksOnly ? 'Asks you' : 'Waits for you'}: ${item.waits}`
       : `Waits for you${item.waitsIn ? ` in ${item.waitsIn}` : ''}`
 
 /** A section's items in plain words: "2 ready, 3 working, 8 open". Zeros and done ones are left out. */

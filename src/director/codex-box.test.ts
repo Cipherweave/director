@@ -72,7 +72,10 @@ it.each([
       const { data } = frame as { data?: string }
       if (data) {
         typed.push(data)
-        setTimeout(() => draw(data === '\r' ? faint : put(screen, data)), 20)
+        setTimeout(
+          () => draw(data === '\r' ? faint : put(screen, data.slice(6, -6))),
+          20
+        )
       }
     },
     () => false,
@@ -82,7 +85,7 @@ it.each([
   try {
     draw(faint)
     await vi.advanceTimersByTimeAsync(10000)
-    expect(typed).toEqual(['MARKA one', '\r'])
+    expect(typed).toEqual(['\x1b[200~MARKA one\x1b[201~', '\r'])
   } finally {
     guard.close()
     vi.useRealTimers()

@@ -73,7 +73,7 @@ const go = [process.env.GO, join(homedir(), '.cache/director-go/go/bin/go')].fin
   (p) => p && existsSync(p)
 )
 describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () => {
-  it('hooks print nothing, reach the app each once and start no Windows program', async () => {
+  it('observes events once and waits for both programs’ Stop decisions', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'director-hook-relay-'))
     const exe = join(dir, 'bin', 'director')
     execFileSync(go!, ['build', '-buildvcs=false', '-o', exe, '.'], {
@@ -90,10 +90,30 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
       hook_event_name: 'UserPromptSubmit',
       prompt: 'hi'
     })
+    const codexHook = JSON.stringify({
+      session_id: session,
+      hook_event_name: 'PostToolUse',
+      turn_id: 'turn-1'
+    })
+    const stopHook = JSON.stringify({
+      session_id: session,
+      hook_event_name: 'Stop',
+      background_tasks: [{ type: 'shell', command: 'never relayed' }]
+    })
+    const codexStop = JSON.stringify({
+      session_id: session,
+      hook_event_name: 'Stop',
+      turn_id: 'turn-2'
+    })
+    const quietStop = JSON.stringify({
+      session_id: session,
+      hook_event_name: 'Stop',
+      turn_id: 'quiet'
+    })
     const n = 25
     writeFileSync(
       join(programs, 'claude'),
-      `#!/bin/sh\ni=0\nwhile [ $i -lt ${n} ]; do printf '%s' '${hook}' | director --director-hook; i=$((i+1)); done\necho ALLDONE\nsleep 0.3\n`,
+      `#!/bin/sh\ni=0\nwhile [ $i -lt ${n} ]; do printf '%s' '${hook}' | director --director-hook; i=$((i+1)); done\nprintf '%s' '${hook}' | director --director-hook rows\nprintf '%s' '${codexHook}' | director --director-hook\nprintf '%s' '${stopHook}' | director --director-hook finish\nprintf '%s' '${codexStop}' | director --director-hook\nquiet=$(printf '%s' '${quietStop}' | director --director-hook)\nif [ "$?" = 0 ] && [ -z "$quiet" ]; then echo QUIET; fi\necho ALLDONE\nsleep 0.3\n`,
       { mode: 0o755 }
     )
     const child = spawn(exe, ['--host', 'interactive', 'guest', 'claude'], {
@@ -112,12 +132,26 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
     child.stdin.write(`${JSON.stringify({ Rows: 24, Cols: 200 })}\n`)
     const callers = new Set<string | undefined>()
     let calls = 0
+    const rowFrames: unknown[] = []
+    const stopFrames: unknown[] = []
     createInterface({ input: child.stderr }).on('line', (line) =>
       relayLine(
         line,
         'program-token',
-        () => expect.fail('a hook gets no answer'),
+        (reply) => {
+          child.stdin.write(reply)
+        },
         async (args, caller) => {
+          if (args[2] === 'rows') {
+            rowFrames.push(JSON.parse(args[1]))
+            return 'checklist test note'
+          }
+          if (args[2] === 'finish') {
+            stopFrames.push(JSON.parse(args[1]))
+            if (JSON.parse(args[1]).turn_id === 'quiet') return undefined
+            await new Promise((done) => setTimeout(done, 225))
+            return 'checklist work left'
+          }
           calls++
           callers.add(caller)
           expect(JSON.parse(args[1]).prompt).toBe('hi')
@@ -129,7 +163,23 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
     child.stdout.on('data', (d) => (out += d))
     await new Promise((done) => child.once('close', done))
     expect(out).toContain('ALLDONE')
-    expect(out).not.toMatch(/additionalContext|hookSpecific|\{/)
+    expect(out).toContain('QUIET')
+    expect(out.match(/"additionalContext":"checklist test note"/g)).toHaveLength(2)
+    expect(rowFrames).toEqual([
+      { hook_event_name: 'UserPromptSubmit' },
+      expect.objectContaining({
+        hook_event_name: 'PostToolUse',
+        session_id: session,
+        turn_id: 'turn-1'
+      })
+    ])
+    expect(out.match(/"decision":"block","reason":"checklist work left"/g)).toHaveLength(2)
+    expect(stopFrames).toEqual([
+      expect.objectContaining({ hook_event_name: 'Stop', background_count: 1 }),
+      expect.objectContaining({ hook_event_name: 'Stop', turn_id: 'turn-2' }),
+      expect.objectContaining({ hook_event_name: 'Stop', turn_id: 'quiet' })
+    ])
+    expect(JSON.stringify(stopFrames)).not.toContain('never relayed')
     expect(calls).toBe(n)
     expect([...callers]).toEqual(['program-token'])
     expect(existsSync(count) ? readFileSync(count, 'utf8') : '').toBe('')

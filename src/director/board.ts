@@ -1,5 +1,7 @@
+import { finishStatus } from './manager-finish'
 import { readBoardFacts } from './board-index'
 import { waitsFor } from './waits-for'
+import { asksOnly } from './wait-for'
 import { statusText } from './connectors-data'
 import { lineIsOld, namesNow } from './row-facts'
 import type { MapArea, MapCheck } from '../shared/agent-map/types'
@@ -44,27 +46,30 @@ import {
   workersOf
 } from './item-state'
 
-/** Who is on it now, the last change among its helpers, and since when its line was not renewed. */
+/** Who is on it now, and since when its line was not renewed. */
 function rowFacts(board: Board, a: MapArea, c: MapCheck) {
   const now = namesNow(board, a, c)
   const more = now.length > 3 ? ` and ${now.length - 3} more` : ''
   const old = lineIsOld(c) ? (c.said ?? c.marked) : undefined
-  return c.state === 'done' || (!now.length && !c.last)
+  return c.state === 'done' || (!now.length && !old)
     ? undefined
-    : { now: now.slice(0, 3).join(', ') + more, last: c.last, old }
+    : { now: now.slice(0, 3).join(', ') + more, old }
 }
 function row(board: Board, n: Chat, item?: string) {
   const waits = waitsFor(board, n)
   const queued = n.task?.waits && !n.held
   const stopped = n.closing || n.reloading ? undefined : stoppedEarly(n)
+  const unfinished = finishStatus(board, n)
   return {
     bg: n.background,
     ...n,
     item,
     stopped,
-    waitsFor: waits?.why,
-    waits: waits?.short,
-    line: n.reloading ? 'Reloading' : (stopped ?? stepWords(n)?.line ?? statusText(n)),
+    waitsFor: waits?.why ?? unfinished,
+    waits: waits?.short ?? (unfinished && 'Unfinished tasks'),
+    line: n.reloading
+      ? 'Reloading'
+      : (stopped ?? unfinished ?? stepWords(n)?.line ?? statusText(n)),
     state:
       n.closing || n.reloading
         ? 'Working'
@@ -127,6 +132,7 @@ export function mapBoard(board: Board, now: number) {
             facts: rowFacts(board, a, c),
             // Finished and not checked yet: who looks at it next.
             waitsIn: shownName(waiter(board, c)),
+            asksOnly: asksOnly(board, c) || undefined,
             checker: ['ready', 'confirm'].includes(itemMark(board, a, c))
               ? shownName(checker(board, c))
               : undefined,

@@ -58,9 +58,12 @@ export function rest(text: () => string, then: () => void) {
 export function screenReads(parser: ReturnType<typeof usageScreen>, agent: Program) {
   return {
     typed: () => boxText(parser.solid(), agent),
-    // Beside its input box only the rows under it count: a reply may well quote such words.
+    // Beside its input box only the rows under it count: a reply may well quote such words, and Codex
+    // shows a message of the person's like a marked choice ("› No, go on"). A question of Codex's own
+    // stands in place of its box, its marked choice with a number: then the whole screen counts.
     veto: () => {
-      const box = agent === 'claude' ? inputBox(parser.text(), agent) : undefined
+      const found = inputBox(parser.text(), agent)
+      const box = agent === 'codex' && /^\d+\.\s/.test(found?.text ?? '') ? undefined : found
       return terminalDialog(box ? box.below : parser.text(), agent === 'claude')
     },
     /** Claude's own row under its box says so, not words of a helper or of a status line. */

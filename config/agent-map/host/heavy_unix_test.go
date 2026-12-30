@@ -30,6 +30,16 @@ func TestMain(m *testing.M) {
 				return r
 			}
 		}
+		if os.Getenv("HOST_TEST_WINDOWS_FIT") == "1" {
+			readRoom = func() room {
+				r := measureRoom()
+				r.free, r.total, r.held = 8*gib, 16*gib, 0
+				if r.windows != nil {
+					r.unused = r.windows.unused
+				}
+				return r
+			}
+		}
 		main()
 		os.Exit(0)
 	}
@@ -81,15 +91,16 @@ func runFolder() string {
 type bench struct {
 	*testing.T
 	dir, log string
+	env      []string
 }
 
 func newBench(t *testing.T) bench {
-	if free := readRoom().free; free < guess+least+gib/4 {
-		t.Skipf("NOT TESTED: %s of memory is free, this needs %s", gb(free), gb(guess+least+gib/4))
+	if free := readRoom().free; free < 2*gib+least {
+		t.Skipf("NOT TESTED: %s of memory is free, this needs %s", gb(free), gb(2*gib+least))
 	}
 	t.Parallel()
 	dir := t.TempDir()
-	b := bench{t, dir, filepath.Join(dir, "log")}
+	b := bench{T: t, dir: dir, log: filepath.Join(dir, "log")}
 	t.Cleanup(func() {
 		// Nobody is left, and neither is a row.
 		if left := (&queue{dir: dir}).steps(false); len(left) > 0 {
@@ -102,6 +113,7 @@ func newBench(t *testing.T) bench {
 func (b bench) helper(args ...string) *exec.Cmd {
 	cmd := exec.Command(self(), args...)
 	cmd.Env = append(os.Environ(), "HOST_TEST=1", "DIRECTOR_HEAVY_FOLDER="+b.dir, "LOG="+b.log, "DIRECTOR_HEAVY_WINDOWS="+b.windows())
+	cmd.Env = append(cmd.Env, b.env...)
 	cmd.SysProcAttr = endsWithUs()
 	// A program left behind holds the output open: that must fail, not wait for ever.
 	cmd.WaitDelay = 10 * time.Second
@@ -153,16 +165,10 @@ func (b bench) known(script string, r run1) {
 	q.learn(r, true)
 }
 
-// large says that a command took so much that no second one fits beside it.
-func (b bench) large(script string) string {
-	b.known(script, run1{readRoom().free / 2})
-	return script
-}
-
-// windows is a Windows with much free memory.
+// windows is a Windows with much free memory, or with as much as the file "free" says.
 func (b bench) windows() string {
 	name := filepath.Join(b.dir, "windows")
-	os.WriteFile(name, []byte("#!/bin/bash\necho $$ >> $0.pids\nwhile echo 99999999999; do read -t 0.5; [ $? -gt 128 ] || exit; done\n"), 0o700)
+	os.WriteFile(name, []byte("#!/bin/bash\necho $$ >> $0.pids\nwhile cat free 2> /dev/null || echo 99999999999; do read -t 0.5; [ $? -gt 128 ] || exit; done\n"), 0o700)
 	return name
 }
 
@@ -201,92 +207,25 @@ func TestOutputInputAndCodePass(t *testing.T) {
 
 func code2(cmd *exec.Cmd) int { cmd.Run(); return cmd.ProcessState.ExitCode() }
 
-func TestThreeInOrderOneAtATime(t *testing.T) {
+// All ten are at work at the same time, at low priority, and none says a word.
+func TestTenThatFitRunAtOnce(t *testing.T) {
 	b := newBench(t)
-	var steps []*exec.Cmd
-	var said []*bytes.Buffer
-	third, err := os.Create(b.log + ".third")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer third.Close()
-	// Each of the first two goes on until the third has said its place, however busy the computer is.
-	for n, until := range []string{"2 before you", "1 before you", ""} {
-		n := strconv.Itoa(n + 1)
-		wait := "for i in $(seq 200); do grep -q '" + until + "' $LOG.third && break; sleep 0.1; done"
-		also := []io.Writer{}
-		if until == "" {
-			wait, also = "true", append(also, third)
-		}
-		c, s := b.step(b.large("echo in"+n+" >> $LOG; "+wait+"; echo out"+n+" >> $LOG"), also...)
+	script := "echo ran $(nice) >> $LOG; for i in $(seq 200); do [ $(wc -l < $LOG) = 10 ] && exit 0; sleep 0.1; done; exit 1"
+	b.known(script, run1{20 << 20})
+	steps, said := []*exec.Cmd{}, []*bytes.Buffer{}
+	for range 10 {
+		c, s := b.step(script)
 		steps, said = append(steps, c), append(said, s)
 	}
 	for i, c := range steps {
-		if got := code(c); got != 0 {
-			t.Error(i, "gave", got)
+		if got := code(c); got != 0 || said[i].Len() > 0 {
+			t.Errorf("gave %d and said %q", got, said[i])
 		}
 	}
-	if want := "in1 out1 in2 out2 in3 out3"; strings.Join(strings.Fields(b.read()), " ") != want {
-		t.Errorf("order: %s", b.read())
-	}
-	text := said[2].String()
-	two, one := strings.Index(text, "Waiting for a turn, 2 before you. Running now: bash ("), strings.Index(text, "Waiting for a turn, 1 before you.")
-	if said[0].Len() > 0 || two < 0 || one < two || !strings.Contains(text, "Started after waiting ") || strings.Count(text, "\n") > 4 {
-		t.Errorf("the first said %q, the third %q", said[0], text)
-	}
-}
-
-func TestTenLargeOnesAtTheSameMomentNeverOverlap(t *testing.T) {
-	b := newBench(t)
-	steps := []*exec.Cmd{}
-	script := b.large("mkdir $LOG.one || echo two >> $LOG; sleep 0.1; rmdir $LOG.one; echo ran >> $LOG")
-	for range 10 {
-		c := b.helper("orchestration", "heavy", "--", "bash", "-c", script)
-		if c.Start() != nil {
-			t.Fatal("not started")
+	for _, line := range strings.Split(strings.TrimSpace(b.read()), "\n") {
+		if n, _ := strconv.Atoi(strings.TrimPrefix(line, "ran ")); n < 10 {
+			t.Errorf("not at low priority: %q", line)
 		}
-		steps = append(steps, c)
-	}
-	for _, c := range steps {
-		if got := code(c); got != 0 {
-			t.Error("gave", got)
-		}
-	}
-	if b.read() != strings.Repeat("ran\n", 10) {
-		t.Errorf("%q", b.read())
-	}
-}
-
-func TestAKilledWaiterLeaves(t *testing.T) {
-	b := newBench(t)
-	first, _ := b.step(b.large("sleep 2; echo first >> $LOG"))
-	second, _ := b.step(b.large("echo second >> $LOG"))
-	third, said := b.step(b.large("echo third >> $LOG"))
-	time.Sleep(400 * time.Millisecond)
-	second.Process.Kill()
-	second.Wait()
-	killed := time.Now()
-	b.until("the third moves up", func() bool { return len((&queue{dir: b.dir}).steps(false)) == 2 })
-	if d := time.Since(killed); d > time.Second {
-		t.Error("it left only after", d)
-	}
-	if code(first) != 0 || code(third) != 0 || b.read() != "first\nthird\n" {
-		t.Errorf("%q, the third said %q", b.read(), said)
-	}
-}
-
-func TestTwoThatFitRunTogether(t *testing.T) {
-	b := newBench(t)
-	script := func(me, other string) string {
-		return "echo " + me + " >> $LOG; for i in $(seq 100); do grep -q " + other + " $LOG && exit 0; sleep 0.1; done; exit 1"
-	}
-	one, two := script("one", "two"), script("two", "one")
-	b.known(one, run1{50 << 20})
-	b.known(two, run1{50 << 20})
-	first, _ := b.step(one)
-	second, _ := b.step(two)
-	if code(first) != 0 || code(second) != 0 {
-		t.Errorf("they did not run at the same time: %q", b.read())
 	}
 }
 
@@ -298,11 +237,10 @@ func TestAStepInsideAStepDoesNotWaitForItself(t *testing.T) {
 	if got := code(c); got != 5 || b.read() != "inner\n" || time.Since(began) > 10*time.Second || said.Len() > 0 {
 		t.Errorf("gave %d: %q %q", got, b.read(), said)
 	}
-	// The mark of a step that is over does not let anybody pass.
-	holder, _ := b.step(b.large("sleep 1.5; echo holder >> $LOG"))
-	late := b.helper("orchestration", "heavy", "--", "bash", "-c", b.large("echo late >> $LOG"))
+	// The mark of a step that is over makes nobody a part of it: it has a row of its own.
+	late := b.helper("orchestration", "heavy", "--", "bash", "-c", "ls $DIRECTOR_HEAVY_FOLDER >> $LOG")
 	late.Env = append(late.Env, turnMark+"=12345")
-	if code2(late) != 0 || code(holder) != 0 || b.read() != "inner\nholder\nlate\n" {
+	if code2(late) != 0 || strings.Count(b.read(), ".step") != 1 {
 		t.Errorf("%q", b.read())
 	}
 }

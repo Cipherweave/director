@@ -95,7 +95,7 @@ function begin() {
     update: none,
     receive: none,
     release: none,
-    deliver: none,
+    deliver: vi.fn(),
     root: mkdtempSync(join(tmpdir(), 'reload-'))
   }
   reload(d, host)
@@ -104,7 +104,7 @@ function begin() {
   return { d, m, board, old, clients, preparing, swaps, started, host, during, again }
 }
 async function start(asked: Event[] = []) {
-  const { d, m, board, old, clients, preparing, started } = begin()
+  const { d, m, board, old, clients, preparing, started, host } = begin()
   asked.forEach((e) => preparing.get('d')!(e))
   const collect = preparing.get('d')!
   collect({
@@ -118,7 +118,7 @@ async function start(asked: Event[] = []) {
   candidate.transcript = { session: 'new', path: 'fresh' }
   keepAnswer(m, 'The disk is free.')
   d.queued = [{ from: 'You', text: 'Next', at: 10 }]
-  return { d, m, board, old, clients, receive, prompt }
+  return { d, m, board, old, clients, receive, prompt, host }
 }
 
 it('keeps the old session durable until the notes arrived whole and a ready prompt', async () => {
@@ -385,3 +385,22 @@ it('starts the new chat of a reload under a name of its own, and every other one
   expect(nameOf({ ...n, reloading: 'Checking the handover' })).toBe('Site (reloading)')
   expect(nameOf({ ...n, reloading: 'Checking the handover' }, 'saved')).toBe('Site')
 })
+
+it.each([0, 1, 2])(
+  'says one line of fact once the old chat is closed, before what waits: not to a helper (level %i)',
+  async (depth) => {
+    const { d, host, prompt, receive } = await start()
+    d.depth = depth
+    expect(prompt).toContain('Do no work yet: the old chat is still open.')
+    expect(prompt).not.toMatch(/whole earlier chat/i)
+    receive({ conversation: 'new', received: prompt })
+    receive({ say: 'Reloaded, ready.', done: true })
+    expect(d.queued).toHaveLength(1)
+    receive({ screenState: 'ready' })
+    await vi.waitFor(() => expect(host.deliver).toHaveBeenCalled())
+    expect(d.queued!.map((q) => [q.from, q.text])).toEqual([
+      ...(depth < 2 ? [['Director app', 'The reload is finished. The old chat is closed.']] : []),
+      ['You', 'Next']
+    ])
+  }
+)

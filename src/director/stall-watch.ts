@@ -176,7 +176,7 @@ function noteCalls() {
 // pause only lands when that call returns, so each line also names the last call out of JavaScript.
 const WATCH = `
 const { workerData: d } = require('node:worker_threads')
-const { appendFileSync } = require('node:fs')
+const { appendFileSync, closeSync, fsync, openSync } = require('node:fs')
 const { Session } = require('node:inspector')
 const { cpus, freemem } = require('node:os')
 const beat = new BigInt64Array(d.beat)
@@ -210,14 +210,33 @@ const look = () => {
       load.busy += kind === 'idle' ? 0 : ms
     }
   }
-  return { at: clock(), load, ram: process.memoryUsage.rss() }
+  // Windows counts every page under one name and does not say which came from the drive.
+  const { majorPageFault: major, minorPageFault: minor } = process.resourceUsage()
+  return { at: clock(), load, ram: process.memoryUsage.rss(), pages: major + minor, fetched: major }
 }
+// One question to the drive while the main thread stands still: our own line, written through.
+let drive = { asked: 0, ms: -1 }
+const askDrive = () => {
+  const one = (drive = { asked: clock(), ms: -1 })
+  try {
+    const file = openSync(d.log, 'r+')
+    fsync(file, (error) => {
+      if (!error) one.ms = clock() - one.asked
+      else one.asked = 0
+      try { closeSync(file) } catch {}
+    })
+  } catch { one.asked = 0 }
+}
+const driveSaid = () => !drive.asked ? 'drive not asked'
+  : drive.ms >= 0 ? 'drive answered in ' + s(drive.ms) : 'drive has not answered for ' + s(clock() - drive.asked)
 let before = look(), least = 0, late = 0
 const state = () => {
   const now = look()
   const all = now.load.all - before.load.all
   return ' | own memory in RAM ' + mb(now.ram) + ' (before ' + mb(before.ram) + ', least ' + mb(Math.min(least, now.ram)) + ')' +
     ' | all processors ' + (all > 0 ? Math.round((100 * (now.load.busy - before.load.busy)) / all) + ' % busy' : 'not known') +
+    ' | memory pages brought in ' + (now.pages - before.pages) + ', from the drive ' +
+    (process.platform === 'win32' ? 'not known' : now.fetched - before.fetched) + ' | ' + driveSaid() +
     ' | watcher late by ' + s(late)
 }
 // The longest noted call out within the standstill, also one that is still running.
@@ -285,7 +304,9 @@ setInterval(() => {
     cost = process.cpuUsage()
     where = ''
     told = 0
+    drive = { asked: 0, ms: -1 }
     write('stall: main process blocked for ' + Math.round(now - seen) + ' ms so far, still blocked' + spent(now) + extra())
+    askDrive()
     ask()
   } else if (since && now - seen >= d.limit) {
     const long = now - since
@@ -311,6 +332,7 @@ setInterval(() => {
     // A minute and more is a computer that slept.
     noted = d.times[6]
     late = slept
+    drive = { asked: 0, ms: -1 }
     least = before.ram
     if (d.times[7] < 60000) {
       write('stall: main process blocked ' + Math.round(d.times[7]) + ' ms in a time its watcher ' +

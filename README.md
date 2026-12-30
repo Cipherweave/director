@@ -37,7 +37,7 @@ You can change what each role is told, or add nothing, under **Settings → Role
   <img src="docs/assets/director/checklist-light.png" width="420" alt="The checklist: a question for you on top, then the finished work, then one section for each manager">
 </picture>
 
-Each manager has its own section. The agents mark their items themselves: not started, being worked on, ready to be checked, failed or done. Questions for you stand on top. Click an item to read more about it.
+Each manager has its own section. Each row shows its sign and name. A started item shows an empty ring when nobody is working on it. Questions for you stand on top. Click an item to read the manager’s note and more about it. A manager can keep working on items it started when its turn ends, unless it is waiting or you stopped it.
 
 ### The chat
 
@@ -48,7 +48,9 @@ Each manager has its own section. The agents mark their items themselves: not st
 
 **Terminal** and **Chat** show the same conversation. Terminal is the real program. Chat is easier to read.
 
-**Reload** gives an agent a fresh session and hands over what it was doing. When you close Director and open it again, your agents and their chats come back and wait until somebody writes to them.
+**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over what was typed to them, the program’s summary, and the conversation since that summary, up to about 200,000 characters. Director says when some of that history did not fit.
+
+After a Director update interrupts a working chat, Claude continues on its own. Director sends Codex a note so it can continue, unless it was waiting for your answer. Chats stopped with Esc or Pause stay stopped. After a restart, Director opens long saved Claude chats in full. If Claude still needs an answer, **Resume chat?** appears on the map and beside the chat.
 
 ### Your computer and your limits
 
@@ -59,7 +61,7 @@ Each manager has its own section. The agents mark their items themselves: not st
 
 Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. When memory or disk space is short, a start is refused and says why.
 
-Agents can also run long tests and builds through Director. Those run beside each other as long as the memory allows, and the others wait their turn. When the computer runs out of memory, Director stops a test that outgrew its plan, not your agents.
+Agents can also run long tests and builds through Director. They run side by side when their estimated memory fits. A build or test that needs more room waits and starts on its own. When the computer runs out of memory, Director stops a test that outgrew its plan, not your agents.
 
 The limits show how much of your Claude and OpenAI plan is used and when it resets, when the programs report it. How often Director reads them is set under **Settings → Limits and computer**.
 

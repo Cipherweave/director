@@ -243,7 +243,8 @@ export function controller(
       }
       case 'typing':
         if (n) {
-          n.typedAt = Date.now()
+          if (text === 'present' || text === 'empty') n.draftPending = text === 'present'
+          else n.typedAt = Date.now()
         }
         return
       case 'unqueue':

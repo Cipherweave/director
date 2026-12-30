@@ -5,7 +5,7 @@ import type * as Workers from './workers'
 import type * as Native from './native'
 import type * as Stream from './stream'
 import type * as Hooks from './session-hooks'
-import type * as Events from './program-events'
+import type * as Channel from './hook-channel'
 import type * as Capacity from './capacity'
 
 vi.mock('./capacity', async (actual) => ({
@@ -13,11 +13,14 @@ vi.mock('./capacity', async (actual) => ({
   checkStart: async () => ({ slot: 1 })
 }))
 
+// This test supplies child lifecycle hooks, without looking for real Codex transcripts.
+vi.mock('./sub-identity', () => ({ subIdentity: async () => undefined }))
+
 let makeChat: typeof Workers.makeChat
 let nativeEvents: typeof Native.nativeEvents
 let reflect: typeof Stream.reflect
 let sessionHooks: typeof Hooks.sessionHooks
-let signal: typeof Events.signal
+let dispatchHook: typeof Channel.dispatchHook
 beforeAll(async () => {
   process.env.DIRECTOR_MAP_ROOT ??= '/tmp/director-map-truth/data'
   process.env.DIRECTOR_MAP_TERMINAL_HOME ??= '/tmp/director-map-truth/home'
@@ -25,7 +28,7 @@ beforeAll(async () => {
   ;({ nativeEvents } = await import('./native'))
   ;({ reflect } = await import('./stream'))
   ;({ sessionHooks } = await import('./session-hooks'))
-  ;({ signal } = await import('./program-events'))
+  ;({ dispatchHook } = await import('./hook-channel'))
 })
 
 it('chat arrival and child lifecycle facts replace stale map signs and placement', async () => {
@@ -51,7 +54,7 @@ it('chat arrival and child lifecycle facts replace stale map signs and placement
     receive
   )
   const hook = async (hook_event_name: string, extra: object = {}) => {
-    signal(
+    await dispatchHook(
       'map-truth',
       JSON.stringify({
         session_id: session,
@@ -59,7 +62,6 @@ it('chat arrival and child lifecycle facts replace stale map signs and placement
         ...extra
       })
     )
-    await new Promise((done) => setTimeout(done, 5))
   }
   try {
     await hook('PreToolUse', {

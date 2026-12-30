@@ -23,14 +23,19 @@ const AFRESH = {
 }
 type Ask = { item?: string; items?: string[]; add?: string }
 
-/** Begun by this helper: it is in progress, and what was said of the finished work is over. */
+/**
+ * Begun by this helper: it is in progress. A finished row stays finished, with all that was said of
+ * it, whoever looks at it once more: only a failure with its reason takes it back.
+ */
 export function link(item: MapCheck, helper: Chat) {
   item.given = [...(item.given ?? []).filter((id) => id !== helper.id), helper.id]
-  item.assignee = helper.id
-  Object.assign(item, AFRESH, { state: 'doing', proof: undefined, completed: undefined })
-  item.paused = undefined
-  item.started ??= Date.now()
   helper.workingItem = item.id
+  if (!item.ready && item.state !== 'done') {
+    item.assignee = helper.id
+    Object.assign(item, AFRESH, { state: 'doing', proof: undefined, completed: undefined })
+    item.paused = undefined
+    item.started ??= Date.now()
+  }
   item.updated = Date.now()
   item.revision++
 }

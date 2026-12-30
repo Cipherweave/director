@@ -129,6 +129,45 @@ describe('an item belongs to the helper started for it', () => {
     handIn(b, 'Rest')
     expect(rows().Menu).toBe('doing')
   })
+  it('a finished row given for a last look stays finished: at the start, at a link, and when the helper ends', () => {
+    checklist(board, boss, flags(['--ready', 'Menu', '--in', 'v2', '--proof', 'Test passed']))
+    const row = board.areas[0].checks[2]
+    const before = { ...row }
+    const said = () => ({
+      ...row,
+      given: before.given,
+      updated: before.updated,
+      revision: before.revision
+    })
+    const look = start('Last look', { item: 'Menu' })
+    expect(rows().Menu).toBe('ready')
+    expect(said()).toEqual(before)
+    expect(look.workingItem).toBe('Menu')
+    handIn(look, 'Looked at it')
+    look.state = 'Idle'
+    expect(rows().Menu).toBe('ready')
+    look.archived = true
+    expect(rows().Menu).toBe('ready')
+    const second = chat('Second', 'm', 2)
+    board.nodes.push(second)
+    checklist(board, boss, flags(['--link', 'Menu', '--agent', 'Second']))
+    checklist(board, second, flags(['--doing', 'Menu', '--progress', 'Looking']))
+    expect(rows().Menu).toBe('ready')
+    checklist(board, boss, flags(['--unlink', 'Menu', '--agent', 'Second']))
+    expect(rows().Menu).toBe('ready')
+    expect(row).toMatchObject({ ready: true, checked: before.checked, builtIn: before.builtIn })
+  })
+  it('a done row stays done at a link, and only a failure with its reason opens a row again', () => {
+    checklist(board, boss, flags(['--done', 'Menu', '--proof', 'Seen live']))
+    const h = chat('Look', 'm', 2)
+    board.nodes.push(h)
+    checklist(board, boss, flags(['--link', 'Menu', '--agent', 'Look']))
+    expect(rows().Menu).toBe('done')
+    expect(board.areas[0].checks[2].proof).toBe('Seen live')
+    checklist(board, boss, flags(['--failed', 'Menu', '--proof', 'It broke']))
+    checklist(board, boss, flags(['--link', 'Menu', '--agent', 'Look']))
+    expect(rows().Menu).toBe('doing')
+  })
   it('marked by the Director it stays with its manager, or with its helper', () => {
     const h = start('Menu', { item: 'Menu' })
     checklist(board, board.nodes[0], flags(['--doing', 'Menu']))

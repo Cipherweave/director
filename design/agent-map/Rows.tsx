@@ -20,6 +20,7 @@ import type { Place as Spot } from '@/../../shared/agent-map/motion'
 import { useMotion } from './motion-hook'
 import {
   duration,
+  RESUME_CHAT,
   rowFacts,
   rowMark,
   rowTime,
@@ -188,24 +189,27 @@ function Row({
       {text}
     </button>
   )
+  const resume = mark === 'asks' && node.line?.startsWith(RESUME_CHAT)
   let right: ReactNode = (
     <>
-      <span className="map-time" title={node.stopped ?? node.waitsFor}>
+      <span className="map-time" title={resume ? node.line : (node.stopped ?? node.waitsFor)}>
         {node.stopped
           ? 'Stopped'
-          : node.waits
-            ? node.waits
-            : mark === 'paused'
-              ? 'Paused'
-              : mark === 'asks'
-                ? node.state === 'Waiting for you'
-                  ? 'Waits for you'
-                  : 'Waiting'
-                : mark === 'failed'
-                  ? 'Failed'
-                  : step
-                    ? step.state
-                    : duration(worked)}
+          : resume
+            ? RESUME_CHAT
+            : node.waits
+              ? node.waits
+              : mark === 'paused'
+                ? 'Paused'
+                : mark === 'asks'
+                  ? node.state === 'Waiting for you'
+                    ? 'Waits for you'
+                    : 'Waiting'
+                  : mark === 'failed'
+                    ? 'Failed'
+                    : step
+                      ? step.state
+                      : duration(worked)}
       </span>
       <span className="map-slot">
         {more && (

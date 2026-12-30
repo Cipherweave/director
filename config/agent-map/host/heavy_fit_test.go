@@ -1,7 +1,6 @@
 package main
 
 import (
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -9,164 +8,47 @@ import (
 
 // The rules alone, on made up rooms. The real processes are in heavy_linux_test.go.
 
-func TestWhatMayRunTogether(t *testing.T) {
+// What this step needs against what is free. How many run, and a reserve on top, do not count.
+func TestAStepStartsWhenItFits(t *testing.T) {
 	now := time.Now()
-	pc := room{free: 8 * gib, total: 10 * gib}
-	with := func(change func(*room)) room { r := pc; change(&r); return r }
-	windows := func(free, held uint64) room {
-		return with(func(r *room) { r.held, r.windows = held, &said{free: free, at: now} })
+	me := step{Place: now.Add(-time.Second).UnixNano(), Known: true, Need: gib}
+	runs := step{Place: 1, Began: now.Add(-time.Minute).Unix(), Known: true, Need: 9 * gib}
+	just := step{Place: 1, Began: now.Unix(), Known: true, Need: gib, Memory: gib / 4}
+	older := step{Place: 2, Known: true, Need: 3 * gib}
+	windows := func(free uint64, ago time.Duration) *said { return &said{free: free, at: now.Add(-ago)} }
+	pc := func(free uint64) room { return room{free: free, total: 10 * gib} }
+	around := func(w *said, held uint64) room {
+		return room{free: 5 * gib, total: 10 * gib, held: held, windows: w}
 	}
-	long := step{Place: 1, Began: now.Unix(), Known: true, Need: 5 * gib / 2, Memory: 2 * gib, Name: "go test"}
-	unknown := step{Place: 2, Began: now.Add(-time.Hour).Unix(), Need: gib, High: 5 * gib / 2, Memory: 5 * gib / 2}
-	known := step{Place: now.UnixNano(), Known: true, Need: guess}
-	fresh := step{Place: now.UnixNano(), Need: guess}
-	small := step{Place: now.UnixNano() + 1, Known: true, Need: gib / 2}
-	big := step{Place: now.UnixNano() - 1, Known: true, Need: 9 * gib}
-	old := big
-	old.Place = now.Add(-patience).UnixNano()
+	large, guessed, long := me, me, me
+	large.Need, guessed.Known, guessed.Need = 40*gib, false, guess
+	long.Place, long.Need = now.Add(-patience).UnixNano(), 4*gib
 	for _, c := range []struct {
 		name  string
 		me    step
-		all   []step
 		r     room
-		alone time.Duration
-		start bool
+		all   []step
+		where string
 	}{
-		{"nothing else", fresh, nil, pc, 0, true},
-		{"nothing runs: the oldest goes first", fresh, []step{big}, pc, time.Hour, false},
-		{"a guess does not fit", fresh, nil, with(func(r *room) { r.free = 3 * gib }), 0, false},
-		{"a guess does not fit for ten minutes", fresh, nil, with(func(r *room) { r.free = 3 * gib }), patience, true},
-		{"never into a full computer", fresh, nil, with(func(r *room) { r.free = gib / 2 }), time.Hour, false},
-		{"larger than the computer", big, nil, pc, 0, true},
-		{"never measured, beside another", fresh, []step{long}, pc, 0, true},
-		// 0.5 GB the test may still take, 2.5 GB this one, 1 GB stays.
-		{"it just fits", fresh, []step{long}, with(func(r *room) { r.free = 4 * gib }), 0, true},
-		{"it just does not fit", fresh, []step{long}, with(func(r *room) { r.free = 4*gib - 1 }), 0, false},
-		{"it may turn out larger than usual", fresh, []step{long}, with(func(r *room) { r.free, r.large = 5*gib-1, 7*gib/2 }), 0, false},
-		{"only one of two may", fresh, []step{long, unknown}, with(func(r *room) { r.free, r.large = 5*gib, 7*gib/2 }), 0, true},
-		{"one that is large already may not", known, []step{long, unknown}, with(func(r *room) { r.free, r.large = 4*gib, 5*gib/2 }), 0, true},
-		{"6 GB: a tenth stays", small, []step{long}, room{free: 16 * gib / 10, total: 6 * gib}, 0, true},
-		{"not into what the other still takes", small, []step{{Place: 1, Began: now.Unix(), Need: 5 * gib}}, with(func(r *room) { r.free = 6 * gib }), 0, false},
-		{"a small one passes a big one", small, []step{long, big}, pc, 0, true},
-		{"not one that waited ten minutes", small, []step{long, old}, pc, 0, false},
-		{"Windows has room", fresh, []step{long}, windows(6*gib, 0), 0, true},
-		{"Windows has none", fresh, []step{long}, windows(4*gib-1, 0), 0, false},
-		{"Ubuntu holds it already", fresh, []step{long}, windows(2*gib, 3*gib), 0, true},
-		{"Windows is full", fresh, []step{long}, windows(gib/2, 8*gib), 0, false},
-		{"Windows does not answer", fresh, []step{long}, with(func(r *room) { r.held, r.windows = 8*gib, &said{} }), 0, false},
+		{"it fits, beside five others and an older one that does not", me, pc(gib + least), []step{runs, runs, runs, runs, runs, older}, ""},
+		{"it does not", me, pc(gib + least - 1), nil, "this computer"},
+		{"one that just started still takes the rest of its size", me, pc(gib + least), []step{just}, "this computer"},
+		{"with room for that too", me, pc(2*gib + least - gib/4), []step{just}, ""},
+		{"never measured: a guess holds nobody for more than 1 GB", guessed, pc(gib + least), nil, ""},
+		{"larger than the computer: half of it is enough", large, pc(5*gib + least), nil, ""},
+		{"the oldest after ten minutes: half of its size", long, pc(2*gib + least), nil, ""},
+		{"Windows has too little", me, around(windows(gib, 0), 0), nil, "Windows"},
+		{"but Ubuntu holds it already", me, around(windows(gib, 0), gib), nil, ""},
+		{"not when Windows is about to stand still", me, around(windows(least-1, 0), 3*gib), nil, "Windows"},
+		{"a Windows that said nothing holds nobody", me, around(&said{}, 0), nil, ""},
+		{"nor does an old number", me, around(windows(1, 2*mute), 0), nil, ""},
 	} {
-		v := turn(c.me, append([]step{c.me}, c.all...), c.r, c.alone)
-		if v.start != c.start {
-			t.Errorf("%s: start is %v, %s", c.name, v.start, v.text)
+		if where, free := shortOf(c.me, append([]step{c.me}, c.all...), c.r, now); where != c.where {
+			t.Errorf("%s: %q with %s free, want %q", c.name, where, gb(free), c.where)
 		}
-		if !v.start && (v.text == "" || v.key == "") {
-			t.Errorf("%s: says nothing", c.name)
-		}
-	}
-	// What it says: the place, what runs, and why. The same state says the same key, whatever the time.
-	first := turn(small, []step{small, long}, with(func(r *room) { r.free = 3 * gib / 2 }), 0)
-	// How long it runs is not compared: a second may just have passed.
-	before, after, _ := strings.Cut(first.text, " s). ")
-	if !strings.HasPrefix(before, "Waiting for a turn, 1 before you. Running now: go test (") || after != "There is not enough free memory." {
-		t.Errorf("%q", first.text)
-	}
-	long.Began -= 600
-	if later := turn(small, []step{small, long}, with(func(r *room) { r.free = 3*gib/2 + 5 }), 0); later.key != first.key || !strings.Contains(later.text, "10 min") {
-		t.Errorf("%+v", later)
 	}
 }
 
-// acted is what a step really does, second by second: the rules see only what they measure.
-type acted struct {
-	name         string
-	joins, lasts int
-	size         func(second int) uint64
-	began, done  int
-}
-
-// play runs the rules over a made up computer and gives the least memory that was free.
-func play(t *testing.T, free uint64, jobs []*acted, others func(second int) uint64) (lowest int64) {
-	lowest = int64(free)
-	high := map[int]uint64{}
-	for second := 1; second < 4*3600; second++ {
-		now, all, used, left := time.Now(), []step{}, others(second), 0
-		at := func(s int) time.Time { return now.Add(time.Duration(s-second) * time.Second) }
-		for i, j := range jobs {
-			if j.done > 0 || j.joins > second {
-				left += map[bool]int{true: 1}[j.done == 0]
-				continue
-			}
-			left++
-			s := step{Place: at(j.joins).UnixNano() + int64(i), Name: j.name, Need: guess, PID: i}
-			if j.began > 0 {
-				s.Began, s.Memory = at(j.began).Unix(), j.size(second-j.began)
-				high[i] = max(high[i], s.Memory)
-				s.High = high[i]
-				used += s.Memory
-			}
-			all = append(all, s)
-		}
-		if left == 0 {
-			return lowest
-		}
-		lowest = min(lowest, int64(free)-int64(used))
-		r := room{free: free - min(free, used), total: 12 * gib}
-		for i := range all {
-			j := jobs[all[i].PID]
-			if j.began > 0 && second-j.began >= j.lasts {
-				j.done = second
-			}
-		}
-		for i, s := range slices.Clone(all) {
-			if s.Began == 0 && turn(s, slices.Clone(all), r, 0).start {
-				jobs[s.PID].began, all[i].Began = second, now.Unix()
-			}
-		}
-	}
-	t.Fatal("somebody waits for ever")
-	return 0
-}
-
-func TestEightJobsOfDifferentSizes(t *testing.T) {
-	mb := gib / 1024
-	flat := func(n uint64) func(int) uint64 {
-		return func(second int) uint64 { return min(n*mb, uint64(second)*200*mb) }
-	}
-	jobs := []*acted{
-		{name: "small", lasts: 600, size: flat(400)},
-		{name: "grows late", lasts: 900, size: func(second int) uint64 { return map[bool]uint64{true: 3000, false: 500}[second > 500] * mb }},
-		{name: "dies", lasts: 5, size: flat(600)},
-		{name: "big", lasts: 1000, size: flat(3000)},
-		{name: "small 2", lasts: 60, size: flat(80)},
-		{name: "small 3", lasts: 170, size: flat(350)},
-		{name: "middle", lasts: 700, size: flat(1200)},
-		{name: "small 4", lasts: 60, size: flat(850)},
-	}
-	alone := 0
-	for i, j := range jobs {
-		j.joins = 1 + i
-		alone += j.lasts
-	}
-	// The agents take 1.5 GB more while two run.
-	lowest := play(t, 7*gib, jobs, func(second int) uint64 {
-		if second > 300 && second < 1200 {
-			return 3 * gib / 2
-		}
-		return 0
-	})
-	end := 0
-	for _, j := range jobs {
-		end = max(end, j.done)
-	}
-	// Three that grow at once, one of them late, and the agents too: more than there is. What is over
-	// goes to swap or ends at the step's own limit; it must stay under 1 GB.
-	if lowest < -int64(gib) || end >= alone {
-		t.Errorf("%s was free at the least, all done after %d s, one by one %d s", gb(uint64(max(lowest, 0))), end, alone)
-	}
-}
-
-// What a step is planned to take in all: what is in use now is in the free memory already, so the
-// app and the next step hold back the difference.
 func TestPlannedSizeOfARunningStep(t *testing.T) {
 	now := time.Now()
 	mb := gib / 1024
@@ -204,38 +86,24 @@ func TestWhatIsUsualHere(t *testing.T) {
 		return
 	}
 	for _, c := range []struct {
-		name         string
-		most         []uint64
-		total        uint64
-		usual, large uint64
-		careful      bool
+		name  string
+		most  []uint64
+		total uint64
+		want  uint64
 	}{
-		{"nothing seen, a large computer", nil, 64 * gib, guess, guess, true},
-		{"nothing seen, 4 GB", nil, 4 * gib, gib, 2 * gib, true},
-		{"four are too few", seen(4), 4 * gib, gib, 2 * gib, true},
-		{"three of four, but one may still be as large as the guess", seen(20), 16 * gib, 15 * mb, guess, true},
-		{"a hundred say it themselves", seen(100), 16 * gib, 75 * mb, 95 * mb, false},
-		{"not on a small computer", seen(100), 6 * gib, 75 * mb, guess, true},
-		{"never more than half", []uint64{5 * gib, 5 * gib, 5 * gib, 5 * gib, 5 * gib}, 8 * gib, 4 * gib, 4 * gib, true},
+		{"nothing seen, a large computer", nil, 64 * gib, guess},
+		{"nothing seen, 4 GB", nil, 4 * gib, gib},
+		{"four are too few", seen(4), 4 * gib, gib},
+		{"three of four", seen(20), 16 * gib, 15 * mb},
+		{"never more than half", []uint64{5 * gib, 5 * gib, 5 * gib, 5 * gib, 5 * gib}, 8 * gib, 4 * gib},
 	} {
-		if usual, large, careful := sizesHere(c.most, c.total); usual != c.usual || large != c.large || careful != c.careful {
-			t.Errorf("%s: %s, %s, %v, want %s, %s, %v", c.name, gb(usual), gb(large), careful, gb(c.usual), gb(c.large), c.careful)
+		if got := usualHere(c.most, c.total); got != c.want {
+			t.Errorf("%s: %s, want %s", c.name, gb(got), gb(c.want))
 		}
 	}
 }
 
-func TestRoomForASurprise(t *testing.T) {
-	now := time.Now().Add(-time.Hour).Unix()
-	all := []step{{Began: now, Need: gib}, {Began: now, Need: gib, High: 2 * gib}, {Began: now, Known: true, Need: gib}, {Need: gib}}
-	// 2 GB, 1 GB, nothing for one that was measured, 2 GB.
-	for careful, want := range map[bool]uint64{false: 2 * gib, true: 2*gib + 3*gib/5} {
-		if got := surprise(all, room{large: 3 * gib, careful: careful}); got != want {
-			t.Errorf("careful %v: %s, want %s", careful, gb(got), gb(want))
-		}
-	}
-}
-
-// What the app is told: the rest of it is held back from agents.
+// What the app is told.
 func TestWhatAStepCountsForAnAgent(t *testing.T) {
 	now := time.Now()
 	young, settled := now.Unix(), now.Add(-settling-time.Second).Unix()
@@ -256,14 +124,6 @@ func TestWhatAStepCountsForAnAgent(t *testing.T) {
 		if got := c.s.uses(now); got != c.want {
 			t.Errorf("%s: %s, want %s", c.name, gb(got), gb(c.want))
 		}
-	}
-}
-
-func TestPatienceNeverStartsIntoLittleMemory(t *testing.T) {
-	me := step{Place: 1, Need: guess}
-	pc := room{free: 3 * gib / 2, total: 10 * gib}
-	if v := turn(me, []step{me}, pc, patience); v.start {
-		t.Error("a guessed step of 2.5 GB started with 1.5 GB free")
 	}
 }
 

@@ -198,6 +198,7 @@ export function workspace(
   const interval = setInterval(() => {
     for (const e of list) {
       e.jobs.sweep()
+      e.host.wake()
     }
     void watchTeam().catch(() => undefined)
   }, 2000)

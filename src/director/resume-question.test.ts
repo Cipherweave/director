@@ -1,16 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { programScreen } from './program-screen'
 import { terminalDialog } from './terminal-dialog'
-
-// As Claude Code draws it over an old chat and in place of its input box.
-const rule = '─'.repeat(78)
-const above = `● The page is finished.\r\n\r\n✻ Brewed for 4s · done Monday 3:15 PM\r\n\r\n${rule}\r\n`
-const asks = (at = 1) => {
-  const row = (n: number, words: string) =>
-    `  ${at === n ? '\x1b[38;5;153m❯ ' : '  '}\x1b[38;5;248m${n}. \x1b[0m${words}\r\n`
-  return `${above}  \x1b[1mThis session is 9h 5m old and 300.5k tokens.\r\n\r\n  \x1b[0mResuming the full session uses a lot of your usage limits. Resuming from\r\n  a summary uses less.\r\n\r\n${row(1, 'Resume from summary (instant, recommended)')}${row(2, 'Resume full session as-is')}${row(3, "Don't ask again")}\r\n  enter to confirm · esc to cancel`
-}
-const box = (below = '') => `${above}❯ \r\n${rule}\r\n${below}`
+import { asks, box, above } from './resume-question-fixture'
 
 function start(first = '') {
   const states: (string | undefined)[] = []
@@ -39,25 +30,47 @@ describe('the question of Claude how to go on with an old chat', () => {
   beforeEach(() => void vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
-  it('is the person’s to answer: the app presses no key, however long it stays', async () => {
+  it('is answered by the app, once: the whole chat, and nobody is asked', async () => {
+    const { guard, states, show, pressed } = start()
+    guard.event('SessionStart')
+    await show(asks())
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(pressed()).toEqual(['2'])
+    await show(box())
+    await vi.advanceTimersByTimeAsync(600000)
+    expect(pressed()).toEqual(['2'])
+    expect(states).not.toContain('waiting')
+    expect(states.at(-1)).toBe('ready')
+    guard.close()
+  })
+  it('is the person’s when the choice of the app changes nothing', async () => {
     const { guard, states, show, pressed } = start()
     guard.event('SessionStart')
     await show(asks())
     await vi.advanceTimersByTimeAsync(600000)
-    expect([states.at(-1), pressed()]).toEqual(['waiting', []])
+    expect([states.at(-1), pressed()]).toEqual(['waiting', ['2']])
     expect(() => guard.ask('Go on')).toThrow()
     guard.close()
   })
-  it.each([1, 2])('costs no message that opened the chat, answered with %s', async (at) => {
+  it('leaves it alone when the person was faster', async () => {
+    const { guard, show, pressed } = start()
+    guard.event('SessionStart')
+    await show(asks())
+    guard.send({ action: 'input', text: '\r' } as never)
+    await show(box())
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(pressed()).toEqual(['\r'])
+    guard.close()
+  })
+  it.each([1, 2])('costs no message that opened the chat, its mark on %s', async (at) => {
     const { guard, show, pressed } = start('Go on')
     guard.event('SessionStart')
     await show(asks(at))
-    await vi.advanceTimersByTimeAsync(10000)
-    guard.send({ action: 'input', text: '\r' } as never)
+    await vi.advanceTimersByTimeAsync(3000)
     await show(box())
     guard.event('SessionStart')
     await vi.advanceTimersByTimeAsync(70000)
-    expect(pressed()).toEqual(['\r', '\x1b[200~Go on\x1b[201~\r'])
+    expect(pressed()).toEqual(['2', '\x1b[200~Go on\x1b[201~\r'])
     guard.close()
   })
   it('means nothing when a reply quotes it, or when other questions stand there', async () => {

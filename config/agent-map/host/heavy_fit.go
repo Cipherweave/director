@@ -1,11 +1,8 @@
 package main
 
 import (
-	"fmt"
 	"math"
 	"slices"
-	"sort"
-	"strings"
 	"time"
 )
 
@@ -15,10 +12,9 @@ const (
 	// never more than a quarter of its memory.
 	guess  = 5 * gib / 2
 	enough = 5
-	// Below this the computer is full, whatever the numbers say (the app's own smallest number).
+	// Stays free here, and in Windows around it (the app's own smallest number). Nothing more is held back.
 	least = uint64(700) << 20
-	// The first in line starts alone after this long although memory is short: its size is a guess.
-	// Nobody passes one that waited this long.
+	// One that never fits: after this long the oldest that waits starts with room for half of it.
 	patience = 10 * time.Minute
 	// A new step is still loading this long: until then its first guess counts.
 	settling = 30 * time.Second
@@ -36,24 +32,10 @@ type room struct {
 	unused  uint64
 	// What this step itself took since that number (follow).
 	mine uint64
-	// A step never measured may turn out this large, and whether more than one may (sizesHere).
-	large   uint64
-	careful bool
 }
 
-// reserve stays free for everything else, the same as for a new agent: a tenth, 1 GB at the most.
+// reserve is what the guard keeps for everything else (out): a tenth, 1 GB at the most. No start waits for it.
 func (r room) reserve() uint64 { return min(r.total/10, gib) }
-
-// carries tells whether so much more fits and the reserve stays, in Windows as well. A silent Windows is no
-// room.
-func (r room) carries(more uint64) bool {
-	if r.free < more+r.reserve() || r.windows == nil {
-		return r.free >= more+r.reserve()
-	}
-	// Windows is larger than this Ubuntu, nobody here knows by how much: the most stays free there.
-	free := r.left()
-	return !r.silent() && free >= least && max(free, gib)-gib+r.held >= more
-}
 
 // out tells that memory really runs out, here or in Windows: less than half of the reserve will be
 // left when the guard can act. Until then this step takes coming (heavy_cap.go).
@@ -112,30 +94,30 @@ func (r room) left() uint64 {
 	return r.windows.free - min(r.windows.free, r.windows.unused-min(r.windows.unused, r.unused))
 }
 
-// verdict is the answer for one waiting step. A new key means there is something new to say.
-type verdict struct {
-	start     bool
-	key, text string
+// lacks says where so much more does not fit now, and what is free there; nothing when it fits. A Windows
+// that says nothing holds nobody back.
+func (r room) lacks(more uint64) (where string, free uint64) {
+	if r.free < more+least {
+		if r.windows != nil {
+			return "Ubuntu", r.free
+		}
+		return "this computer", r.free
+	}
+	// What Ubuntu holds already costs Windows nothing more.
+	if r.windows != nil && !r.silent() && (r.left() < least || r.left()-least+r.held < more) {
+		return "Windows", r.left()
+	}
+	return "", 0
 }
 
-// sizesHere is what the commands of this computer took (most: the most of each): three of four
-// stayed under usual, nineteen of twenty under large. Never more than half of the memory.
-// careful: that is not enough to go by. Too few were measured to know what one of twenty takes, or
-// the computer is so small (its reserve is not the full 1 GB) that one surprise fills it. Then large
-// is no less than the guess.
-func sizesHere(most []uint64, total uint64) (usual, large uint64, careful bool) {
+// usualHere is what the commands of this computer took (most: the most of each): three of four stayed
+// under it. Never more than half of the memory.
+func usualHere(most []uint64, total uint64) uint64 {
 	n := len(most)
-	usual, large = min(guess, total/4), min(guess, total/2)
 	if n < enough {
-		return usual, large, true
+		return min(guess, total/4)
 	}
-	most = slices.Sorted(slices.Values(most))
-	usual = min(most[(3*n+3)/4-1], total/2)
-	seen := min(most[(19*n+19)/20-1], total/2)
-	if n < 20*enough || (room{total: total}).reserve() < gib {
-		return usual, max(large, seen), true
-	}
-	return usual, seen, false
+	return min(slices.Sorted(slices.Values(most))[(3*n+3)/4-1], total/2)
 }
 
 // plan is what a step is counted to take in all. What it uses now is missing from the free memory
@@ -175,94 +157,29 @@ func (s step) uses(now time.Time) uint64 {
 	return s.Memory
 }
 
-func running(all []step) (n int) {
-	for _, s := range all {
-		if s.Began > 0 {
-			n++
-		}
+// asks is the room a step needs to start: the most it took in its last runs, half of the memory at the most,
+// because one larger than the computer must be able to run too. One never measured is a guess, and a guess
+// makes nobody wait for more than 1 GB.
+func (s step) asks(total uint64) uint64 {
+	if s.Known {
+		return min(s.Need, total/2)
 	}
-	return n
+	return min(s.Need, total/4, gib)
 }
 
-// turn decides whether me may start now. alone is how long nothing has been running.
-//   - Nothing runs: the oldest starts if there is memory for it.
-//   - Something runs: whoever fits starts, beside what the others may still take and the reserve.
-//   - Of those never measured, this one or a running one, some may turn out large (surprise).
-func turn(me step, all []step, r room, alone time.Duration) verdict {
-	sort.Slice(all, func(a, b int) bool { return all[a].Place < all[b].Place })
-	before, now := []step{}, []step{}
-	for _, s := range all {
-		if s.Began > 0 {
-			now = append(now, s)
-		} else if s.Place < me.Place {
-			before = append(before, s)
+// shortOf tells where me does not fit now, and what is free there; nothing when it starts. It is measured
+// against what is free, less what those that just started will still take. How many run does not matter.
+func shortOf(me step, all []step, r room, now time.Time) (where string, free uint64) {
+	more, oldest := me.asks(r.total), true
+	for _, o := range all {
+		if o.Began == 0 {
+			oldest = oldest && o.Place >= me.Place
+		} else if o.young(now) {
+			more += o.asks(r.total) - min(o.asks(r.total), o.Memory)
 		}
 	}
-	if len(now) == 0 && len(before) == 0 {
-		// A step larger than the computer must be able to run at some time: alone it is enough when
-		// half of the memory is free.
-		need := min(me.Need, r.total/2)
-		if r.free >= need+least || (alone >= patience && r.free >= need/2+least) {
-			return verdict{start: true}
-		}
-		return later(0, now, fmt.Sprintf("memory (it may need %s, %s is free)", gb(me.Need), gb(r.free)))
+	if oldest && now.Sub(time.Unix(0, me.Place)) >= patience {
+		more -= me.asks(r.total) / 2
 	}
-	if len(now) == 0 || (len(before) > 0 && time.Since(time.Unix(0, before[0].Place)) >= patience) {
-		return later(len(before), now, "")
-	}
-	// One whose size is known is no surprise itself: beside it the largest of the others is enough.
-	r.careful = r.careful && !me.Known
-	more := growth(now) + me.Need + surprise(append(now, me), r)
-	if !r.carries(more) {
-		return later(len(before), now, "memory")
-	}
-	return verdict{start: true}
-}
-
-// growth is what the running steps may still take beyond what they use now.
-func growth(all []step) (sum uint64) {
-	for _, s := range all {
-		if s.Began > 0 {
-			planned := s.plan(time.Now())
-			sum += planned - min(planned, s.Memory)
-		}
-	}
-	return sum
-}
-
-// surprise is how much larger than planned a step never measured may get. That is held back for one of
-// them, however many run, and where that is not safe a fifth of it for each other one.
-func surprise(all []step, r room) uint64 {
-	most, sum := uint64(0), uint64(0)
-	for _, s := range all {
-		if !s.Known {
-			more := r.large - min(r.large, s.plan(time.Now()))
-			most, sum = max(most, more), sum+more
-		}
-	}
-	if r.careful {
-		most += (sum - most) / 5
-	}
-	return most
-}
-
-func later(before int, now []step, short string) verdict {
-	names, at := []string{}, []string{}
-	for _, s := range now {
-		names = append(names, fmt.Sprint(s.Place))
-		at = append(at, fmt.Sprintf("%s (%s)", s.Name, spell(time.Since(time.Unix(s.Began, 0)))))
-	}
-	what, _, _ := strings.Cut(short, " (")
-	v := verdict{key: fmt.Sprint(before, names, what)}
-	v.text = fmt.Sprintf("Waiting for a turn, %d before you.", before+len(now))
-	if before+len(now) == 0 {
-		v.text = "Waiting, you are the next."
-	}
-	if len(at) > 0 {
-		v.text += " Running now: " + strings.Join(at, ", ") + "."
-	}
-	if short != "" {
-		v.text += " There is not enough free " + short + "."
-	}
-	return v
+	return r.lacks(more)
 }

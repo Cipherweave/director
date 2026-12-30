@@ -1,12 +1,19 @@
-import type { Board } from './shared'
+import { sameName } from '../shared/agent-map/layers'
+import type { MapCheck } from '../shared/agent-map/types'
+import type { Board, Chat } from './shared'
 import { onlyInstall } from './ready-state'
 
 /** Who a `--waits` text waits for. Only the install is the build's own business. */
-export type WaitFor = 'person' | 'agent' | 'install' | 'time' | 'other'
+export type WaitFor = 'person' | 'agent' | 'install' | 'time' | 'program' | 'other'
 
 /** "until 2026-12-22" or "until 2026-12-22T15:00Z": a wait for a time, over when it comes. */
 const UNTIL = /\buntil\s+(\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2})?(?:Z|[+-]\d{2}:?\d{2})?)?)/i
-export function waitsUntil(waits?: string) {
+export function waitsUntil(waits?: string, now = Date.now()) {
+  const clock = /^until\s+([01]\d|2[0-3]):([0-5]\d)$/i.exec(waits?.trim() ?? '')
+  if (clock) {
+    const date = new Date(now)
+    return date.setHours(Number(clock[1]), Number(clock[2]), 0, 0)
+  }
   const at = waits && UNTIL.exec(waits)?.[1]
   const t = at ? Date.parse(at.replace(' ', 'T')) : NaN
   return Number.isFinite(t) ? t : undefined
@@ -21,7 +28,8 @@ const PERSON_WORDS =
  */
 export function waitFor(
   board: Pick<Board, 'nodes'> & { person?: string },
-  waits?: string
+  waits?: string,
+  now = Date.now()
 ): WaitFor {
   if (!waits) {
     return 'other'
@@ -30,11 +38,9 @@ export function waitFor(
   if (/^Owner: check reported work$/.test(waits)) {
     return 'other'
   }
-  if (waitsUntil(waits) !== undefined) {
+  if (/^program:\s*\S/i.test(waits)) return 'program'
+  if (waitsUntil(waits, now) !== undefined) {
     return 'time'
-  }
-  if (onlyInstall(waits)) {
-    return 'install'
   }
   const [, head = '', body = waits] = /^([^:]{1,48}):\s*(.*)$/s.exec(waits) ?? []
   const name = board.person?.trim().toLowerCase()
@@ -64,5 +70,29 @@ export function waitFor(
   ) {
     return 'person'
   }
-  return 'other'
+  return onlyInstall(waits) ? 'install' : 'other'
+}
+
+/** An explicit wait for the agent above needs its reply, even while that agent rests. */
+export function waitAgent(board: Board, actor: Chat, waits?: string, kind = waitFor(board, waits)) {
+  const head = /^([^:]{1,48}):/.exec(waits ?? '')?.[1].trim()
+  if (!head) return
+  const parent = board.nodes.find((n) => n.id === actor.parent && sameName(n.name, head))
+  if (parent) return parent
+  if (kind !== 'agent') return
+  return board.nodes.find(
+    (n) => n !== actor && !n.archived && !n.retired && !n.removed && sameName(n.name, head)
+  )
+}
+
+/**
+ * A wait for the one above or the person that an agent gave itself. Nobody said that work may stop
+ * there: it counts as a question. Finished work that waits for a look is no question.
+ */
+export function asksOnly(board: Board, item: MapCheck) {
+  if (!item.waits || item.ready || item.state === 'done') return false
+  const by = board.nodes.find((n) => n.id === item.waitsBy)
+  if (!by?.parent) return false
+  const kind = waitFor(board, item.waits)
+  return kind === 'person' || waitAgent(board, by, item.waits, kind)?.id === by.parent
 }

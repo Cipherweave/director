@@ -28,10 +28,11 @@ export function provider(
   resume?: string,
   initial: Stored[] = [],
   settings?: () => View['settings'],
-  autoReview?: boolean
+  autoReview?: boolean,
+  continueTurn = false
 ) {
   if (node.interactive) {
-    return program(folder, node, prompt, receive, resume, settings, autoReview)
+    return program(folder, node, prompt, receive, resume, settings, autoReview, continueTurn)
   }
   const permissions = codexThreadPermissions(autoReview)
   let seeking = !!resume
@@ -41,7 +42,7 @@ export function provider(
     ...sessionArgs(node, folder, resume, !!settings),
     ...(claude ? claudeMcpConfig(folder) : codexMcpConfig(folder))
   ]
-  const child = launchProgram(folder, node.agent, args, 'session', token)
+  const child = launchProgram(folder, node.agent, args, 'session', token, false, continueTurn)
   let thread = ''
   let closed = false
   const off =

@@ -1,3 +1,21 @@
+1.4.11
+
+- After a Reload the Director and its managers know what was said before, not only the last half hour: everything typed to them, the program's own summary and what was said since. Each message says who wrote it, where that is recorded. What does not fit, about 200,000 characters, is counted and named.
+- A reloaded chat is told which of its programs and timers ended with the old one. Codex does not report them; then it says so.
+- When the old chat is closed, Director writes one line of fact into the new one, so that it goes on with its work.
+- A manager finishes what it began. When its turn ends and a row it started is not done, it goes on by itself. A row that waits for an agent, a time or a program lets it rest; when the wait is over it is told once. A wait for you or for the Director holds when the Director set it. One that the manager set itself counts only as a question: the row stays unfinished, the map says "Asks Director" or "Asks you", and the manager is told once to go on unless it was told to stop there. Rows nobody has started do not count. Esc and Pause always stop it. If it goes on three times without doing anything, it rests and its row on the map says "Unfinished tasks". Known limits: Director cannot read whether an order contained a stop, so a manager can still wait where nobody asked it to. A Codex manager cannot write to the Director, so its question stands only on the map and in its own chat.
+- Managers see their own open rows in the chat, at a message and at most every ten minutes at work.
+- A chat that an update of Director cut off in the middle of its work goes on afterwards. Claude does so by itself. Codex cannot, so Director writes one line into the chat: that Director was updated, that the chat was cut off, and that it can go on. The line says that it comes from Director and not from you. A chat you had stopped or paused, and a Codex chat that was asking you something, get no line.
+- After a restart a long, old chat opens ready to work. Claude used to ask "Resume from summary" or "Resume full session" and stood there until somebody pressed Enter. Director now opens the full chat, so nothing is lost; its next answer uses more of your limit than a summary would. Only if that does not work, the map and the chat say "Resume chat?". Every other question of Claude stays yours.
+- A build or a test (`heavy`) starts at once, as many side by side as fit into the free memory. It waits only when it does not fit itself, says what it needs and what is free, and starts by itself. The map then says "Waits for memory", and since when, instead of "Working". After a restart of the app the chats open by the same rule: 700 MB free are enough.
+- A checklist row shows only its sign and its name, on the computer and on the phone. Click or tap it to see the note, who works on it and since when nothing was written.
+- A started checklist row has an empty ring as its sign.
+- A long text to Codex, over 16,000 characters, no longer counts as unsent when Codex has it. A Reload of a Codex chat with long notes broke off for this reason.
+- A short message to Codex is sent only once Codex shows it. On a busy computer it could stay typed and unsent.
+- Director builds on a Mac again.
+- A finished row stays finished. It also stays finished when a helper is put on it for a last look, and when that helper ends. A note on a ready row is kept and answered. Only a failure, with its reason, takes a row back. A row can be named by its id.
+- A Codex chat no longer shows "Waiting for you" because your message to it began with a word like "Yes" or "No".
+
 1.4.10
 
 - The app only shows. It no longer starts, closes, waits or changes a model by itself.

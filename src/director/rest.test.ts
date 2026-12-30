@@ -199,3 +199,47 @@ describe('a message typed on a busy computer', () => {
     }
   })
 })
+
+describe('a message in a Codex chat that begins like an answer is no question', () => {
+  beforeEach(() => vi.useFakeTimers())
+  afterEach(() => vi.useRealTimers())
+  const line = '─'.repeat(60)
+  const box = `${line}\r\n› Ask Codex to do anything\r\n${line}\r\n  GPT-6.2 Sol low · ~/garden`
+  const said = (words: string, below: string) =>
+    `${clear}\r\n› ${words}\r\n\r\n• All nine files are there.\r\n\r\n${below}`
+  const states = async (screen: string) => {
+    const seen: (string | undefined)[] = []
+    const guard = programScreen(
+      '',
+      (e) => e.screenState && seen.push(e.screenState),
+      () => {},
+      () => false,
+      () => {},
+      'codex'
+    )
+    guard.feed(Buffer.from(`${clear}${box}`))
+    guard.event('SessionStart')
+    await vi.advanceTimersByTimeAsync(5000)
+    guard.event('UserPromptSubmit')
+    guard.feed(Buffer.from(screen))
+    guard.event('Stop')
+    await vi.advanceTimersByTimeAsync(60000)
+    guard.close()
+    return seen
+  }
+  it.each(['No swaps, the lists are fine. Go on.', 'Yes, go on', 'Allow both', 'Cancel the cake'])(
+    '%s',
+    async (words) => {
+      const seen = await states(said(words, box))
+      expect(seen).not.toContain('waiting')
+      expect(seen.at(-1)).toBe('ready')
+    }
+  )
+  it('a question of Codex itself still is one, also under such a message', async () => {
+    const question =
+      '  Would you like to run the following command?\r\n\r\n  $ npm test\r\n\r\n› 1. Yes, proceed (y)\r\n  2. No, and tell Codex what to do (esc)\r\n\r\n  Press enter to confirm or esc to cancel'
+    for (const words of ['Yes, go on', 'Go on']) {
+      expect((await states(said(words, question))).at(-1)).toBe('waiting')
+    }
+  })
+})

@@ -93,15 +93,15 @@ export async function queuedReason(_returning: boolean, view: View, n: Chat) {
   return reason.startsWith('Waiting') ? '' : reason
 }
 
-export async function capacityNow(codex = true) {
-  const sample = await startReading()
-  if (!sample?.memory) {
+export async function capacityNow() {
+  const { sample } = await readRoom({})
+  if (!sample.memory) {
     return 'reading'
   }
-  const agent = codex ? 'codex' : 'claude'
-  const data = assess(sample, rooms.need({ agent }))
-  if (data.room) {
-    return ''
+  // The same rule as any other start: only what truly does not fit waits.
+  const reason = capacity(sample, rooms.flying())
+  if (reason.startsWith('Waiting')) {
+    return 'reading'
   }
-  return /disk/.test(data.reason) ? 'disk space' : 'memory'
+  return !reason ? '' : /disk/.test(reason) ? 'disk space' : 'memory'
 }

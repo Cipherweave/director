@@ -5,11 +5,11 @@ import { sameName } from '../shared/agent-map/layers'
 import type { MapCheck } from '../shared/agent-map/types'
 import type { flags } from './commands'
 import { readBoardFacts } from './board-index'
-import { mark } from './item-mark'
+import { doneRow, mark } from './item-mark'
 import { updates } from './updates'
 import { onlyInstall, readyBuild } from './ready-state'
-import { isCommand, itemMark, sections, todo } from './item-state'
-import { waitFor } from './wait-for'
+import { atWork, isCommand, itemMark, sections, todo } from './item-state'
+import { waitAgent, waitFor } from './wait-for'
 import type { Board, Chat } from './shared'
 import { link, unlink } from './item-given'
 import { meant } from './item-words'
@@ -21,11 +21,32 @@ type Arg = ReturnType<typeof flags>
 export function checklist(board: Board, n: Chat, arg: Arg) {
   const id = arg('id', false)
   const progress = arg('progress', false)
+  const reply = (item: MapCheck, action: string, waits?: string) => {
+    const agent = waits ? waitAgent(board, n, waits) : undefined
+    const message = [
+      item.ready && `Still ready.${progress ? ' Note saved.' : action ? ` ${action}` : ''}`,
+      agent &&
+        agent.id !== n.parent &&
+        ['Idle', 'Done', 'Stopped', 'Paused'].includes(agent.state) &&
+        !atWork(board, agent.id) &&
+        `${agent.name} is at rest: write to it, nobody else will.`,
+      // The app carries no message: without this the one above never learns that somebody waits.
+      agent &&
+        agent.id === n.parent &&
+        `${agent.name} does not hear of this wait from the app${n.agent === 'claude' ? ': ask with SendMessage now' : ''}.`
+    ]
+      .filter(Boolean)
+      .join(' ')
+    return message ? { ...item, message } : item
+  }
   const find = (said: string) => {
     const home = n.depth >= 2 ? (board.nodes.find((x) => x.id === n.parent) ?? n) : n
     const named = arg('area', false)
     const mine = named ? board.areas.filter((a) => sameName(a.name, named)) : sections(board, home)
-    return meant(n.parent || named ? [mine] : [mine, board.areas], said)
+    const places = n.parent || named ? [mine] : [mine, board.areas]
+    // The list an agent is shown of its rows names each by its id too.
+    const own = places.flat().flatMap((a) => a.checks)
+    return own.find((x) => x.id === said) ?? meant(places, said)
   }
   // 'none' clears a wait or an after-item, like empty words do.
   const word = (name: 'waits' | 'after') => {
@@ -95,11 +116,11 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   const failed = arg('failed', false)
   if (failed) {
     const item = find(failed)
-    const why = arg('proof', false) || progress
+    const why = arg('proof', false)
     if (!why) {
       throw new Error('Say what is wrong with --proof.')
     }
-    mark(board, n, item, 'open', { progress: `Failed: ${why}`, clearWait: true })
+    mark(board, n, item, 'open', { progress: `Failed: ${why}`, clearWait: true, failure: true })
     item.failed = why
     return item
   }
@@ -107,11 +128,12 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   if (begun) {
     // Work on it began, and nobody is on it now.
     const item = find(begun)
-    if (item.state !== 'done' && !item.ready) {
-      mark(board, n, item, 'open', { progress })
+    if (item.state === 'done') {
+      throw new Error(doneRow)
     }
+    mark(board, n, item, 'open', { progress })
     item.started ??= Date.now()
-    return item
+    return reply(item, '')
   }
   for (const verb of ['doing', 'ready', 'done'] as const) {
     const said = arg(verb, false)
@@ -121,7 +143,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     const item = find(said)
     // A helper keeps no section: its done is ready, for its manager to see.
     const finished = verb === 'ready' || (verb === 'done' && n.depth >= 2)
-    if (verb === 'doing' && onlyInstall(waits)) {
+    if (verb === 'doing' && !item.ready && onlyInstall(waits)) {
       // Built work that waits only for the install shows as a square, not as work in progress.
       throw new Error(
         'Waiting for the install is finished: use checklist --ready "words of the item".'
@@ -140,7 +162,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         ready: true
       })
     }
-    return mark(board, n, item, verb, {
+    const result = mark(board, n, item, verb, {
       progress,
       waits,
       after,
@@ -148,6 +170,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       clearAfter,
       proof: verb === 'done' ? arg('proof', false) : undefined
     })
+    return reply(result, waits || after ? 'Wait saved.' : '', waits)
   }
   if (id) {
     const t = board.areas.flatMap((a) => a.checks).find((x) => x.id === id)
@@ -168,7 +191,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     if (state !== 'doing' && state !== 'done' && state !== 'open') {
       throw new Error('Invalid state')
     }
-    return mark(board, n, t, state, {
+    const result = mark(board, n, t, state, {
       progress,
       waits,
       after,
@@ -176,19 +199,28 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       clearAfter,
       proof: state === 'done' ? arg('proof', false) : undefined
     })
+    return reply(result, waits || after ? 'Wait saved.' : '', waits)
   }
   if ((waits || after) && !arg('add', false)) {
-    if (onlyInstall(waits)) {
+    const target = find(arg('item'))
+    if (!target.ready && onlyInstall(waits)) {
       throw new Error(
         'Waiting for the install is finished: use checklist --ready "words of the item".'
       )
     }
-    const item = mark(board, n, find(arg('item')), waits ? 'doing' : 'open', {
-      progress,
-      waits,
-      after
-    })
-    return Object.assign(item, { waits: waits || undefined, after: after || undefined })
+    const item = mark(
+      board,
+      n,
+      target,
+      waits && !target.ready ? 'doing' : target.ready ? target.state : 'open',
+      {
+        progress,
+        waits,
+        after
+      }
+    )
+    Object.assign(item, { waits: waits || undefined, after: after || undefined })
+    return reply(item, 'Wait saved.', waits)
   }
   if (arg('release', false)) {
     return updates(board, arg)
@@ -243,7 +275,9 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     board.areas.push(area)
   }
   area.checks.push(item)
-  return state === 'doing' ? mark(board, n, item, 'doing', { progress }) : item
+  const result =
+    state === 'doing' ? mark(board, n, item, 'doing', { progress, waits, after }) : item
+  return reply(result, '', waits)
 }
 
 /**

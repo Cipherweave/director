@@ -4,7 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { createPortal } from 'react-dom'
 import type { AgentNode } from '@/../../shared/agent-map/types'
 import { called } from '@/../../shared/agent-map/names'
-import { rowMark, stepWords, timeWords } from '@/../../shared/agent-map/layers'
+import { RESUME_CHAT, rowMark, stepWords, timeWords } from '@/../../shared/agent-map/layers'
 
 export type Over = {
   id?: string
@@ -24,7 +24,7 @@ function says(n: AgentNode) {
   if (n.waitsFor) return n.waitsFor
   if (mark === 'paused') return 'Paused.'
   if (mark === 'done') return 'Finished.'
-  if (mark === 'asks') return 'Waiting for your answer.'
+  if (mark === 'asks') return line.startsWith(RESUME_CHAT) ? line : 'Waiting for your answer.'
   if (mark === 'failed') return line || 'Stopped with a problem.'
   const step = stepWords(n)
   if (step) return step.line + '.'

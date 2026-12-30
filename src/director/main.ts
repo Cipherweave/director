@@ -99,8 +99,25 @@ async function start() {
   deck.bind(desk)
   life.follow(win, () => desk.list.map((e) => e.view), desk.save)
   const releaseSocket = openSocketAddress()
-  const execute: Execute = async (args, token) =>
-    args[0] === '--director-hook' ? signal(token, args[1]) : desk.execute(args, token)
+  const execute: Execute = async (args, token) => {
+    if (args[0] === '--director-hook') {
+      if (args[2] === 'finish') {
+        let answer: unknown
+        try {
+          answer = await desk.execute(args, token)
+        } finally {
+          // Claude already sends the observation in its asynchronous hook.
+          if (!answer && JSON.parse(args[1])?.turn_id) signal(token, args[1])
+        }
+        return answer
+      }
+      signal(token, args[1])
+      if (args[2] !== 'rows') {
+        return
+      }
+    }
+    return desk.execute(args, token)
+  }
   const server = serve(socket, execute)
   // Chats in Ubuntu send the same calls through their program's owner (hook-relay.ts).
   setRelayHandler(execute)

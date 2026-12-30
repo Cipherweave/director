@@ -26,14 +26,24 @@ it('writes when a block starts and, when it ends, the function that blocked the 
   blockOnPurpose(1500)
   await wait(600)
   stop()
-  const lines = readFileSync(log, 'utf8').trim().split('\n')
-  expect(lines).toHaveLength(2)
-  expect(lines[0]).toMatch(/ stall: main process blocked for 1\d\d\d ms so far, still blocked \| /)
-  expect(lines[1]).toMatch(/ stall: main process blocked 1[45]\d\d ms in blockOnPurpose /)
+  const logLines = readFileSync(log, 'utf8').trim().split('\n')
+  // A loaded worker can report progress too. Check the start and end of the deliberate block.
+  const ended = logLines.findIndex((line) => / blocked \d+ ms in blockOnPurpose /.test(line))
+  const started = logLines
+    .slice(0, ended)
+    .findLast((line) => / ms so far, still blocked /.test(line))
+  const lines = [started ?? '', logLines[ended] ?? '']
+  expect(lines[0], logLines.join('\n')).toMatch(
+    / stall: main process blocked for \d+ ms so far, still blocked \| /
+  )
+  expect(lines[1], logLines.join('\n')).toMatch(
+    / stall: main process blocked \d+ ms in blockOnPurpose /
+  )
+  expect(Number(lines[1].match(/ blocked (\d+) ms/)?.[1])).toBeGreaterThanOrEqual(1400)
   // What tells memory fetched back from the disk from a full computer.
   for (const line of lines) {
     expect(line).toMatch(
-      / \| own memory in RAM \d+ MB \(before \d+ MB, least \d+ MB\) \| all processors \d+ % busy \| watcher late by \d+\.\d s \| /
+      / \| own memory in RAM \d+ MB \(before \d+ MB, least \d+ MB\) \| all processors \d+ % busy \| memory pages brought in \d+, from the drive (?:\d+|not known) \| drive [^|]+ \| watcher late by \d+\.\d s \| /
     )
     const [, now, before, least] = line
       .match(/RAM (\d+) MB \(before (\d+) MB, least (\d+)/)!
@@ -42,6 +52,35 @@ it('writes when a block starts and, when it ends, the function that blocked the 
     expect(least).toBeLessThanOrEqual(Math.min(now, before))
   }
 }, 10000)
+
+it('says how many memory pages a standstill brought in and how long the drive took to answer', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'stall-'))
+  const log = join(dir, 'signals.log')
+  const stop = watchStalls(log)
+  await wait(1500)
+  blockOnPurpose(1500)
+  await wait(1500)
+  const end = Date.now() + 1500
+  // Memory nobody had yet: each part is brought in when it is first written to.
+  const kept: Buffer[] = []
+  while (Date.now() < end) {
+    if (kept.length < 24) kept.push(Buffer.alloc(4 << 20, 1))
+  }
+  await wait(600)
+  stop()
+  const ended = readFileSync(log, 'utf8')
+    .split('\n')
+    .filter((line) => / blocked \d+ ms in /.test(line))
+  expect(ended).toHaveLength(2)
+  const pages = ended.map((line) => {
+    // The drive is asked once, when the standstill is first seen; by its end the answer is there.
+    expect(line).toMatch(/ \| drive answered in \d+\.\d s \| /)
+    return Number(
+      line.match(/ \| memory pages brought in (\d+), from the drive (\d+|not known) \| /)![1]
+    )
+  })
+  expect(pages[1]).toBeGreaterThan(pages[0] + 20)
+}, 12000)
 
 it('says all the jobs a standstill was made of, each with its own time, and what was none of them', async () => {
   dir = mkdtempSync(join(tmpdir(), 'stall-'))

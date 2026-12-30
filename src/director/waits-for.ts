@@ -3,7 +3,7 @@
 import { boardIndex, boardNow, readBoardFacts } from './board-index'
 import { atWork, isCommand, itemOwner } from './item-state'
 import { called, taskWord } from '../shared/agent-map/names'
-import { waitFor } from './wait-for'
+import { asksOnly, waitFor } from './wait-for'
 import { againText } from './reload-wait'
 import type { Board, Chat } from './shared'
 
@@ -14,15 +14,19 @@ const LONG = 10000
 const NAME = 16
 const who = (name: string, others = 'another agent') => (name.length <= NAME ? name : others)
 
-const turn = (step: string) => ({
-  short: 'Waits for its turn',
-  why: `Waiting for a turn: ${step}`
+const clock = (at: number) =>
+  new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+
+/** A heavy command that does not fit into the free memory yet. */
+const memory = ({ name, since }: NonNullable<Chat['step']>) => ({
+  short: 'Waits for memory',
+  why: `Waits for free memory: ${name}${since ? `, since ${clock(since)}` : ''}`
 })
 
 /** A start that has no room yet. */
 function start(n: Chat): Waits {
-  const memory = /\bmemory\b/i.test(n.line)
-  return { short: memory ? 'Waits for memory' : 'Waits for its turn', why: n.line }
+  const short = /\bmemory\b/i.test(n.line)
+  return { short: short ? 'Waits for memory' : 'Waits for its turn', why: n.line }
 }
 
 /** The rows it is on, when every one of them waits: with one it can go on with, it does not wait. */
@@ -49,13 +53,16 @@ function row(board: Board, n: Chat): Waits | undefined {
   const head = /^([^:]{1,48}):/.exec(c.waits)?.[1].trim()
   const called = head?.toLowerCase()
   const agent = called === 'director' || index.active.some((x) => x.name.toLowerCase() === called)
+  const asks = asksOnly(board, c)
   const short =
     kind === 'person'
-      ? 'Waits for you'
+      ? asks
+        ? 'Asks you'
+        : 'Waits for you'
       : head && (agent || kind === 'agent')
-        ? `Waits for ${who(head)}`
+        ? `${asks ? 'Asks' : 'Waits for'} ${who(head)}`
         : 'Waiting'
-  return { short, why: `Waits: ${c.waits}` }
+  return { short, why: `${asks ? 'Asks' : 'Waits'}: ${c.waits}` }
 }
 
 /** Commands of its own that go on: only a wait among them says what for, a test says itself. */
@@ -115,12 +122,12 @@ export function waitsFor(board: Board, n: Chat): Waits | undefined {
     if (n.state === 'Working') {
       // Its turn is open, but all it does is sit in a command that waits.
       const step = waitStep(n) ?? n.waitStep
+      if (n.step?.waiting && step?.turn) {
+        return memory(n.step)
+      }
       const now = boardNow(board)
       if (!step || now - (step.at ?? now) < LONG) {
         return
-      }
-      if (n.step?.waiting && step.turn) {
-        return turn(n.step.name)
       }
       return step.waits ? { short: 'Waiting', why: `Waits in a command: ${step.text}` } : undefined
     }
@@ -128,7 +135,7 @@ export function waitsFor(board: Board, n: Chat): Waits | undefined {
       return
     }
     if (n.step) {
-      return n.step.waiting ? turn(n.step.name) : undefined
+      return n.step.waiting ? memory(n.step) : undefined
     }
     const helpers = own.filter((c) => !isCommand(c) && atWork(board, c.id))
     if (helpers.length) {

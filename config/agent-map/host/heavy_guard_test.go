@@ -15,6 +15,8 @@ import (
 
 // The guard of a running step on a clock of its own: seconds pass there, but not here. The queue and its files are real.
 
+func in(gbs float64) uint64 { return uint64(gbs * float64(gib)) }
+
 // followed puts a running step in the queue of dir and follows it. It gives back when it was ended;
 // left is called as soon as it is out of the queue.
 func followed(t *testing.T, dir string, place int64, memory func() uint64, left func()) *time.Time {
@@ -378,16 +380,6 @@ func TestFilesOfUbuntuEndNoStepOnALateNumber(t *testing.T) {
 				t.Errorf("%.0f GB of files: ended after %s", files, ended.Sub(begun))
 			}
 		})
-	}
-}
-
-// A new step does not start on an old number.
-func TestASilentWindowsIsNoRoom(t *testing.T) {
-	for ago, want := range map[time.Duration]bool{0: true, 3 * time.Second: true, 10 * time.Second: false, -time.Hour: false} {
-		r := room{free: 5 * gib, total: 11 * gib, windows: &said{free: 6 * gib, at: time.Now().Add(-ago)}}
-		if r.carries(gib) != want {
-			t.Errorf("a number of %s ago: room is %v", ago, !want)
-		}
 	}
 }
 

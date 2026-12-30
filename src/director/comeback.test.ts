@@ -9,6 +9,13 @@ import { rooms } from './room-state'
 import { rest } from './setup'
 import type { View } from './shared'
 import { rowTime, totalTime } from '../shared/agent-map/layers'
+import { renderToStaticMarkup } from 'react-dom/server'
+import { createElement } from 'react'
+import { Rows } from '../../design/agent-map/Rows'
+import { mapBoard } from './board'
+import { Condition } from './Condition'
+import { programScreen } from './program-screen'
+import { asks, box } from './resume-question-fixture'
 
 beforeEach(() => {
   vi.useFakeTimers()
@@ -494,4 +501,99 @@ it('the time on a row goes on after a pause and a reopening, and starts at zero 
   expect(rowTime(director, Date.now())).toBe(0)
   expect(totalTime(director, Date.now())).toBeGreaterThanOrEqual(9_000_000)
   expect(rowTime(garden, now)).toBe(5_000_000)
+})
+
+it('shows the old chat question on the map only when the choice of the app changes nothing', async () => {
+  const view = reopened([node('Director', null)])
+  await start([view], undefined, 'before-update')
+  await vi.advanceTimersByTimeAsync(100)
+  const [{ receive, resume, prompt }] = fake.starts
+  expect([resume, prompt]).toEqual(['chat-director', ''])
+  const keys = vi.fn()
+  const besideChat = () =>
+    renderToStaticMarkup(
+      createElement(Condition, {
+        node: by(view, 'Director'),
+        quiet: false,
+        opening: false,
+        open: () => {}
+      })
+    )
+  const guard = programScreen(
+    prompt,
+    receive,
+    keys,
+    () => false,
+    () => {},
+    'claude'
+  )
+  const show = async (screen: string) => {
+    guard.feed(Buffer.from(`\x1b[2J\x1b[H${screen}`))
+    await vi.advanceTimersByTimeAsync(3100)
+  }
+  const row = () =>
+    renderToStaticMarkup(
+      createElement(Rows, {
+        nodes: mapBoard(view.board, Date.now()).nodes,
+        selected: 'Director',
+        now: Date.now(),
+        select: () => {}
+      })
+    )
+  try {
+    await show('Opening the saved chat')
+    await show('\x1b[22;1H✻ Restoring… · esc to interrupt')
+    expect(row()).toContain('data-mark="working"')
+    await show(asks())
+    await vi.advanceTimersByTimeAsync(120000)
+    expect(row()).toContain('Waiting for you')
+    expect(row()).toContain('>Resume chat?</span>')
+    expect(row()).toContain('from a summary, or in full')
+    expect(besideChat()).toContain('from a summary, or in full')
+    expect(keys.mock.calls).toEqual([[{ data: '2' }]])
+    expect(fake.asked).toEqual([])
+    guard.send({ action: 'input', text: '\r' })
+    await show(box())
+    expect(row()).not.toContain('Waiting for you')
+    expect(row()).not.toContain('Resume chat?')
+    expect(besideChat()).not.toContain('Resume chat?')
+    expect(row()).toContain('data-state="Idle"')
+    expect(keys.mock.calls).toEqual([[{ data: '2' }], [{ data: '\r' }]])
+  } finally {
+    guard.close()
+  }
+})
+
+it.each(['old', 'same', undefined])(
+  'continues only interrupted chats on build change from %s',
+  async (before) => {
+    fake.have = ['claude', 'codex']
+    const view = reopened([
+      node('Director', null, { state: 'Working' }),
+      node('Garden', 'Director', { state: 'Working' }),
+      node('Pond', 'Director', { state: 'Working', agent: 'codex' }),
+      node('Shed', 'Director'),
+      node('Cellar', 'Director', { state: 'Paused', held: true, cut: true })
+    ])
+    const { done, tabs } = await start([view], undefined, before)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(await done).toBe(4)
+    expect(resume(by(view, 'Cellar'), tabs[0].host)).toBe(true)
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(fake.starts.map(({ id, continueTurn }) => [id, !!continueTurn])).toEqual([
+      ['Director', before === 'old'],
+      ['Garden', before === 'old'],
+      ['Pond', before === 'old'],
+      ['Shed', false],
+      ['Cellar', false]
+    ])
+  }
+)
+
+it('opens an explicitly paused Director without continuing its turn after an update', async () => {
+  const view = reopened([node('Director', null, { state: 'Paused', held: true, cut: true })])
+  const { done } = await start([view], undefined, 'old')
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(await done).toBe(1)
+  expect(fake.starts[0].continueTurn).toBeFalsy()
 })

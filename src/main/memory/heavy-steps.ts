@@ -9,13 +9,21 @@ export type Heavy = {
   name?: string
   /** The fingerprint of the chat that started it. A host from before does not say it. */
   owner?: string
+  /** When it was asked for, in milliseconds. */
+  since?: number
 }
 /** A name may hold anything: line breaks and marks nobody sees are left out. */
 const ODD = /[\p{C}\p{Zl}\p{Zp}"]/gu
 const plainName = (s: string) => s.replace(ODD, '').slice(0, 60)
 let last: { at: number; rows: Heavy[] } | undefined
 
-export type OwnedStep = { id: string; name: string; owner: string; waiting: boolean }
+export type OwnedStep = {
+  id: string
+  name: string
+  owner: string
+  waiting: boolean
+  since?: number
+}
 /** Those of a known chat, from every host's newest list: Windows and Ubuntu have a queue each. */
 const owned = new Map<string, OwnedStep & { at: number; hosts: Set<number> }>()
 /** Hosts speak every two seconds. One that is gone keeps nothing running for longer than this. */
@@ -23,11 +31,20 @@ const SILENT = 12000
 
 function noteOwned(rows: Heavy[], now: number, host: number) {
   const here = new Set<string>()
-  for (const { id, name, owner, waiting } of rows) {
+  for (const { id, name, owner, waiting, since } of rows) {
     if (typeof id === 'string' && typeof name === 'string' && typeof owner === 'string' && owner) {
       const hosts = (owned.get(id)?.hosts ?? new Set()).add(host)
       here.add(id)
-      owned.set(id, { id, name: plainName(name), owner, waiting: !!waiting, at: now, hosts })
+      const from = Number.isSafeInteger(since) ? { since } : {}
+      owned.set(id, {
+        id,
+        name: plainName(name),
+        owner,
+        waiting: !!waiting,
+        ...from,
+        at: now,
+        hosts
+      })
     }
   }
   for (const [id, step] of owned) {
