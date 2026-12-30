@@ -48,7 +48,7 @@ Each manager has its own section. Each row shows its sign and name. A started it
 
 **Terminal** and **Chat** show the same conversation. Terminal is the real program. Chat is easier to read.
 
-**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over messages they received, their own older answers, the program’s summary, and recent conversation, up to about 200,000 characters. It waits for the agent’s own helpers and for a build or test the agent runs through Director’s `heavy` command. Other background commands end with the old session. Director reports how much history did not fit.
+**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over messages they received, their own older answers, the program’s summary, and recent conversation, up to about 200,000 characters. What does not fit stays in the saved chats, whose files are named to the new session, so that it can look things up there. It waits for the agent’s own helpers and for a build or test the agent runs through Director’s `heavy` command. Other background commands end with the old session. Director reports how much history did not fit.
 
 After a Director update interrupts a working chat, Claude continues on its own. Director sends Codex a note so it can continue, unless it was waiting for your answer. Chats stopped with Esc or Pause stay stopped. After a restart, Director opens long saved Claude chats in full. If Claude still needs an answer, **Resume chat?** appears on the map and beside the chat. When Director reopens, a resting chat gets a note if Director knows which of its background commands ended.
 

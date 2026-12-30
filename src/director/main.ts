@@ -1,7 +1,7 @@
 import { startedFree } from './own-start'
 import { watchStarts } from './slow-start'
 import { jobs } from './job-marks'
-import { operation, watchStalls } from './stall-watch'
+import { operation, watchStalls, windowState } from './stall-watch'
 import { audit, configureSignals, critical, failure } from './signals'
 import { watchWindow } from './window-watch'
 import { watchMemory } from './window-memory'
@@ -88,6 +88,9 @@ async function start() {
   view.unknownTheme = nativeTheme.themeSource === 'dark'
   const win = desktop(view)
   watchWindow(win.webContents, audit)
+  windowState(win.isMinimized() ? 'minimised' : 'open')
+  win.on('minimize', () => windowState('minimised'))
+  win.on('restore', () => windowState('open'))
   watchMemory(win.webContents, audit)
   let exiting = false
   app.on('window-all-closed', () => {})

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
 import { job, jobs } from './job-marks'
-import { bare, safe, STEADY, watchStalls } from './stall-watch'
+import { bare, FALL, safe, STEADY, watchStalls, windowState } from './stall-watch'
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 let dir = ''
@@ -17,10 +17,21 @@ function blockOnPurpose(ms: number) {
   }
 }
 
+it('knows when the memory of the app was emptied, and not when it only shrinks a little', () => {
+  const fallOf = new Function(`${FALL}\nreturn fallOf`)() as (had: number, now: number) => boolean
+  const mb = 1048576
+  expect(fallOf(250 * mb, 12 * mb)).toBe(true)
+  expect(fallOf(600 * mb, 290 * mb)).toBe(true)
+  expect(fallOf(250 * mb, 180 * mb)).toBe(false)
+  expect(fallOf(90 * mb, 10 * mb)).toBe(false)
+  expect(fallOf(12 * mb, 250 * mb)).toBe(false)
+})
+
 it('writes when a block starts and, when it ends, the function that blocked the main thread', async () => {
   dir = mkdtempSync(join(tmpdir(), 'stall-'))
   const log = join(dir, 'signals.log')
   const stop = watchStalls(log)
+  windowState('minimised')
   await wait(1500)
   expect(existsSync(log)).toBe(false)
   blockOnPurpose(1500)
@@ -43,7 +54,7 @@ it('writes when a block starts and, when it ends, the function that blocked the 
   // What tells memory fetched back from the disk from a full computer.
   for (const line of lines) {
     expect(line).toMatch(
-      / \| own memory in RAM \d+ MB \(before \d+ MB, least \d+ MB\) \| all processors \d+ % busy \| memory pages brought in \d+, from the drive (?:\d+|not known) \| drive [^|]+ \| watcher late by \d+\.\d s \| /
+      / \| own memory in RAM \d+ MB \(before \d+ MB, least \d+ MB\) \| all processors \d+ % busy \| memory pages brought in \d+, from the drive (?:\d+|not known) \| drive [^|]+ \| watcher late by \d+\.\d s \| window minimised \| /
     )
     const [, now, before, least] = line
       .match(/RAM (\d+) MB \(before (\d+) MB, least (\d+)/)!
