@@ -50,7 +50,7 @@ const FOR = String.raw`(?:wait|waits|waiting|until|when|once)`
 const WORDS: [string, RegExp][] = [
   ['Waiting', new RegExp(String.raw`\b${FOR}\b`, 'i')],
   ['Watching', /\b(?:watch|watches|watching|watcher|warn|monitor|monitoring|follow|observe)\b/i],
-  ['Testing', /\b(?:test|tests|tested|testing|check|checks|checking|recheck|verify)\b/i],
+  ['Testing', /\b(?:test|tests|tested|testing)\b/i],
   ['Building', /\b(?:build|builds|building|rebuild|compile|package)\b/i]
 ]
 const COMMANDS: [string, RegExp][] = [

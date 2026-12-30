@@ -12,6 +12,10 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
     'write write write write',
     'No file: it writes text to the screen it keeps in memory.'
   ],
+  'src/director/app-end.ts': [
+    'appendFile',
+    'Once, right before the app ends: its saved state cannot be read. Without waiting the line is lost.'
+  ],
   'src/director/at-close.ts': [
     'rename writeFile',
     'Once, as the app closes: who was at work, for whoever writes to them afterwards.'
@@ -62,6 +66,10 @@ const ALLOWED: Record<string, [calls: string, why: string]> = {
   'src/director/setup.ts': [
     'lstat readFile realpath realpath realpath stat stat',
     'First start, and the person chooses a folder on this computer.'
+  ],
+  'src/director/signals.ts': [
+    'appendFile rename stat',
+    'The same moment, only for a fault that ends the app. Every other line is written without waiting.'
   ],
   'src/director/socket-path.ts': [
     'mkdtemp rm rmdir writeFile',

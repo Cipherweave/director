@@ -95,6 +95,29 @@ describe('every state of an agent against every state of an item', () => {
   })
 })
 
+it('keeps change replies short even when the row lists 100 former helpers', () => {
+  const given = Array.from({ length: 100 }, (_, i) => `former-helper-${i}`)
+  const people = Object.fromEntries(given.map((id) => [id, { on: false, name: id }]))
+  const row = item('Audit', { given, people })
+  const { m, run } = setup({}, [row])
+
+  const result = JSON.stringify(run(m, '--doing Audit --progress "Checking"'))
+  expect(result.length).toBeLessThan(1000)
+  expect(JSON.parse(result)).toMatchObject({
+    id: 'Audit',
+    text: 'Audit',
+    state: 'doing',
+    revision: row.revision,
+    started: expect.any(Number),
+    progress: 'Checking'
+  })
+  expect(JSON.parse(result)).not.toHaveProperty('given')
+  expect(JSON.parse(result)).not.toHaveProperty('people')
+  expect(run(m, '--json')).toMatchObject([{ checks: [{ given, people }] }])
+  expect(row.given).toBe(given)
+  expect(row.people).toBe(people)
+})
+
 describe('marking by words', () => {
   const list = [
     item('Late quotes never replace newer ones'),

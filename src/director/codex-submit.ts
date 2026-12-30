@@ -92,7 +92,7 @@ export function codexSubmission(
   parser: Screen,
   write: (frame: object) => void,
   allowed: () => boolean,
-  report: (state: 'sending' | 'unsent', reason: string) => void,
+  report: (state: 'sending' | 'unsent', reason: string, touched?: boolean) => void,
   record: (reason: string) => void,
   entered: () => void
 ) {
@@ -156,7 +156,7 @@ export function codexSubmission(
     if (touched || waiting) {
       restore()
     }
-    report('unsent', reason)
+    report('unsent', reason, draft.touched)
     takeSize()
   }
   function arm() {

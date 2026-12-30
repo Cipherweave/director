@@ -1,4 +1,5 @@
 // The person continues one chat. At app startup, comeback.ts brings back saved chats.
+import { critical } from './signals'
 import { statSync } from 'node:fs'
 import { stripVTControlCharacters } from 'node:util'
 import type { Chat, Stored } from './shared'
@@ -91,6 +92,7 @@ export function wake(list: Chat[], host: Host, update: () => void, continueTurn 
     try {
       count += resume(n, host, continueTurn) ? 1 : 0
     } catch (err) {
+      critical('chat resume', 'resume', err)
       const line = err instanceof Error ? err.message : 'Could not continue.'
       Object.assign(n, { state: 'Paused', line, coming: undefined })
     }

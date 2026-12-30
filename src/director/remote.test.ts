@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { X509Certificate, generateKeyPairSync, createPublicKey } from 'node:crypto'
@@ -17,7 +17,7 @@ import { remoteHost } from './remote-host'
 import { listAddresses } from './remote-state'
 import { failure } from './signals'
 import { fileWork } from './file-writer'
-import { guestStore, hostStore } from './remote-store'
+import { guestStore, hostStore, read } from './remote-store'
 import { remoteGuest } from './remote-guest'
 import { cleanCommand, cleanView, refusal } from './remote-rules'
 import * as wire from './remote-wire'
@@ -139,7 +139,7 @@ describe('the link and the frames', () => {
 })
 describe('what a guest may send and get', () => {
   it('lets a viewer look and a controller work, and nothing else', () => {
-    for (const action of ['history', 'sample', 'limits', 'attach']) {
+    for (const action of ['history', 'sample', 'breakdown', 'limits', 'attach']) {
       expect(refusal(action, 'view')).toBe('')
     }
     for (const action of ['send', 'input', 'manager', 'reload', 'stop', 'attachment']) {
@@ -262,6 +262,25 @@ describe('what is kept on disk', () => {
     expect(readFileSync(join(dir.root, 'remote-guest.json'), 'utf8')).not.toContain('secret')
   })
 })
+it('records a damaged remote state file without copying its contents or filename', async () => {
+  const before = dir.root
+  dir.root = mkdtempSync(join(tmpdir(), 'remote-damage-'))
+  try {
+    const name = 'private-device-name.json'
+    const log = join(dir.root, 'signals.log')
+    expect(read(name)).toEqual({})
+    expect(existsSync(log)).toBe(false)
+    writeFileSync(join(dir.root, name), '{"private chat": broken')
+    expect(read(name)).toEqual({})
+    await fileWork(log, async () => {})
+    expect(readFileSync(log, 'utf8')).toMatch(
+      /^\S+ critical: remote state damaged \| remote-store \| count 1 \| SyntaxError\n$/
+    )
+  } finally {
+    dir.root = before
+  }
+})
+
 describe('on a Windows computer', () => {
   it('offers the real IPv4 addresses out of a Windows list of network cards', () => {
     // The shapes Windows reports: WSL and Hyper-V switches, a VPN, IPv6 with and without a scope,
@@ -365,14 +384,15 @@ describe('on a Windows computer', () => {
         code: 'EADDRNOTAVAIL'
       }
     )
-    failure('shareStart\nforged', failed)
-    failure('view', 'a plain text')
+    failure('shareStart\nforged', failed, 'main')
+    failure('view', 'a plain text', 'main')
     await fileWork(join(dir.root, 'signals.log'), async () => {})
-    const lines = readFileSync(join(dir.root, 'signals.log'), 'utf8').trim().split('\n').slice(-2)
+    const lines = readFileSync(join(dir.root, 'signals.log'), 'utf8').trim().split('\n').slice(-3)
     expect(lines[0]).toMatch(
       /^\S+ command shareStart\?forged failed: Error EADDRNOTAVAIL: listen EADDRNOTAVAIL: address not available second line \| at .+remote\.test\.ts/
     )
-    expect(lines[1]).toMatch(/ command view failed: Error: a plain text \| at /)
+    expect(lines[1]).toMatch(/critical: command failed \| main \| count 1 \| Error EADDRNOTAVAIL$/)
+    expect(lines[2]).toMatch(/ command view failed: Error: a plain text \| at /)
   })
 })
 describe('host and guest over TLS', () => {

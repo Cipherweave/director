@@ -1,10 +1,20 @@
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { useRef, useState, useLayoutEffect, type CSSProperties } from 'react'
+import {
+  useRef,
+  useState,
+  useLayoutEffect,
+  useCallback,
+  useEffect,
+  useId,
+  type CSSProperties
+} from 'react'
+import { ChevronRight } from 'lucide-react'
 import type { View } from './shared'
 import type { Limit } from '../shared/agent-map/resources'
 import { Logo } from './Conversation'
-const arc = 'M3.5 42A36.5 36.5 0 0 1 76.5 42',
-  len = Math.PI * 36.5
+import type { Metric, Part } from '../shared/agent-map/shares'
+import { arc, len, ShareArc } from './ShareArc'
+import { SharePopover, useMeterShares } from './MeterShares'
 function color(c: string) {
   return { '--c': `var(--${c})` } as CSSProperties
 }
@@ -16,7 +26,9 @@ export function Gauge({
   history,
   activity,
   more,
-  retry
+  retry,
+  metric,
+  computer
 }: {
   name: string
   value?: number
@@ -26,6 +38,8 @@ export function Gauge({
   history?: { at: number; v?: number }[]
   more?: string
   retry?: () => void
+  metric?: Metric
+  computer?: string
 }) {
   const svg = useRef<SVGSVGElement>(null)
   const [width, size] = useState(130)
@@ -38,7 +52,39 @@ export function Gauge({
     observer.observe(el)
     return () => observer.disconnect()
   }, [])
-  const v = value ?? 0
+  const shares = useMeterShares(metric, computer)
+  const ring = useRef<HTMLDivElement>(null)
+  const id = useId()
+  const keyboard = useRef(false)
+  const close = useCallback(() => shares.expand(false), [shares.expand])
+  useEffect(() => {
+    if (!shares.open) return
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      if (document.getElementById(id)?.contains(document.activeElement)) ring.current?.focus()
+      close()
+    }
+    document.addEventListener('keydown', escape)
+    return () => document.removeEventListener('keydown', escape)
+  }, [shares.open, close, id])
+  useEffect(() => {
+    if (!shares.active) return
+    const outside = (event: PointerEvent) => {
+      if (!ring.current?.contains(event.target as Node)) shares.tap(false)
+    }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [shares.active, shares.tap])
+  const split = (shares.active || shares.open) && shares.parts.length > 0
+  const display = split ? shares.percent : value
+  const v = display ?? 0
+  const hue = v >= 90 ? 'max' : v >= 75 ? 'hi' : 'ok'
+  function press(part: Part, fromKeyboard = false) {
+    if (part.kind !== 'director') return
+    keyboard.current = fromKeyboard
+    shares.expand(!shares.open)
+  }
   const bars = history?.slice(-Math.max(1, Math.floor((width + 2) / 5)) - 1)
   const scale = activity ? Math.max(1, ...(bars ?? []).map((p) => p.v ?? 0)) : 100
   const rate = bars?.at(-1)?.v
@@ -47,10 +93,78 @@ export function Gauge({
     <div
       className="sys-t"
       role="group"
-      title={[info, reading, more].filter(Boolean).join(' · ')}
-      style={color(v >= 90 ? 'max' : v >= 75 ? 'hi' : 'ok')}
+      title={shares.active ? undefined : [info, reading, more].filter(Boolean).join(' · ')}
+      style={color(hue)}
     >
-      <div className="sys-g">
+      <div
+        ref={ring}
+        className="sys-g"
+        tabIndex={metric ? 0 : undefined}
+        role={metric ? 'button' : undefined}
+        aria-label={
+          metric
+            ? `${name}, ${display == null ? 'reading unavailable' : `${Math.round(v)}% used`}. Resource breakdown`
+            : undefined
+        }
+        aria-describedby={metric ? `${id}-detail` : undefined}
+        aria-expanded={metric ? shares.open || shares.active : undefined}
+        aria-controls={shares.open ? id : undefined}
+        aria-description={
+          shares.parts.length
+            ? shares.director
+              ? 'Use the arrow keys to read each share. Press Enter on Director to see its breakdown.'
+              : 'Use the arrow keys to read each share.'
+            : undefined
+        }
+        onPointerEnter={(event) => {
+          if (metric && event.pointerType !== 'touch') shares.point(true)
+        }}
+        onPointerLeave={() => {
+          shares.point(false)
+          shares.mark(undefined)
+        }}
+        onPointerDown={(event) => {
+          if (metric && event.pointerType === 'touch') shares.tap(true)
+        }}
+        onFocus={(event) => {
+          if (metric && event.currentTarget.matches(':focus-visible')) shares.focus(true)
+        }}
+        onBlur={() => {
+          shares.focus(false)
+          shares.tap(false)
+          shares.mark(undefined)
+        }}
+        onKeyDown={(event) => {
+          if (!metric) return
+          const parts = shares.parts
+          const index = parts.findIndex((part) => part.key === shares.marked)
+          const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+          if (step && parts.length) {
+            event.preventDefault()
+            shares.focus(true)
+            shares.mark(
+              parts[
+                index < 0
+                  ? step > 0
+                    ? 0
+                    : parts.length - 1
+                  : (index + step + parts.length) % parts.length
+              ].key
+            )
+          }
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault()
+            shares.focus(true)
+            const part = shares.selected ?? shares.director
+            if (part) press(part, true)
+          }
+          if (event.key === 'Escape' && !shares.open) {
+            shares.focus(false)
+            shares.tap(false)
+            shares.mark(undefined)
+          }
+        }}
+      >
         <svg viewBox="0 0 80 46" aria-hidden="true">
           {[
             [0, 75],
@@ -64,20 +178,58 @@ export function Gauge({
               strokeDasharray={`0 ${(a / 100) * len + (a ? 1 : 0)} ${((b - a) / 100) * len - (a ? 1 : 0) - (b < 100 ? 1 : 0)} 999`}
             />
           ))}
-          <path className="fl" d={arc} strokeDasharray={`${(v / 100) * len} 999`} />
+          {split ? (
+            <ShareArc
+              parts={shares.parts}
+              active={shares.marked ?? (shares.open ? shares.director?.key : undefined)}
+              mark={(part) => shares.mark(part?.key)}
+              press={press}
+            />
+          ) : (
+            <path className="fl" d={arc} strokeDasharray={`${(v / 100) * len} 999`} />
+          )}
         </svg>
         <b>
-          {value == null ? '…' : Math.round(v)}
-          {value != null && <i>%</i>}
+          {display == null ? '…' : Math.round(v)}
+          {display != null && <i>%</i>}
         </b>
       </div>
+      {shares.open && (
+        <SharePopover
+          id={id}
+          anchor={ring}
+          part={shares.director}
+          name={name.toLowerCase()}
+          hue={hue}
+          keyboard={keyboard.current}
+          close={close}
+        />
+      )}
       <div className="sys-d">
         <p>
           <b>{name}</b>
           <em>{v >= 90 ? 'Almost full' : v >= 75 ? 'High' : ''}</em>
         </p>
         <p>
-          <small>{value == null && retry ? <button onClick={retry}>Retry</button> : extra}</small>
+          <small
+            id={`${id}-detail`}
+            className="share-detail"
+            data-detail={!!(shares.active && shares.detail)}
+            aria-live="polite"
+          >
+            {shares.active && shares.detail ? (
+              <>
+                {shares.detail}
+                {shares.selected?.kind === 'director' && (
+                  <ChevronRight size={12} aria-hidden="true" />
+                )}
+              </>
+            ) : value == null && retry ? (
+              <button onClick={retry}>Retry</button>
+            ) : (
+              extra
+            )}
+          </small>
         </p>
         {bars ? (
           <svg

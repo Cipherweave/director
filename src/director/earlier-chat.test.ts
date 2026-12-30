@@ -59,7 +59,9 @@ describe('the earlier chat for a reloaded one', () => {
     ])
     expect(text).toContain('SUMMARY: Mara owns the backup.')
     expect(text).toContain('The limit is 7,312 rows.')
-    expect(text).not.toMatch(/OUTPUT|Old answer/)
+    expect(text).toMatch(/## Your own older answers\n\n\[[^\n]+, You\]\n> Old answer\./)
+    expect(text.match(/Old answer/g)).toHaveLength(1)
+    expect(text).not.toContain('OUTPUT')
   })
   it('keeps what the person typed while the agent worked, and what another agent sent, apart', async () => {
     const queued = (prompt: string, kind: string, isMeta: boolean) =>
@@ -145,9 +147,9 @@ describe('the earlier chat for a reloaded one', () => {
     expect(words(e)).not.toContain('PRIVATE NOTE')
   })
   it('carries the words from before an earlier reload on, once', async () => {
-    const e = (await m.earlierChat(chat([typed('Second chat.')]), '/work', undefined, [
-      { who: 'person', text: 'First chat.', at: 1 }
-    ]))!
+    const e = (await m.earlierChat(chat([typed('Second chat.')]), '/work', undefined, {
+      asked: [{ who: 'person', text: 'First chat.', at: 1 }]
+    }))!
     expect(e.asked.map((t) => t.text)).toEqual(['First chat.', 'Second chat.'])
   })
   it('says how much is missing when it does not fit, and drops the oldest first', async () => {
@@ -160,6 +162,52 @@ describe('the earlier chat for a reloaded one', () => {
     expect(e.left.asked).toBeGreaterThan(0)
     expect(text).toContain(`${e.left.asked} older messages to you are not in here`)
     expect(e.asked.at(-1)!.text).toMatch(/^59 /)
+  })
+  it('keeps both ends of older answers when the middle does not fit', async () => {
+    const n = chat([
+      ...Array.from({ length: 8 }, (_, i) => says(`Answer ${i}: ${'x '.repeat(20_000)}`)),
+      claude('user', 'Summary.', { isCompactSummary: true }),
+      says('Recent answer.')
+    ])
+    const e = (await m.earlierChat(n, '/work'))!
+    const parts = m.written(e)
+    const text = parts.join('\n')
+    expect(text.match(/> Answer \d:/g)).toEqual([
+      '> Answer 0:',
+      '> Answer 1:',
+      '> Answer 6:',
+      '> Answer 7:'
+    ])
+    expect(text).toContain('4 of your older answers are not in here.')
+    expect(parts.every((part) => part.length <= m.PART)).toBe(true)
+  })
+  it('reads Codex event answers once when both transcript forms are present', async () => {
+    const n = chat(
+      [
+        JSON.stringify({
+          timestamp: at(),
+          type: 'event_msg',
+          payload: { type: 'agent_message', message: 'Event only.' }
+        }),
+        JSON.stringify({
+          timestamp: at(),
+          type: 'event_msg',
+          payload: { type: 'agent_message', message: 'Both forms.' }
+        }),
+        JSON.stringify({
+          timestamp: at(),
+          type: 'response_item',
+          payload: {
+            type: 'message',
+            role: 'assistant',
+            content: [{ type: 'output_text', text: 'Both forms.' }]
+          }
+        })
+      ],
+      'codex'
+    )
+    const e = (await m.earlierChat(n, '/work'))!
+    expect(e.since.map((t) => t.text)).toEqual(['Event only.', 'Both forms.'])
   })
   it('stays within its size for messages of empty lines too', async () => {
     const rows = Array.from({ length: 40 }, () => says(`a${'\n'.repeat(20_000)}b`))
@@ -231,15 +279,41 @@ describe('the earlier chat for a reloaded one', () => {
     expect(readFileSync(join(root, got.names[0]), 'utf8')).toContain('Hello')
     expect(statSync(join(root, got.names[0])).mode & 0o77).toBe(0)
     const next = { session: 'next', conversation: 'new' } as Chat
-    expect(await m.wordsBefore(root, next)).toEqual([])
+    expect(await m.wordsBefore(root, next)).toEqual({ asked: [] })
     await m.bindEarlier(root, 'next', 'new')
     expect(statSync(join(root, 'earlier-next.json')).mode & 0o77).toBe(0)
-    expect((await m.wordsBefore(root, next)).map((t) => t.text)).toEqual(['Hello'])
+    expect((await m.wordsBefore(root, next)).asked.map((t) => t.text)).toEqual(['Hello'])
     // After /clear the words of the old conversation stay behind.
-    expect(await m.wordsBefore(root, { ...next, conversation: 'cleared' })).toEqual([])
+    expect(await m.wordsBefore(root, { ...next, conversation: 'cleared' })).toEqual({ asked: [] })
     await m.dropEarlier(root, 'next')
     expect(readdirSync(root)).toEqual([])
-    expect(await m.wordsBefore(root, {} as Chat)).toEqual([])
+    expect(await m.wordsBefore(root, {} as Chat)).toEqual({ asked: [] })
+  })
+  it('brings the answers and the summary of the chat before the last reload along again', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'root-'))
+    const first = chat([
+      typed('Count the plums.'),
+      says('There are 3,909 plums.'),
+      claude('user', 'Plums were counted.', { isCompactSummary: true }),
+      says('The pears are next.')
+    ])
+    await m.writeEarlier((await m.earlierChat(first, '/work'))!, root, 'next', first, '/work')
+    await m.bindEarlier(root, 'next', 's')
+    const second = {
+      ...chat([typed('And the pears?'), says('There are 12 pears.')]),
+      session: 'next'
+    }
+    const text = words(
+      (await m.earlierChat(second, '/work', undefined, await m.wordsBefore(root, second)))!
+    )
+    // Each once, except what was typed since: that stands among the typed words too.
+    const times = (said: string) => text.split(said).length - 1
+    expect(
+      ['Count the plums.', 'There are 3,909 plums.', 'Plums were counted.'].map(times)
+    ).toEqual([1, 1, 1])
+    expect(['The pears are next.', 'And the pears?', 'There are 12 pears.'].map(times)).toEqual([
+      1, 2, 1
+    ])
   })
   it('gives a Codex chat the words themselves: it attaches no file', async () => {
     const root = mkdtempSync(join(tmpdir(), 'root-'))

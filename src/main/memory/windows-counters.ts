@@ -1,3 +1,4 @@
+import { windowsShareCounters } from './windows-shares'
 import type { Usage } from '../../shared/agent-map/resources'
 
 export function usage(free: number, total: number) {
@@ -44,7 +45,34 @@ $side=[powershell]::Create()
 }).AddArgument($nv)
 [void]$side.BeginInvoke()
 if($pc -or $gc){Start-Sleep -Milliseconds 1000}
-while ($null -ne [Console]::ReadLine()) {
+$sharesWorker=$null;$shareWork=$null
+$sharesScript=@'
+param($requestId,$metric,$total)
+$ErrorActionPreference='Stop'
+$disk=[IO.DriveInfo]::new('C')
+${windowsShareCounters}
+$reading=$null
+try{$reading=windowsShares $metric}catch{}
+[Console]::WriteLine((@{request=$requestId;reading=$reading}|ConvertTo-Json -Depth 5 -Compress))
+'@
+while ($null -ne ($request=[Console]::ReadLine())) {
+ if($request -match '^shares (\\d+) (memory|cpu|gpu|disk)$'){
+  $requestId=[int]$Matches[1];$metric=$Matches[2]
+  if($shareWork -and -not $shareWork.IsCompleted){
+   [Console]::WriteLine((@{request=$requestId;reading=$null}|ConvertTo-Json -Compress))
+   continue
+  }
+  try {
+   if(-not $sharesWorker){$sharesWorker=[powershell]::Create()}
+   if($shareWork){[void]$sharesWorker.EndInvoke($shareWork)}
+   $sharesWorker.Commands.Clear()
+   [void]$sharesWorker.AddScript($sharesScript).AddArgument($requestId).AddArgument($metric).AddArgument($total)
+   $shareWork=$sharesWorker.BeginInvoke()
+  } catch {
+   [Console]::WriteLine((@{request=$requestId;reading=$null}|ConvertTo-Json -Compress))
+  }
+  continue
+ }
  try {
  $nv.ask=$true
  $mem=Get-CimInstance Win32_PerfFormattedData_PerfOS_Memory

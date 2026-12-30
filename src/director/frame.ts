@@ -128,6 +128,8 @@ export type Event = {
   tasks?: number
   done?: boolean
   failure?: string
+  expectedEnd?: boolean
+  failureKind?: 'chat start' | 'chat resume'
   /** With a failure: the connection broke without a word, or the program was killed. */
   gone?: 'silent' | 'killed'
   question?: string

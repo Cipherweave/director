@@ -49,6 +49,10 @@ async function copies() {
 type Reading = { at: number; data?: number; tests?: number }
 let next = 0
 let change: string | undefined
+let cachedData: number | undefined
+export function measuredDirectorData() {
+  return cachedData === undefined ? undefined : { path: root, bytes: cachedData }
+}
 async function sample(at: number) {
   const path = join(root, 'sizes.json')
   const now: Reading = {
@@ -56,6 +60,7 @@ async function sample(at: number) {
     data: await size(root, { left: 10000 }).catch(() => undefined),
     tests: await copies().catch(() => undefined)
   }
+  cachedData = now.data
   const prior: Reading[] = await readFile(path, 'utf8')
     .then((s) => JSON.parse(s))
     .catch(() => [])

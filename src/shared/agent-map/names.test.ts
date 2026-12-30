@@ -14,6 +14,10 @@ describe('one quiet word for a command that runs on', () => {
     ['Background task', 'tail -n 20 -F shop.log', 'Watching'],
     ['Background task', 'npm run build', 'Building'],
     ['Background task', undefined, 'Running'],
+    // To check something is no test: what counts is the command.
+    ['Check the disk every ten minutes', 'while :; do df /; sleep 600; done', 'Waiting'],
+    ['Check the news', 'pgrep -af poll.sh; tail -n 5 poll.log', 'Running'],
+    ['Check the shop', 'npx vitest run', 'Testing'],
     // A word inside another one, or in a path, says nothing.
     ['Latest attest of the shop', undefined, 'Running'],
     ['Read ~/tests/notes.txt; cat it', 'cat ~/tests/notes.txt', 'Running']

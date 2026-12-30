@@ -67,9 +67,12 @@ beforeEach(() => {
   resets = Date.now() + 5 * 86400000
   asked.length = lines.length = 0
 })
-afterEach(() => {
+afterEach(async () => {
   limits.stop()
   vi.useRealTimers()
+  // The next test loads the writer anew: a write of this one that comes late would throw its file out.
+  const { fileWork } = await import('./file-writer')
+  await fileWork(join(root, 'limits.json'), async () => undefined)
 })
 
 it('an open agent that brought numbers: no check in eight quiet hours', async () => {

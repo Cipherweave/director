@@ -1,9 +1,10 @@
+import { operation } from './stall-watch'
 import { keepWorkingAtClose } from './at-close'
 import { job } from './job-marks'
 import { TERMINAL, termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
 import { turns } from './turns'
-import { audit } from './signals'
+import { audit, critical } from './signals'
 import { startup } from './startup'
 import { editSettings } from './settings-actions'
 import { choiceOf } from './model-choices'
@@ -62,7 +63,11 @@ export function workspace(
   const ended = clearing(state, () => list.map((e) => e.view), {
     update,
     saved: () => saver.saved(),
-    log: audit
+    log: (line) => {
+      audit(line)
+      if (!/^old rows: \d+ moved to a file, \d+ stay$/.test(line))
+        critical('state save', 'workspace')
+    }
   })
   const add = (v: View) => {
     v.settings = settings
@@ -83,7 +88,14 @@ export function workspace(
   const snapshot = () =>
     remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
   const feed = windowFeed(
-    (update) => win.webContents.send('view', update),
+    (update) => {
+      try {
+        win.webContents.send('view', update)
+      } catch (error) {
+        if (!closed && !win.isDestroyed()) critical('window send', 'workspace', error)
+        throw error
+      }
+    },
     () => picture.request()
   )
   const picture: ReturnType<typeof oneAtATime> = oneAtATime(
@@ -195,13 +207,17 @@ export function workspace(
       update()
     }
   })()
-  const interval = setInterval(() => {
-    for (const e of list) {
-      e.jobs.sweep()
-      e.host.wake()
-    }
-    void watchTeam().catch(() => undefined)
-  }, 2000)
+  const interval = setInterval(
+    () =>
+      operation('workspace timer', () => {
+        for (const e of list) {
+          e.jobs.sweep()
+          e.host.wake()
+        }
+        void watchTeam().catch(() => undefined)
+      }),
+    2000
+  )
   async function change(c: Command) {
     if (closed) {
       return
@@ -289,7 +305,10 @@ export function workspace(
     }
     update()
   }
-  const turn = turns(audit)
+  const turn = turns((line) => {
+    audit(line)
+    critical('command timeout', 'workspace')
+  })
   const setup = setupTabs({ list, win, preview, pick, act, next, add, update, current })
   /**
    * For a window that begins anew: it goes the same way as every other update. So the window itself,
@@ -333,7 +352,7 @@ export function workspace(
     if (TERMINAL.includes(c.action)) {
       return termAction(c, win, selected(), find(c.id ?? ''))
     }
-    if (['sample', 'models', 'limits', 'about', 'account', 'typing'].includes(c.action)) {
+    if (['sample', 'breakdown', 'models', 'limits', 'about', 'account', 'typing'].includes(c.action)) {
       return current().act(c)
     }
     const scoped = { ...c, run: c.run ?? id(current()) }

@@ -1,3 +1,4 @@
+import { hiddenLaunch } from './data-root'
 import { randomUUID } from 'node:crypto'
 import { shell } from 'electron'
 import type { Chat, Command, View } from './shared'
@@ -181,7 +182,7 @@ export function optimizer(view: View, host: ReturnType<typeof sessions>, update:
   async function settings(c: Command) {
     const plan = view.plan
     const last = plan?.after ?? plan?.readings[2]
-    if (process.platform !== 'win32' || !plan || plan.id !== c.id || !last) {
+    if (hiddenLaunch() || process.platform !== 'win32' || !plan || plan.id !== c.id || !last) {
       return
     }
     const options = suggestions(last)

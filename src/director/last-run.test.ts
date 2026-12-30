@@ -4,7 +4,8 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const log: string[] = []
-vi.mock('./signals', () => ({ audit: (line: string) => log.push(line) }))
+vi.mock('./signals', () => ({ audit: (line: string) => log.push(line), critical: vi.fn() }))
+import { critical } from './signals'
 import { lastRun, stateOf } from './last-run'
 import type { View } from './shared'
 
@@ -21,6 +22,7 @@ const start = (at: number, boot = T - 9e6) =>
 beforeEach(() => {
   vi.useFakeTimers()
   log.length = 0
+  vi.mocked(critical).mockClear()
   root = mkdtempSync(join(tmpdir(), 'last-run-'))
   crashes = join(root, 'crashes')
 })
@@ -61,7 +63,9 @@ describe('why the app ended', async () => {
     const next = start(T)
     await vi.advanceTimersByTimeAsync(0)
     await next.settled()
+    vi.mocked(critical).mockClear()
     expect(start(T + 60000).ending?.kind).toBe('crash')
+    expect(critical).toHaveBeenCalledExactlyOnceWith('main crash', 'last-run')
     // One of an earlier day explains nothing.
     utimesSync(dump, T / 1000 - 9000, T / 1000 - 9000)
     const again = start(T)
@@ -76,6 +80,8 @@ describe('why the app ended', async () => {
     run.closing('itself')
     const { ending } = start(T + 60000)
     expect([ending?.kind, ending?.text]).toEqual(['button', ''])
+    expect(log.at(-1)).toContain('last run ended')
+    expect(critical).not.toHaveBeenCalled()
   })
   it('says it when the app quit without being asked', async () => {
     await start(T).closing('itself')

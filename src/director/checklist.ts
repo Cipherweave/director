@@ -18,6 +18,38 @@ const CLI = 'director orchestration checklist'
 
 type Arg = ReturnType<typeof flags>
 
+function changed({
+  id,
+  text,
+  state,
+  revision,
+  ready,
+  started,
+  waits,
+  after,
+  failed,
+  progress,
+  builtIn,
+  proof,
+  release
+}: MapCheck) {
+  return {
+    id,
+    text,
+    state,
+    revision,
+    ready,
+    started,
+    waits,
+    after,
+    failed,
+    progress,
+    builtIn,
+    proof,
+    release
+  }
+}
+
 export function checklist(board: Board, n: Chat, arg: Arg) {
   const id = arg('id', false)
   const progress = arg('progress', false)
@@ -37,7 +69,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     ]
       .filter(Boolean)
       .join(' ')
-    return message ? { ...item, message } : item
+    return { ...changed(item), ...(message ? { message } : {}) }
   }
   const find = (said: string) => {
     const home = n.depth >= 2 ? (board.nodes.find((x) => x.id === n.parent) ?? n) : n
@@ -79,7 +111,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         updated: Date.now(),
         marked: Date.now()
       })
-      return target
+      return changed(target)
     }
     if (!target && !verbs && !arg('set', false)) {
       throw new Error(`Name the item: ${CLI} --clear-wait "words of the item"`)
@@ -111,7 +143,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     } else {
       unlink(board, item, helper)
     }
-    return item
+    return changed(item)
   }
   const failed = arg('failed', false)
   if (failed) {
@@ -122,7 +154,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     }
     mark(board, n, item, 'open', { progress: `Failed: ${why}`, clearWait: true, failure: true })
     item.failed = why
-    return item
+    return changed(item)
   }
   const begun = arg('started', false)
   if (begun) {
@@ -154,13 +186,15 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         throw new Error('Still waiting: finish that before marking it finished.')
       }
       const proof = arg('proof', false)
-      return mark(board, n, item, 'open', {
-        progress: progress || 'Finished',
-        builtIn: readyBuild(board, item, arg('in', false)),
-        proof,
-        release: arg('release', false),
-        ready: true
-      })
+      return changed(
+        mark(board, n, item, 'open', {
+          progress: progress || 'Finished',
+          builtIn: readyBuild(board, item, arg('in', false)),
+          proof,
+          release: arg('release', false),
+          ready: true
+        })
+      )
     }
     const result = mark(board, n, item, verb, {
       progress,

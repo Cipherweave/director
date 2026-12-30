@@ -431,7 +431,12 @@ export function program(
       record(`terminal closed, exit ${child.exitCode}; host said: ${report.strays() || 'nothing'}`)
       const failure = report.ended(tail.text(), child.exitCode)
       const rejected = !!resume && !started && report.noChat(tail.text())
-      receive({ failure, rejected, gone: report.gone() })
+      receive({
+        failure,
+        rejected,
+        gone: report.gone(),
+        expectedEnd: started && report.cleanExit()
+      })
     }
   }
   child.on('close', ended)

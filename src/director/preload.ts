@@ -5,6 +5,8 @@ import type { Update } from './window-changes'
 contextBridge.exposeInMainWorld('director', {
   path: (file: File) => webUtils.getPathForFile(file),
   command: (c: Command) => ipcRenderer.invoke('director', c),
+  fault: (kind: 'window error' | 'window rejection') =>
+    ipcRenderer.send('director-window-fault', kind),
   output: (cb: (id: string, text: string, start?: TerminalStart) => void) => {
     const listener = (_: unknown, id: string, text: string, start?: TerminalStart) =>
       cb(id, text, start)

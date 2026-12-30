@@ -1,3 +1,4 @@
+import { hiddenLaunch } from './data-root'
 import { configureSignals } from './signals'
 import { ubuntuShare } from './ubuntu'
 import { shell, type BrowserWindow } from 'electron'
@@ -73,7 +74,7 @@ export async function editSettings(
     }
     case 'openFolder': {
       const v = e.view
-      if (v.folder) {
+      if (!hiddenLaunch() && v.folder) {
         const error = await shell.openPath(v.wsl ? ubuntuShare(v.folder) : v.folder)
         if (error) {
           throw new Error('Could not open this folder.')
@@ -82,7 +83,7 @@ export async function editSettings(
       break
     }
     case 'openData':
-      await shell.openPath(root)
+      if (!hiddenLaunch()) await shell.openPath(root)
       break
     case 'accounts': {
       await discover(e.view, e.view.wsl)

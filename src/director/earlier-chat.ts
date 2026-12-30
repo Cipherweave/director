@@ -1,6 +1,6 @@
 // The earlier chat for the one that takes its place at a reload: everything the person wrote in it,
-// the program's own summary, and what both sides said since. The program's file is read from its
-// first line on: it is mostly tool output, so its end alone holds no more than the last minutes.
+// the program's own summary, what both sides said since, and the agent's older answers. Read the
+// program's file from the start: it is mostly tool output, so its end holds only the last minutes.
 import { createReadStream } from 'node:fs'
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
@@ -19,8 +19,9 @@ export type Earlier = {
   asked: Said[]
   summary?: Said
   since: Said[]
+  older?: Said[]
   /** How many did not fit. */
-  left: { asked: number; since: number }
+  left: { asked: number; since: number; older?: number }
   /** Where the whole chat stands. */
   path: string
 }
@@ -40,8 +41,10 @@ type Row = Record<string, unknown> & {
   isMeta?: boolean
   isCompactSummary?: boolean
   attachment?: { type?: string }
-  payload?: { type?: string; role?: string; content?: { text?: string }[] }
+  payload?: { type?: string; role?: string; message?: string; content?: { text?: string }[] }
 }
+/** What an earlier reload brought into this chat: it does not stand in the chat's own file. */
+type Before = Pick<Earlier, 'asked' | 'summary' | 'older'>
 type Found = Said & { summary?: boolean; asked?: boolean }
 
 const time = (row: Row) => Date.parse(row.timestamp ?? '') || undefined
@@ -76,6 +79,10 @@ function claudeRow(row: Row, session: string): Found | undefined {
 const CODEX_OWN = /^\s*(?:# AGENTS\.md instructions|<[a-z_]+>)/
 function codexRow(row: Row): Found | undefined {
   const p = row.payload
+  if (row.type === 'event_msg' && p?.type === 'agent_message' && typeof p.message === 'string') {
+    const text = p.message.trim()
+    return text ? { who: 'agent', text, at: time(row) } : undefined
+  }
   if (row.type !== 'response_item' || p?.type !== 'message' || !Array.isArray(p.content)) {
     return
   }
@@ -144,7 +151,10 @@ const OUTPUT = '"tool_use_id"'
 function worth(line: Buffer, claude: boolean) {
   const head = line.toString('latin1', 0, 2048)
   if (!claude) {
-    return head.includes('"message"') && head.includes('"response_item"')
+    return (
+      (head.includes('"message"') && head.includes('"response_item"')) ||
+      (head.includes('"event_msg"') && head.includes('"agent_message"'))
+    )
   }
   return (
     (/"type":\s*"(?:user|assistant)"/.test(head) || head.includes('"queued_command"')) &&
@@ -167,12 +177,41 @@ function newest(list: Said[], room: number) {
   return list.slice(from)
 }
 
+/** Fit both ends without changing their order in the record. Give the newest end first choice. */
+function ends(list: Said[], room: number) {
+  const oldest: Said[] = []
+  const latest: Said[] = []
+  let from = 0
+  let to = list.length
+  let takeOldest = true
+  let takeLatest = true
+  while (from < to && (takeOldest || takeLatest)) {
+    if (takeLatest) {
+      const cost = sizeOf(list[to - 1])
+      takeLatest = cost <= room
+      if (takeLatest) {
+        latest.push(list[--to])
+        room -= cost
+      }
+    }
+    if (takeOldest && from < to) {
+      const cost = sizeOf(list[from])
+      takeOldest = cost <= room
+      if (takeOldest) {
+        oldest.push(list[from++])
+        room -= cost
+      }
+    }
+  }
+  return [...oldest, ...latest.reverse()]
+}
+
 /** What was said in this chat. `above`: who gives it its work. `before`: from an earlier reload. */
 export async function earlierChat(
   n: Chat,
   folder: string,
   above?: string,
-  before: Said[] = []
+  before: Before = { asked: [] }
 ): Promise<Earlier | undefined> {
   const source = n.transcript
   if (!source || source.session !== n.conversation) {
@@ -185,9 +224,12 @@ export async function earlierChat(
   }
   const claude = n.agent === 'claude'
   const typist = typists(n)
-  const asked = [...before]
-  let summary: Said | undefined
+  const asked = [...before.asked]
+  // Until the program sums this chat up too, the summary of the one before still holds.
+  let summary = before.summary
   let since: Said[] = []
+  const older = [...(before.older ?? [])]
+  let lastCodexAnswer: { type?: string; text: string } | undefined
   for await (const line of lines(path, (await stat(path)).size)) {
     if (!worth(line, claude)) {
       continue
@@ -204,7 +246,23 @@ export async function earlierChat(
       continue
     }
     const { summary: digest, asked: typed, ...said } = found
+    if (!claude) {
+      if (said.who === 'agent') {
+        const duplicate = lastCodexAnswer?.text === said.text && lastCodexAnswer.type !== row.type
+        lastCodexAnswer = duplicate ? undefined : { type: row.type, text: said.text }
+        if (duplicate) {
+          continue
+        }
+      } else {
+        lastCodexAnswer = undefined
+      }
+    }
     if (digest) {
+      for (const answer of since) {
+        if (answer.who === 'agent') {
+          older.push(answer)
+        }
+      }
       summary = said
       since = []
       continue
@@ -218,12 +276,25 @@ export async function earlierChat(
     }
   }
   const words = newest(asked, MOST / 2)
-  const rest = newest(since, MOST - size(words) - (summary ? sizeOf(summary) : 0))
+  const room = MOST - size(words) - (summary ? sizeOf(summary) : 0)
+  const rest = newest(since, room)
+  const skipped = since.slice(0, since.length - rest.length)
+  for (const answer of skipped) {
+    if (answer.who === 'agent') {
+      older.push(answer)
+    }
+  }
+  const answers = ends(older, room - size(rest))
   return {
     asked: words,
     summary,
     since: rest,
-    left: { asked: asked.length - words.length, since: since.length - rest.length },
+    older: answers,
+    left: {
+      asked: asked.length - words.length,
+      since: skipped.filter((said) => said.who !== 'agent').length,
+      older: older.length - answers.length
+    },
     path: source.path
   }
 }
@@ -268,11 +339,13 @@ export function contents(e: Earlier) {
         ? `, the program's own summary of the chat up to ${until}, and what was said since`
         : ', and what was said'
     }.`,
+    e.older?.length ? 'It also includes your own older answers.' : '',
     e.left.asked ? `${e.left.asked} older messages to you are not in here.` : '',
     e.left.since
       ? `${e.left.since} older messages of ${e.summary ? 'the time since the summary' : 'the chat'} are not in here.`
       : '',
-    `Not in it either: ${e.summary ? `your answers before ${until} and ` : ''}what commands gave out. The complete chat: ${e.path}`
+    e.left.older ? `${e.left.older} of your older answers are not in here.` : '',
+    `Not in it either: what commands gave out. The complete chat: ${e.path}`
   ]
     .filter(Boolean)
     .join(' ')
@@ -292,6 +365,7 @@ export function written(e: Earlier) {
     ...(e.summary
       ? [`## The program's own summary, ${when(e.summary.at)}`, '', ...quote(e.summary.text), '']
       : []),
+    ...(e.older?.length ? ['## Your own older answers', '', ...e.older.flatMap(entry)] : []),
     '## What was said since',
     '',
     ...e.since.flatMap(entry)
@@ -309,32 +383,43 @@ export function written(e: Earlier) {
 const files = (root: string, id: string, i: number) => join(root, `earlier-${id}-${i + 1}.md`)
 const saved = (root: string, id: string) => join(root, `earlier-${id}.json`)
 
-/** What was asked before the reload this chat came from. Of this conversation only: not after /clear. */
-export async function wordsBefore(root: string, n: Chat): Promise<Said[]> {
+/** What came with the reload this chat came from. Of this conversation only: not after /clear. */
+export async function wordsBefore(root: string, n: Chat): Promise<Before> {
   try {
-    const { chat, asked } = JSON.parse(await readFile(saved(root, n.session ?? ''), 'utf8'))
+    const { chat, asked, older, summary } = JSON.parse(
+      await readFile(saved(root, n.session ?? ''), 'utf8')
+    )
+    const good = (t: Said) => typeof t?.text === 'string' && t.who in NAMES
     return chat && chat === n.conversation && Array.isArray(asked)
-      ? asked.filter((t) => typeof t?.text === 'string' && t.who in NAMES)
-      : []
+      ? {
+          asked: asked.filter(good),
+          // One written by an older version has the person's words only.
+          older: Array.isArray(older) ? older.filter(good) : [],
+          summary: summary && good(summary) ? summary : undefined
+        }
+      : { asked: [] }
   } catch {
-    return []
+    return { asked: [] }
   }
 }
-const keep = (root: string, id: string, asked: Said[], chat?: string) =>
+const keep = (root: string, id: string, before: Before, chat?: string) =>
   retryFile(() =>
-    writeFile(saved(root, id), JSON.stringify({ chat, asked }), { mode: 0o600, flush: true })
+    writeFile(saved(root, id), JSON.stringify({ ...before, chat }), { mode: 0o600, flush: true })
   )
 /** Only now is it known which conversation the words went into. */
 export async function bindEarlier(root: string, id: string, chat: string | undefined) {
-  const { asked } = JSON.parse(await readFile(saved(root, id), 'utf8'))
-  await keep(root, id, asked, chat)
+  await keep(root, id, JSON.parse(await readFile(saved(root, id), 'utf8')), chat)
 }
 
 /** Puts the earlier chat beside the notes, for its user alone, and says how the new chat gets it. */
 export async function writeEarlier(e: Earlier, root: string, id: string, n: Chat, folder: string) {
   const settings = { mode: 0o600, flag: 'wx', flush: true }
   const parts = written(e)
-  await keep(root, id, e.asked)
+  await keep(root, id, {
+    asked: e.asked,
+    summary: e.summary,
+    older: [...(e.older ?? []), ...e.since.filter((t) => t.who === 'agent')]
+  })
   if (n.agent !== 'claude') {
     return { about: contents(e), text: parts.join('\n\n'), names: [] }
   }

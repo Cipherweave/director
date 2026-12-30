@@ -1,6 +1,6 @@
 // What a terminal session shows on the map beyond its own turns: its sub agents, the processes
 // it started, its to-do list and the model it really runs. Observes only; never writes to it.
-import { helperDiagnostic } from './signals'
+import { critical, helperDiagnostic } from './signals'
 import type { terminalReport } from './terminal-report'
 import { jobList, reportJob } from '../main/memory/map-computer'
 import { lastModel, type Hook } from './program-events'
@@ -61,6 +61,7 @@ export function programObserver(
     }
     const diagnostic = helperDiagnostic(line)
     if (diagnostic) {
+      critical('helper reported failure', 'program-observe')
       record(diagnostic)
       report.diagnostic(diagnostic)
       return

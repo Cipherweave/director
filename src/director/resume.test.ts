@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('./signals', () => ({ recorder: () => () => undefined }))
+vi.mock('./signals', () => ({ critical: vi.fn(), recorder: () => () => undefined }))
 import { COVER, opens, paused, resume, uncovers, wake } from './resume'
 import type { Chat } from './shared'
 

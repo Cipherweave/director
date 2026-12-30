@@ -98,12 +98,12 @@ export function closeTabs(list: Entry[]) {
     try {
       entry.shell?.stop()
     } catch (error) {
-      failure('close shell', error)
+      failure('close shell', error, 'tab-files')
     }
     try {
       entry.stop()
     } catch (error) {
-      failure('close agents', error)
+      failure('close agents', error, 'tab-files')
     }
   }
 }
@@ -112,7 +112,7 @@ export async function saveBeforeClose(save: () => void | Promise<void>) {
   try {
     await save()
   } catch (error) {
-    failure('save on shutdown', error)
+    failure('save on shutdown', error, 'tab-files')
     console.error('Could not save Director before closing.', error)
   }
 }
@@ -151,10 +151,13 @@ export function refreshNodes(list: Entry[], now = Date.now()) {
 /** The saved state on disk; a write that fails is written down and tried again. */
 export const stateFile = (path: string, state: () => object) => {
   const disk = journal(path, state, {
-    failed: (error) => failure('whole-store', error),
+    failed: (error) => failure('whole-store', error, 'tab-files'),
     later: () => saver.request()
   })
-  const saver = stateSaver(disk, { gap: 4000, failed: (error) => failure('save', error) })
+  const saver = stateSaver(disk, {
+    gap: 4000,
+    failed: (error) => failure('save', error, 'tab-files')
+  })
   return { ...saver, held: disk.held }
 }
 

@@ -1,3 +1,4 @@
+import { critical } from './signals'
 import { finishActivity, mayWake, wakeManagers } from './manager-finish'
 import { job } from './job-marks'
 import { nativeEvents, releaseChildren } from './native'
@@ -71,6 +72,11 @@ export function sessions(
     if (duringReload(n, e, swaps, preparing, view, update)) {
       return
     }
+    if (e.interrupted) {
+      n.escaped = true
+    } else if (e.user != null) {
+      n.escaped = undefined
+    }
     if (e.interrupted || e.failure || e.trouble) discardWakes(n)
     if (e.conversation) {
       n.conversation = e.conversation
@@ -115,6 +121,10 @@ export function sessions(
       deliver(n)
     }
     if (e.failure) {
+      if (!e.interrupted && !e.expectedEnd && !n.closing && !n.removed && !n.archived) {
+        critical(e.failureKind ?? (n.ready ? 'chat ended' : 'chat start'), 'sessions')
+        if (n.outgoing) critical('message failed', 'sessions')
+      }
       const busy = n.state === 'Working' || !!n.outgoing || !!n.question
       const cut = cutOff(n, busy)
       close(n)

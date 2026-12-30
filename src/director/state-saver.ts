@@ -1,22 +1,25 @@
+import { operation } from './stall-watch'
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { heldFile, later, replaceFile } from './file-writer'
 import { withChanges } from './state-journal'
 
 /** What to open: the file, or the copy a failed or cut-off save left beside it, if whole and newer. */
-export function savedState(path: string) {
+export function savedState(path: string, damaged?: (error: unknown) => void) {
   const main = existsSync(path)
   const next = `${path}.next`
   try {
     if (existsSync(next) && (!main || statSync(next).mtimeMs >= statSync(path).mtimeMs)) {
-      const copy = JSON.parse(readFileSync(next, 'utf8'))
+      const text = operation('state read', () => readFileSync(next, 'utf8'))
+      const copy = operation('state parse', () => JSON.parse(text))
       if (copy?.board?.nodes) {
         return copy
       }
     }
-  } catch {
+  } catch (error) {
+    damaged?.(error)
     // Cut off in the middle of writing: the file itself is the last whole state.
   }
-  return main ? withChanges(path) : undefined
+  return main ? withChanges(path, damaged) : undefined
 }
 
 /** How a state goes to disk: at any time the newest one, and at the end the one of that moment. */

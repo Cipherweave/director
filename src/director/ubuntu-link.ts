@@ -1,7 +1,7 @@
 // When Windows loses the connection to Ubuntu, every agent in it ends at once. That is no fault of
 // the agents: the app says what happened, tries again with growing pauses, and opens each of them
 // with its own chat. What the person paused, closed or continued meanwhile is left alone.
-import { audit } from './signals'
+import { audit, critical } from './signals'
 import { wake } from './resume'
 import type { Chat, View } from './shared'
 
@@ -111,6 +111,7 @@ export function ubuntuLink(wait: (ms: number) => Promise<void> = sleep, now = ()
           await tab.connect()
         } catch (err) {
           audit(`Ubuntu does not answer, try ${i + 1}: ${err instanceof Error ? err.message : err}`)
+          critical('helper failed', 'ubuntu-link', err)
           continue
         }
         const then = shut.get(tab)

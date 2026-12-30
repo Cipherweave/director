@@ -143,6 +143,9 @@ export function Strip({
             <div className="sys-grid">
               <Gauge
                 name="Memory"
+                key={`Memory:${which}:${away}`}
+                metric={away ? undefined : 'memory'}
+                computer={which}
                 value={percent(sample?.memory)}
                 history={chart('memory')}
                 extra={sample?.memory ? `${format(sample.memory.free)} free` : undefined}
@@ -160,6 +163,9 @@ export function Strip({
               />
               <Gauge
                 name="CPU"
+                key={`CPU:${which}:${away}`}
+                metric={away ? undefined : 'cpu'}
+                computer={which}
                 value={sample?.cpu}
                 history={chart('cpu')}
                 extra={view.remote ? undefined : `${navigator.hardwareConcurrency} cores`}
@@ -168,6 +174,9 @@ export function Strip({
               {sample?.gpu != null && (
                 <Gauge
                   name="GPU"
+                  key={`GPU:${which}:${away}`}
+                  metric={away ? undefined : 'gpu'}
+                  computer={which}
                   value={sample.gpu}
                   extra={
                     [
@@ -183,6 +192,9 @@ export function Strip({
               )}
               <Gauge
                 name="Disk"
+                key={`Disk:${which}:${away}`}
+                metric={away ? undefined : 'disk'}
+                computer={which}
                 value={percent(sample?.disk)}
                 history={chart('diskMBps')}
                 activity

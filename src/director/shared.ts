@@ -141,6 +141,8 @@ export type Chat = AgentNode & {
   coming?: 'waits' | 'opens' | 'queued'
   /** Its last turn ended with no word from its program: the person pressed Escape, or it broke off. */
   broken?: boolean
+  /** The person pressed Escape and no new message has gone in. */
+  escaped?: boolean
   /** The app closed while it was in the middle of a turn, or while it asked the person something. */
   cut?: boolean | 'question'
   workingItem?: string

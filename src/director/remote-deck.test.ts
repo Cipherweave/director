@@ -198,3 +198,10 @@ it('marks a tab as at work over a short break only', async () => {
   Object.assign(info, { state: 'password', since: Date.now() })
   expect(mark()).toBe('Idle')
 })
+
+it('hands every question about this computer to it, and gives its answer back', async () => {
+  const { READS } = await import('./remote-rules')
+  const { deck, desk } = start()
+  desk.act.mockImplementation((async (c: { action: string }) => `answer to ${c.action}`) as never)
+  for (const action of READS) expect(await deck.act({ action }), action).toBe(`answer to ${action}`)
+})

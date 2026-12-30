@@ -10,7 +10,7 @@ export function sendQueue<T extends unknown[]>(
     pending = pending
       .then(() => send(...args))
       .catch((error: unknown) => {
-        failure('send attachment', error)
+        failure('send attachment', error, 'send-queue', !closed())
         if (!closed()) {
           receive({ failure: 'Could not send the message. Check its attachments and try again.' })
         }

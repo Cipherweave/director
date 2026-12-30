@@ -1,3 +1,4 @@
+import { critical } from './signals'
 import { randomUUID } from 'node:crypto'
 import { startsAs } from './program-options'
 import { roleFor } from '../shared/agent-map/roles'
@@ -51,8 +52,12 @@ export function launcher(
         }
         return client
       },
-      failed: (error) =>
-        receive(n, { failure: error instanceof Error ? error.message : 'Could not start.' }),
+      failed: (error) => {
+        receive(n, {
+          failure: error instanceof Error ? error.message : 'Could not start.',
+          failureKind: returning ? 'chat resume' : 'chat start'
+        })
+      },
       update
     })
   }
@@ -69,6 +74,7 @@ export function launcher(
         : undefined
     let missing = returning && !resume && (!!n.conversation || n.messages.length > 0)
     if (missing) {
+      critical('chat resume', 'session-launch')
       n.conversation = undefined
       n.session = randomUUID()
       Object.assign(n, newChat(n))
@@ -92,6 +98,7 @@ export function launcher(
         }
         if (e.rejected && resume) {
           receive(n, {
+            failureKind: 'chat resume',
             failure: 'Your saved chat could not reopen. It is still saved. Try again.'
           })
           return

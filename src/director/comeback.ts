@@ -3,7 +3,7 @@
 import { existsSync } from 'node:fs'
 import { capacityNow } from './capacity'
 import { discover, guest } from './runtime'
-import { recorder } from './signals'
+import { critical, recorder } from './signals'
 import { buildStamp, paused, updatedNote, wake, type Host } from './resume'
 import type { Chat, View } from './shared'
 
@@ -31,7 +31,7 @@ const interrupted = new WeakSet<Chat>()
 /** Marks who comes back, at once: from the first picture on nobody reads "Paused". */
 export function expectAll(view: View) {
   for (const n of view.board.nodes) {
-    if (n.cut && !n.held && (n.agent === 'claude' || n.cut !== 'question')) {
+    if (n.cut && !n.held && !n.escaped && (n.agent === 'claude' || n.cut !== 'question')) {
       interrupted.add(n)
     }
   }
@@ -160,6 +160,7 @@ export function comeback(
       }
       const why = obstacle(tab.view, n.agent) ?? ready.get(tab)
       if (why) {
+        critical(updated ? 'update recovery failed' : 'chat resume', 'comeback')
         failed(n, why)
         update()
         continue

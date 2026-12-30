@@ -149,3 +149,78 @@ it('waits again when Codex had no room for it, and still goes in once', async ()
   expect(fake.asked).toEqual([`Director: ${LINE}`, `Director: ${LINE}`])
   expect(n.queued ?? []).toEqual([])
 })
+
+const watcher = (name: string, parent: string, extra: Partial<Chat> = {}) =>
+  node(name, parent, { helper: 'Process', observed: name, state: 'Working', ...extra })
+const ended = (...names: string[]) =>
+  `From Director, the app: These background commands ended when Director closed: ${names.map((name) => JSON.stringify(name)).join(', ')}.`
+
+it.each(['old', 'same'])(
+  'tells resting chats about their own background commands once (%s)',
+  async (before) => {
+    const { view } = await open(
+      [
+        node('Director', null),
+        node('Garden', 'Director'),
+        node('Shed', 'Director', codex()),
+        node('Quiet', 'Director'),
+        watcher('Garden watcher', 'Garden'),
+        watcher('Garden timer', 'Garden', { helper: 'Worker' }),
+        watcher('Shed watcher', 'Shed'),
+        watcher('Finished', 'Quiet', { state: 'Done' }),
+        watcher('Archived', 'Quiet', { archived: true })
+      ],
+      before
+    )
+    expect(fake.asked).toEqual([
+      `Garden: ${ended('Garden watcher', 'Garden timer')}`,
+      `Shed: ${ended('Shed watcher')}`
+    ])
+    fake.starts
+      .find((s) => s.id === 'Garden')!
+      .receive({ user: ended('Garden watcher', 'Garden timer') })
+    expect(by(view, 'Garden').messages.at(-1)).toMatchObject({ from: 'Director app', note: true })
+    Object.assign(fake, { starts: [], asked: [] })
+    await open(view.board.nodes, 'same')
+    expect(fake.asked).toEqual([])
+  }
+)
+
+it('keeps stopped chats and chats already continuing quiet', async () => {
+  const { view } = await open(
+    [
+      node('Director', null),
+      node('Esc', 'Director', { broken: true }),
+      node('Paused', 'Director', { state: 'Paused', held: true }),
+      node('Busy', 'Director', { state: 'Working' }),
+      node('CodexBusy', 'Director', codex({ state: 'Working' })),
+      node('Question', 'Director', { state: 'Waiting for you', question: true }),
+      node('Missing', 'Director', { conversation: undefined }),
+      ...['Esc', 'Paused', 'Busy', 'CodexBusy', 'Question', 'Missing'].map((id) =>
+        watcher(`${id} watcher`, id)
+      )
+    ],
+    'old'
+  )
+  expect(fake.asked).toEqual([`CodexBusy: ${LINE}`])
+  expect(fake.starts.find((s) => s.id === 'Busy')?.continueTurn).toBe(true)
+  expect(by(view, 'Paused').state).toBe('Paused')
+})
+
+it('keeps a chat quiet after Escape even if its prompt was already idle', async () => {
+  const { view } = await open([node('Director', null), node('Garden', 'Director')])
+  const garden = by(view, 'Garden')
+  fake.starts.find((s) => s.id === garden.id)!.receive({ interrupted: true })
+  expect(garden.state).toBe('Idle')
+  expect(garden.broken).toBeUndefined()
+  Object.assign(fake, { starts: [], asked: [] })
+  const command = watcher('Garden watcher', 'Garden')
+  const reopenedGarden = by((await open([...view.board.nodes, command], 'old')).view, 'Garden')
+  expect(fake.asked).toEqual([])
+
+  fake.starts.find((s) => s.id === garden.id)!.receive({ user: 'Hello again' })
+  expect(reopenedGarden.escaped).toBeUndefined()
+  Object.assign(fake, { starts: [], asked: [] })
+  await open([view.board.nodes[0], reopenedGarden, command], 'old')
+  expect(fake.asked).toEqual([`Garden: ${ended('Garden watcher')}`])
+})

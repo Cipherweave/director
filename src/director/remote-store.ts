@@ -1,3 +1,4 @@
+import { critical } from './signals'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { generateKeyPairSync, createPrivateKey } from 'node:crypto'
@@ -10,8 +11,17 @@ import type { Peer } from './remote-wire'
 export function read<T>(name: string): Partial<T> {
   try {
     const saved = JSON.parse(readFileSync(join(root, name), 'utf8'))
-    return saved && typeof saved === 'object' && !Array.isArray(saved) ? saved : {}
-  } catch {
+    if (saved && typeof saved === 'object' && !Array.isArray(saved)) return saved
+    critical('remote state damaged', 'remote-store')
+    return {}
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+      critical(
+        error instanceof SyntaxError ? 'remote state damaged' : 'remote state read',
+        'remote-store',
+        error
+      )
+    }
     return {}
   }
 }

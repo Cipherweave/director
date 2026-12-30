@@ -36,7 +36,7 @@ const DAY = 24 * 3600000
 const UNREAD = 32 * 1048576
 const REMOVED = 'This device was removed.'
 /** What a window sends by itself: no sign that somebody sits there. */
-const UNASKED = 'sample limits models size warm attach'.split(' ')
+const UNASKED = 'sample breakdown limits models size warm attach'.split(' ')
 /**
  * The host side of remote control. Nothing listens until a Director is shared; the listener closes
  * with the last share. Shared through the relay it waits there, and no port is opened. A guest is

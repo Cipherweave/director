@@ -1,3 +1,4 @@
+import { hiddenLaunch } from './data-root'
 import { screenTail } from './screen-tail'
 import { closeTerminal, openTerminal, toTerminal } from './terminal-feed'
 import { shell, type BrowserWindow } from 'electron'
@@ -110,6 +111,7 @@ export function terminal(
   }
 }
 export function openLink(link: string) {
+  if (hiddenLaunch()) return
   const url = new URL(link)
   if (['https:', 'http:'].includes(url.protocol)) {
     return shell.openExternal(url.href)

@@ -1,3 +1,6 @@
+import { critical } from './signals'
+import { measuredDirectorData } from './footprint'
+import { computerShares, metricOf } from '../main/memory/computer-shares'
 import { historyPage } from './history'
 import { subPage } from './sub-transcript'
 import { effortFor } from './model-choices'
@@ -15,7 +18,8 @@ import { canContinue, wake } from './resume'
 import { attachChat } from './attach'
 import { helpersText, openHelpers, reloadGate, workingHelpers } from './reload-wait'
 import { chooseFolder, about } from './setup'
-import { discover, portable } from './runtime'
+import { discover, portable, root } from './runtime'
+import { startDisk } from './start-disk'
 import { lookAgain } from './comeback'
 import type { automaticLimits } from './quota'
 
@@ -88,6 +92,11 @@ export function controller(
       case 'recall':
         // Older remote clients can still select a previously folded manager.
         break
+      case 'breakdown': {
+        const metric = metricOf(text)
+        const drive = metric === 'disk' ? await startDisk(view.folder || root) : undefined
+        return computerShares(metric, view.board.nodes, measuredDirectorData(), drive)
+      }
       case 'sample': {
         const data = await host.sample()
         if (checking) {
@@ -236,8 +245,15 @@ export function controller(
               throw new Error(view.launchError ?? view.blocked)
             }
           }
-          const files = await saveUploads(n.session ?? n.id, c.files)
-          host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', files)
+          try {
+            const files = await saveUploads(n.session ?? n.id, c.files)
+            host.say(n, n.interactive && n.agent === 'claude' ? (c.text ?? '') : text, 'You', files)
+          } catch (error) {
+            if (!n.closing && !n.removed && !n.archived && !n.helper) {
+              critical('message failed', 'controller', error)
+            }
+            throw error
+          }
         }
         break
       }

@@ -1,3 +1,4 @@
+import { operation } from './stall-watch'
 import { createHash, createPrivateKey, sign } from 'node:crypto'
 import { request } from 'node:http'
 import { connect as plain, isIP, type Socket } from 'node:net'
@@ -146,23 +147,33 @@ function opened(line: Socket, when: string) {
 }
 function dial(url: string) {
   const stop = new AbortController()
-  const ws = new WebSocket(url, {
-    createConnection: ((_options: unknown, done: (error: Error | null, line?: Socket) => void) =>
-      void reach(url, stop.signal).then((line) => done(null, line), done)) as never,
-    maxPayload: BLOCK,
-    handshakeTimeout: ANSWER,
-    perMessageDeflate: false
-  })
+  const ws = operation(
+    'WebSocket setup',
+    () =>
+      new WebSocket(url, {
+        createConnection: ((
+          _options: unknown,
+          done: (error: Error | null, line?: Socket) => void
+        ) => void reach(url, stop.signal).then((line) => done(null, line), done)) as never,
+        maxPayload: BLOCK,
+        handshakeTimeout: ANSWER,
+        perMessageDeflate: false
+      })
+  )
   let answered = true
-  const beat = setInterval(() => {
-    if (!answered) {
-      return ws.terminate()
-    }
-    answered = false
-    if (ws.readyState === WebSocket.OPEN) {
-      ws.ping()
-    }
-  }, BEAT)
+  const beat = setInterval(
+    () =>
+      operation('relay timer', () => {
+        if (!answered) {
+          return ws.terminate()
+        }
+        answered = false
+        if (ws.readyState === WebSocket.OPEN) {
+          ws.ping()
+        }
+      }),
+    BEAT
+  )
   ws.on('pong', () => (answered = true))
   ws.on('open', () => (answered = true))
   ws.on('close', () => {

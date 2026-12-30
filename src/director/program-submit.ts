@@ -31,7 +31,7 @@ export function claudeSubmission(
   parser: ReturnType<typeof usageScreen>,
   write: (frame: object) => void,
   allowed: () => boolean,
-  report: (state: 'sending' | 'unsent', reason: string) => void,
+  report: (state: 'sending' | 'unsent', reason: string, touched?: boolean) => void,
   record: (reason: string) => void,
   entered: () => void,
   /** All output is drawn, nothing is asked, and the box is there if the program may be at work. */
@@ -100,7 +100,7 @@ export function claudeSubmission(
     }
     stopTimers()
     draft.phase = invalid ? 'invalid' : 'failed'
-    report('unsent', reason)
+    report('unsent', reason, draft.touched)
   }
   function caption(screen: string) {
     const box = inputBox(screen)
@@ -217,7 +217,7 @@ export function claudeSubmission(
         confirm(ms, total + ms)
       } else {
         draft.phase = 'failed'
-        report('unsent', 'no UserPromptSubmit in 10 seconds')
+        report('unsent', 'no UserPromptSubmit in 10 seconds', draft.touched)
       }
     }, ms)
   }

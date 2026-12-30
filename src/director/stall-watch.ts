@@ -3,6 +3,35 @@ import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { Worker } from 'node:worker_threads'
 
+// Only these fixed operation names cross into the watcher.
+const operations = [
+  '',
+  'state read',
+  'state parse',
+  'state save',
+  'WebSocket setup',
+  'relay timer',
+  'workspace timer',
+  'clipboard',
+  'window call'
+] as const
+
+const activeOperation = new Int32Array(new SharedArrayBuffer(4))
+
+let completed = { name: '', ms: 0 }
+
+export function operation<T>(name: (typeof operations)[number], run: () => T): T {
+  const start = clock()
+  const previous = Atomics.exchange(activeOperation, 0, operations.indexOf(name))
+  try {
+    return run()
+  } finally {
+    Atomics.store(activeOperation, 0, previous)
+    const ms = clock() - start
+    if (ms >= 1000 && ms > completed.ms) completed = { name, ms }
+  }
+}
+
 // The last call out of JavaScript (file and program calls that wait), readable from the watching
 // thread while the main thread sits inside it, where no pause can reach.
 const text = Buffer.from(new SharedArrayBuffer(600))
@@ -35,7 +64,8 @@ const CALLS = [
   [fs, 'file read', 'openSync readdirSync readFileSync readSync'],
   [fs, 'file write', 'appendFileSync closeSync copyFileSync cpSync fsyncSync mkdirSync renameSync'],
   [fs, 'file write', 'rmSync unlinkSync writeFileSync writeSync'],
-  [childProcess, 'program', 'execFileSync execSync spawnSync']
+  [childProcess, 'program', 'execFileSync execSync spawnSync'],
+  [childProcess, 'program start', 'spawn']
 ] as const
 
 const KIND_OF: Record<string, string> = {}
@@ -180,6 +210,7 @@ const { appendFileSync, closeSync, fsync, openSync } = require('node:fs')
 const { Session } = require('node:inspector')
 const { cpus, freemem } = require('node:os')
 const beat = new BigInt64Array(d.beat)
+const operation = new Int32Array(d.operation)
 const clock = () => Number(process.hrtime.bigint()) / 1e6
 d.text = Buffer.from(d.text.buffer)
 d.longest = Buffer.from(d.longest.buffer)
@@ -193,7 +224,8 @@ const gb = (bytes) => (bytes / 1073741824).toFixed(1) + ' GB'
 function extra() {
   const [said, by] = (steady(d.call, () => d.text.subarray(0, d.call[0]).toString()) || '').split('\\n')
   const age = Math.round((Date.now() - d.ubuntu[1]) / 1000)
-  return state() + (said ? ' | last call out: ' + said.trim() + ' by ' + by +
+  const active = d.operations[Atomics.load(operation, 0)]
+  return state() + (active ? ' | active operation: ' + active : '') + (said ? ' | last call out: ' + said.trim() + ' by ' + by +
       (Atomics.load(d.call, 1) ? ' (inside it now)' : ' (returned)') : '') +
     ' | free memory ' + gb(freemem()) + (d.ubuntu[1] ? ', Ubuntu ' + gb(d.ubuntu[0]) + ' ' + age + ' s ago' : '')
 }
@@ -360,7 +392,11 @@ export function watchStalls(
     const gone = clock() - ticked - every
     if (gone > limit / 2) {
       times[5] = ticked
-      Atomics.store(size, 0, made.write(jobs?.of(gone) ?? 'not known'))
+      const worked = jobs?.of(gone) ?? 'not known'
+      const named = completed.name
+        ? ' | completed operation: ' + completed.name + ' ' + Math.round(completed.ms) + ' ms'
+        : ''
+      Atomics.store(size, 0, made.write(worked + named))
     } else {
       jobs?.forget()
     }
@@ -368,6 +404,7 @@ export function watchStalls(
       times[7] = gone
       times[6] = ticked
     }
+    if (completed.name) completed = { name: '', ms: 0 }
     Atomics.store(beat, 0, BigInt((ticked = Math.round(clock()))))
   }
   tick()
@@ -378,6 +415,8 @@ export function watchStalls(
     eval: true,
     workerData: {
       beat: beat.buffer,
+      operation: activeOperation.buffer,
+      operations,
       log,
       limit,
       every,

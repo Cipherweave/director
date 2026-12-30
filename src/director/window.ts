@@ -93,7 +93,7 @@ export function desktop(view: View) {
         ...win.getNormalBounds(),
         maximized: virtual.get(win) ?? win.isMaximized()
       })
-    ).catch((error: unknown) => failure('save window', error))
+    ).catch((error: unknown) => failure('save window', error, 'window'))
   }
   function moved() {
     clearTimeout(timer)

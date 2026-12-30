@@ -1,5 +1,5 @@
 import { runProcess } from '@director/process-host'
-import { recorder, helperDiagnostic } from './signals'
+import { critical, recorder, helperDiagnostic } from './signals'
 import { inspectNative } from './native-launch'
 import { inspectDisplay } from './message-display'
 import { cli, probe } from './runtime'
@@ -180,6 +180,7 @@ export function verify(cli: string) {
     accessSync(cli, constants.X_OK)
   } catch {
     recorder('startup')('helper missing or not executable')
+    critical('helper failed', 'commands')
     throw new Error(helperError)
   }
 }
@@ -202,12 +203,14 @@ export async function preflight(view: View, probes: Set<string>, timeoutMs = 120
       record('helper ping passed')
       return
     }
+    critical('helper failed', 'commands')
     record(
       helperDiagnostic(r.stderr) ??
         (r.timedOut ? 'helper ping timed out' : `helper ping mismatch, exit ${r.code}`)
     )
   } catch (err) {
     record(`helper spawn failed ${(err as NodeJS.ErrnoException).code ?? ''}`)
+    critical('helper failed', 'commands', err)
   } finally {
     probes.delete(key)
   }

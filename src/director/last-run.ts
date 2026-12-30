@@ -4,7 +4,7 @@
 import { readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { uptime } from 'node:os'
 import { join } from 'node:path'
-import { audit } from './signals'
+import { audit, critical } from './signals'
 import { stateSaver, wholeText } from './state-saver'
 import type { View } from './shared'
 
@@ -107,6 +107,7 @@ export function lastRun(
   const last = read(file)
   const ending = last && explain(last, { crash: newestCrash(crashes), boot: boot() })
   ended = ending?.at
+  if (ending?.kind === 'crash') critical('main crash', 'last-run')
   if (last && ending) {
     const why = last.end ? ENDS[last.end.why] : ending.text
     audit(
@@ -132,6 +133,7 @@ export function lastRun(
   timer.unref()
   return {
     ending,
+    isClosing: () => !!mine.end,
     beat,
     settled: saver.idle,
     follow(next: () => State) {

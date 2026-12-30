@@ -557,3 +557,113 @@ html[data-welcome] body,
 .am-new-manager [hidden] {
   display: none !important;
 }
+
+.sys-g[role='button'] {
+  cursor: default;
+}
+.sys-g[role='button']:focus-visible {
+  outline: 1px solid var(--ring);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.sys-g > b {
+  pointer-events: none;
+}
+.sys-g .share-part {
+  stroke: color-mix(in srgb, var(--c) 62%, var(--background));
+  transition: opacity 120ms;
+  pointer-events: none;
+}
+.sys-g .share-part[data-neutral='true'] {
+  stroke: color-mix(in srgb, var(--muted-foreground) 60%, var(--background));
+}
+/* Only this one opens, so only this one keeps the whole colour. */
+.sys-g .share-part[data-opens='true'],
+.share-inner .share-part {
+  stroke: var(--c);
+}
+.sys-g .share-part[data-mark='off'] {
+  opacity: 0.5;
+}
+.sys-g .share-part[data-mark='on'] {
+  stroke-width: 9;
+}
+.sys-g .share-hit {
+  stroke: transparent;
+  stroke-width: 16;
+  pointer-events: stroke;
+}
+.sys-d p:has(.share-detail[data-detail='true']) {
+  position: relative;
+}
+.share-detail svg {
+  display: inline-block;
+  vertical-align: -2px;
+}
+.share-detail[data-detail='true'] {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 1;
+  background: var(--background);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.share-popover {
+  position: fixed;
+  z-index: 120;
+  width: min(288px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  overflow: auto;
+  box-sizing: border-box;
+  padding: 12px;
+  background: var(--background);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 20px rgb(0 0 0 / 22%);
+  font-size: 13px;
+}
+.share-popover .share-inner {
+  width: 160px;
+  height: 92px;
+  margin: 8px auto;
+}
+.share-popover .share-inner svg {
+  width: 160px;
+  height: 92px;
+}
+.share-title {
+  margin: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+}
+.share-title small {
+  color: var(--muted-foreground);
+}
+.share-popover ul {
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.share-popover li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding: 4px 6px;
+  border-radius: 4px;
+}
+.share-popover li span:last-child {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.share-popover li[data-mark='true'] {
+  background: color-mix(in srgb, var(--foreground) 12%, var(--background));
+}
+@media (prefers-reduced-motion: reduce) {
+  .sys-g .fl,
+  .sys-g .share-part {
+    transition: none;
+  }
+}

@@ -1,3 +1,4 @@
+import { critical } from './signals'
 import { candidateStart, replacement } from './handover-start'
 import { fact } from './fact-line'
 import { startsAs } from './program-options'
@@ -68,6 +69,9 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     if (reason === WORKING_AGAIN && !options) {
       interrupted(n, began)
       return update()
+    }
+    if (!['The session changed.', 'Closing the session.', WORKING_AGAIN].includes(reason)) {
+      critical('reload failed', 'handover')
     }
     n.reloadAgain = undefined
     n.reloadError =

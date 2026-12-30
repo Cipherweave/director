@@ -83,6 +83,10 @@ jobs:
         env:
           DIRECTOR_VERSION: ${{ inputs.version || '1.0.0' }}
         run: node config/agent-map/package-mac.mjs mac-build
+      - name: Install the browser for the checklist test
+        run: pnpm exec playwright-core install --only-shell chromium
+      - name: Scroll the checklist to its last row
+        run: node config/agent-map/scroll-check.mjs mac-build/runtime/resources/app mac-evidence/scroll --checklist
       - name: The packaged helper
         if: always()
         shell: bash

@@ -1,8 +1,8 @@
 import { startedFree } from './own-start'
 import { watchStarts } from './slow-start'
 import { jobs } from './job-marks'
-import { watchStalls } from './stall-watch'
-import { audit, configureSignals, failure } from './signals'
+import { operation, watchStalls } from './stall-watch'
+import { audit, configureSignals, critical, failure } from './signals'
 import { watchWindow } from './window-watch'
 import { watchMemory } from './window-memory'
 import { leaveTerminal } from './terminal-feed'
@@ -30,6 +30,14 @@ import { desktop, windowAction } from './window'
 import { withShortSocketTemp } from './socket-path'
 
 // Before anything else: the copy that takes over gets everything as it was given to this one.
+process.on('uncaughtExceptionMonitor', (error, origin) =>
+  critical(
+    origin === 'unhandledRejection' ? 'main rejection' : 'main exception',
+    'main',
+    error,
+    true
+  )
+)
 const leaving = startedFree()
 initialize()
 if (process.platform === 'win32') {
@@ -123,6 +131,16 @@ async function start() {
   setRelayHandler(execute)
   server.once('close', releaseSocket)
   void measure().catch(() => undefined)
+  ipcMain.on('director-window-fault', (event, kind: unknown) => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return
+    if (!life.isClosing() && (kind === 'window error' || kind === 'window rejection')) {
+      critical(kind, 'main')
+    }
+  })
+  const loadWindow = () =>
+    void win.loadFile(join(__dirname, 'ui/index.html')).catch((error: unknown) => {
+      if (!win.isDestroyed() && !life.isClosing()) critical('window load', 'main', error)
+    })
   ipcMain.handle('director', async (event, c: Command) => {
     if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
       throw new Error('Invalid window')
@@ -131,12 +149,12 @@ async function start() {
       if (c.text === 'close') {
         life.closing('button')
       }
-      return windowAction(win, c)
+      return operation('window call', () => windowAction(win, c))
     }
     try {
       return await deck.act(c)
     } catch (error) {
-      failure(c.action, error)
+      failure(c.action, error, 'main', c.action !== 'send')
       throw error
     }
   })
@@ -160,9 +178,9 @@ async function start() {
     lastCrash = Date.now() + rest
     setTimeout(() => {
       if (!win.isDestroyed()) {
-        void win.loadFile(join(__dirname, 'ui/index.html'))
+        loadWindow()
       }
     }, rest)
   })
-  void win.loadFile(join(__dirname, 'ui/index.html'))
+  loadWindow()
 }

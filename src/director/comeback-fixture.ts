@@ -13,6 +13,7 @@ const fake = vi.hoisted(() => {
 })
 export { fake }
 vi.mock('./signals', () => ({
+  critical: vi.fn(),
   recorder: () => () => undefined,
   audit: () => undefined,
   configureSignals: () => undefined,

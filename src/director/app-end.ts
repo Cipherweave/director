@@ -1,5 +1,8 @@
+import { critical } from './signals'
 // Ties the record of how the app ended (last-run.ts) to what Electron and the window report.
 import { app, crashReporter, dialog, powerMonitor, type BrowserWindow } from 'electron'
+import { appendFileSync } from 'node:fs'
+import { hiddenLaunch } from './data-root'
 import { join } from 'node:path'
 import { root } from './runtime'
 import { lastRun, stateOf } from './last-run'
@@ -18,12 +21,26 @@ export function keepCrashes() {
 /** The saved state. One that is there but cannot be read ends the app: it says so and writes nothing. */
 export function openSaved(path: string) {
   try {
-    return savedState(path)
+    return savedState(path, (error) => critical('state damaged', 'app-end', error))
   } catch (error) {
-    dialog.showErrorBox(
-      'Director could not open',
-      `What it saved could not be read. Nothing was changed.\n\n${path}\n${String(error).slice(0, 300)}\n\nAnother program may be using the file. Wait a moment, then open Director again.`
-    )
+    critical(error instanceof SyntaxError ? 'state damaged' : 'state read', 'app-end', error, true)
+    if (hiddenLaunch()) {
+      const detail = String(error)
+        .replace(/[\r\n]/g, ' ')
+        .slice(0, 300)
+      const message = `${new Date().toISOString()} saved state could not be read: ${detail}\n`
+      try {
+        // Electron exits immediately below, so finish writing the diagnostic first.
+        appendFileSync(join(root, 'signals.log'), message)
+      } catch {
+        console.error(message.trimEnd())
+      }
+    } else {
+      dialog.showErrorBox(
+        'Director could not open',
+        `What it saved could not be read. Nothing was changed.\n\n${path}\n${String(error).slice(0, 300)}\n\nAnother program may be using the file. Wait a moment, then open Director again.`
+      )
+    }
     app.exit(1)
     throw error
   }
@@ -42,10 +59,12 @@ export function watchEnd(saved: View & { others?: View[] }) {
   app.on('child-process-gone', (_e, d) => {
     if (d.reason !== 'clean-exit') {
       life.trouble(`${d.type} process: ${d.reason}, code ${d.exitCode}`)
+      if (!life.isClosing()) critical('child exited', 'app-end')
     }
   })
   return {
     closing: life.closing,
+    isClosing: life.isClosing,
     follow(
       win: BrowserWindow,
       views: () => View[],
@@ -67,6 +86,7 @@ export function watchEnd(saved: View & { others?: View[] }) {
       win.webContents.on('render-process-gone', (_e, d) => {
         if (d.reason !== 'clean-exit' && !loadsAgain()) {
           life.trouble(`window process: ${d.reason}, code ${d.exitCode}`)
+          if (!life.isClosing() && !win.isDestroyed()) critical('window exited', 'app-end')
         }
       })
     }

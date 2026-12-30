@@ -1,3 +1,4 @@
+import { operation } from './stall-watch'
 // The big state on disk: the store, written whole now and then, and beside it one small file with
 // what changed since (director.json.changes). The first line of the small file is the fingerprint
 // of the very store it belongs to. So a crash in between, or an older version that wrote the store
@@ -41,14 +42,15 @@ function smallFile(path: string) {
 }
 
 /** The store with its small file on top. A last line that was cut off was never said to be saved. */
-export function withChanges(path: string) {
-  const bytes = readHeld(path)
-  const state = JSON.parse(bytes.toString('utf8'))
-  const [mark, ...lines] = smallFile(path).split('\n')
+export function withChanges(path: string, damaged?: (error: unknown) => void) {
+  const bytes = operation('state read', () => readHeld(path))
+  const state = operation('state parse', () => JSON.parse(bytes.toString('utf8')))
+  const [mark, ...lines] = operation('state read', () => smallFile(path)).split('\n')
   if (mark === print().update(bytes).digest('hex')) {
     try {
       lines.filter(Boolean).forEach((line) => apply(state, JSON.parse(line)))
-    } catch {
+    } catch (error) {
+      damaged?.(error)
       // Cut off by a crash: everything before it is whole.
     }
   }
@@ -199,17 +201,19 @@ export function journal(
   }
   /** Takes over the state of this moment; what is new in it waits in `owing`. */
   function take(now: Dict, all = false) {
-    return job('saving', () => {
-      // Should this fail half way, the steps so far are lost: only a whole save is right then.
-      const before = store
-      store = undefined
-      const steps = changes(kept, now, pass?.next(all || !before))
-      if (steps.length) {
-        owing += `${JSON.stringify(steps)}\n`
-        real ||= !steps.every(isClock)
-      }
-      store = before
-    })
+    return operation('state save', () =>
+      job('saving', () => {
+        // Should this fail half way, the steps so far are lost: only a whole save is right then.
+        const before = store
+        store = undefined
+        const steps = changes(kept, now, pass?.next(all || !before))
+        if (steps.length) {
+          owing += `${JSON.stringify(steps)}\n`
+          real ||= !steps.every(isClock)
+        }
+        store = before
+      })
+    )
   }
   return {
     /** The copy it compares with. */

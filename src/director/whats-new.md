@@ -1,3 +1,13 @@
+1.4.12
+
+- After a Reload the Director and its managers also know their own older answers, as far as there is room, and are told how many were left out. That holds for a second and third Reload too.
+- When Director opens again, a resting chat hears which of its known background commands ended when Director closed.
+- Point at the Memory, CPU or GPU half circle to see the shares the computer can measure by program. Click Director to see its memory or CPU use by manager. GPU use can show programs when the computer reports them, but Director cannot split it by manager.
+- Point at Disk to see any measured space for Director or Ubuntu. Disk cannot be split by program. The meters label use they cannot assign.
+- Checklist changes return a short confirmation with the row and its current status.
+- A manager that only has a watcher running no longer says "Waits for its test".
+- Director writes serious faults of its own into its log on this computer: a crash, a chat that ends or does not start, a message that did not arrive, something not saved, a failed update. Each is one line with the kind, the place and how often, and nothing you wrote.
+
 1.4.11
 
 - After a Reload the Director and its managers know what was said before, not only the last half hour: everything typed to them, the program's own summary and what was said since. Each message says who wrote it, where that is recorded. What does not fit, about 200,000 characters, is counted and named.

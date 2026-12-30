@@ -8,7 +8,7 @@ import type { Entry } from './workspace'
 import { renderView } from './tab-state'
 import { openLink } from './terminal'
 import { guestSizes, remoteTerminal, unwatchTerminals } from './program-io'
-import { audit, failure } from './signals'
+import { audit, critical, failure } from './signals'
 import { openTerminal, toTerminal } from './terminal-feed'
 import { network } from './relay-line'
 import { remoteHost } from './remote-host'
@@ -72,7 +72,16 @@ export function remoteDeck(win: BrowserWindow) {
   const host = remoteHost(
     {
       changed: () => desk.show(),
-      audit,
+      audit: (line) => {
+        audit(line)
+        if (
+          line === 'remote: relay lost' ||
+          line === 'remote: relay refused' ||
+          line.startsWith('remote: the phone page could not be read:')
+        ) {
+          critical('remote unavailable', 'remote-deck')
+        }
+      },
       left: (who, rights) => (rights ? guestSizes(who, rights === 'full') : unwatchTerminals(who)),
       async run(run, c, who, out) {
         const e = desk.find(run)
@@ -88,7 +97,12 @@ export function remoteDeck(win: BrowserWindow) {
     safeKey,
     () => desk?.relay() ?? ''
   )
-  const gate = firewallGate(audit)
+  const gate = firewallGate((line) => {
+    audit(line)
+    if (line.startsWith('remote: Windows Firewall could not be read')) {
+      critical('remote unavailable', 'remote-deck')
+    }
+  })
   const keep = () =>
     void store
       .keep(
@@ -96,7 +110,7 @@ export function remoteDeck(win: BrowserWindow) {
           .filter((t) => t.met)
           .map((t) => ({ id: t.id, peer: t.peer, name: t.name }))
       )
-      .catch((error: unknown) => failure('save remote tabs', error))
+      .catch((error: unknown) => failure('save remote tabs', error, 'remote-deck'))
   const known = (peer: Peer) => store.computers().find((c) => c.id === peer.fingerprint)
   /** Kept under the home computer's certificate: the newest link says where it is found. */
   function remember(t: Remote) {
@@ -107,7 +121,7 @@ export function remoteDeck(win: BrowserWindow) {
         peer: t.peer,
         met: t.link.info.admitted || known(t.peer)?.met
       })
-      .catch((error: unknown) => failure('save computers', error))
+      .catch((error: unknown) => failure('save computers', error, 'remote-deck'))
   }
   function open(id: string, at: Peer, name: string, secret?: string) {
     const peer = secret ? at : (known(at)?.peer ?? at)
@@ -137,6 +151,7 @@ export function remoteDeck(win: BrowserWindow) {
             tab.screens.has(screen) &&
             toTerminal(screen, tab.stale.delete(screen) ? `\u001bc${text}` : text),
           changed(live) {
+            if (tab.link.info.state === 'lost') critical('remote unavailable', 'remote-deck')
             if (live) {
               // Its word alone does not keep the tab: only a password that was typed here and taken.
               const { admitted } = tab.link.info

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 
 const log: string[] = []
 vi.mock('./signals', () => ({
+  critical: vi.fn(),
   recorder: () => () => undefined,
   audit: (line: string) => log.push(line)
 }))

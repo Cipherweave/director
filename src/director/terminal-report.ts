@@ -62,6 +62,7 @@ export function terminalReport(node: Chat, folder: string, token: string, sessio
   let exitCode: number | undefined
   let helperFailed = false
   let signal = ''
+  let cleanExit = false
   return {
     feed(chunk: Buffer) {
       if (!data) {
@@ -88,7 +89,9 @@ export function terminalReport(node: Chat, folder: string, token: string, sessio
         return false
       }
       try {
-        signal = JSON.parse(line).ended?.signal ?? signal
+        const ended = JSON.parse(line).ended
+        signal = ended?.signal ?? signal
+        cleanExit = ended?.code === 0
       } catch {
         // Half a line: the exit code still tells.
       }
@@ -115,6 +118,7 @@ export function terminalReport(node: Chat, folder: string, token: string, sessio
         strays.splice(0, strays.length - 5)
       }
     },
+    cleanExit: () => cleanExit,
     noChat: (buffer: string) => NO_CHAT.test(plain(buffer.slice(-65536))),
     strays: () => strays.join(' | '),
     /** It did not end by itself: its host went without a word, or something killed it. */

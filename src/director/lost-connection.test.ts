@@ -9,6 +9,7 @@ const fake = vi.hoisted(() => {
   return { starts: [] as Start[], answers: [] as boolean[], tries: 0 }
 })
 vi.mock('./signals', () => ({
+  critical: vi.fn(),
   recorder: () => () => undefined,
   audit: () => undefined,
   configureSignals: () => undefined,
@@ -55,6 +56,7 @@ vi.mock('electron', () => ({
   ipcMain: { on: () => undefined }
 }))
 import { sessions } from './sessions'
+import { critical } from './signals'
 import { LOST } from './ubuntu-link'
 import { resume } from './resume'
 import type { Chat, View } from './shared'
@@ -212,3 +214,36 @@ it('puts a manager wake on its chat queue and delivers it when its prompt is cle
   expect(ask).toHaveBeenLastCalledWith(line, [])
   expect(manager.queued).toEqual([])
 })
+
+it.each([true, false])(
+  'logs an ending with a pending message only if unexpected (%s)',
+  (expectedEnd) => {
+    vi.mocked(critical).mockClear()
+    const n = node('Garden', null)
+    const view = {
+      board: { nodes: [n], areas: [], run: 'r' },
+      folder: '/home/demo/garden',
+      wsl: true,
+      available: ['claude'],
+      roles: { director: '', manager: '' },
+      quotas: {}
+    } as unknown as View
+    const host = sessions(view, () => undefined)
+    host.launch(n, '', true)
+    Object.assign(n, {
+      state: 'Working',
+      ready: true,
+      outgoing: { text: 'Paint the door', from: 'You', files: [], at: Date.now() }
+    })
+    fake.starts[0].receive({ failure: 'The terminal ended.', expectedEnd })
+
+    if (expectedEnd) {
+      expect(critical).not.toHaveBeenCalled()
+    } else {
+      expect(vi.mocked(critical).mock.calls).toEqual([
+        ['chat ended', 'sessions'],
+        ['message failed', 'sessions']
+      ])
+    }
+  }
+)

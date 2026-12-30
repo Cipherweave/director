@@ -50,6 +50,14 @@ jobs:
       - run: node config/agent-map/tree.test.mjs director-build/runtime/resources/app/bin/${{ matrix.helper }}
       - run: node config/agent-map/console.test.mjs director-build/runtime/resources/app/bin/${{ matrix.helper }}
       - run: node config/agent-map/usage.test.mjs --portable director-build/runtime/resources/app/bin/${{ matrix.helper }}
+      - name: Install the browser for the checklist test on Linux
+        if: runner.os == 'Linux'
+        run: pnpm exec playwright-core install --with-deps --only-shell chromium
+      - name: Install the browser for the checklist test on Windows
+        if: runner.os == 'Windows'
+        run: pnpm exec playwright-core install --only-shell chromium
+      - name: Scroll the checklist to its last row
+        run: node config/agent-map/scroll-check.mjs director-build/runtime/resources/app scroll-evidence --checklist
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.file }}

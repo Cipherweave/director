@@ -232,7 +232,10 @@ export function provider(
       receive(
         f.params?.turn?.status === 'completed'
           ? { done: true }
-          : { failure: 'Turn stopped or failed.' }
+          : {
+              failure: 'Turn stopped or failed.',
+              expectedEnd: f.params?.turn?.status === 'interrupted'
+            }
       )
     }
     codexApproval(f, receive, send)

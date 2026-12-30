@@ -990,7 +990,7 @@ describe('after a restart', () => {
 })
 describe('a guest and the settings of this computer', () => {
   const allowed =
-    'answer approve attach attachChat attachment cancel configure continue history holdQueue input limits manager models optimize preview recall reload remove rename requeue retrySubmit retryTerminal sample send size slash start stop typing unqueue warm'.split(
+    'answer approve attach attachChat attachment breakdown cancel configure continue history holdQueue input limits manager models optimize preview recall reload remove rename requeue retrySubmit retryTerminal sample send size slash start stop typing unqueue warm'.split(
       ' '
     )
   /** Every action any file of the app names. */

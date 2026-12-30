@@ -1,5 +1,7 @@
+import { operation } from './stall-watch'
 // Copy and paste go through the app itself, so they work in every pane: the Terminal, the Chat,
 // a code block. The right click menu is the system's own.
+import { hiddenLaunch } from './data-root'
 import { clipboard, Menu, type BrowserWindow } from 'electron'
 import type { Command } from './shared'
 
@@ -21,9 +23,10 @@ export function menuItems(c: Pick<Command, 'text' | 'link' | 'paste'>): Item[] {
 
 /** Handles "copy" and "menu"; says whether the command was one of the two. */
 export function clip(c: Command, win: BrowserWindow, open: (url: string) => unknown) {
+  if (hiddenLaunch()) return c.action === 'copy' || c.action === 'menu'
   if (c.action === 'copy') {
     if (c.text) {
-      clipboard.writeText(c.text)
+      operation('clipboard', () => clipboard.writeText(c.text!))
     }
     return true
   }
@@ -31,8 +34,8 @@ export function clip(c: Command, win: BrowserWindow, open: (url: string) => unkn
     return false
   }
   const acts = {
-    copy: () => clipboard.writeText(c.text ?? ''),
-    copyLink: () => clipboard.writeText(c.link ?? ''),
+    copy: () => operation('clipboard', () => clipboard.writeText(c.text ?? '')),
+    copyLink: () => operation('clipboard', () => clipboard.writeText(c.link ?? '')),
     openLink: () => void open(c.link ?? ''),
     paste: () => win.webContents.paste()
   }

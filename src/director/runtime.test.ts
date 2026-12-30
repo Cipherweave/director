@@ -13,6 +13,9 @@ it('passes the two continuation flags through WSLENV only for a Claude resume', 
   vi.stubEnv('DIRECTOR_PACKAGED', '1')
   vi.stubEnv('LOCALAPPDATA', '/demo/appdata')
   vi.stubEnv('SystemRoot', '/demo/windows')
+  // A chat of Director has these already: then they count as the person's own choice.
+  vi.stubEnv('CLAUDE_CODE_RESUME_THRESHOLD_MINUTES', undefined)
+  vi.stubEnv('CLAUDE_CODE_RESUME_TOKEN_THRESHOLD', undefined)
   const { launchProgram } = await import('./runtime')
   const flags = ['CLAUDE_CODE_RESUME_INTERRUPTED_TURN', 'CLAUDE_CODE_RESUME_SHOWS_CUT_OFF_CALLS']
   const args = ['--resume', 'saved-chat']

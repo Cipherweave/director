@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
 import { expectAll, inOrder, lookAgain } from './comeback'
+import { critical } from './signals'
 import { resume } from './resume'
 import { rooms } from './room-state'
 import { rest } from './setup'
@@ -345,6 +346,17 @@ describe('when it cannot open', () => {
       expect([await again(), n.cut]).toEqual([true, true])
     }
   )
+})
+
+it('reports the failed recovery after a version change', async () => {
+  vi.mocked(critical).mockClear()
+  process.env.APP_BUILD_STAMP = 'new'
+  fake.helper = 'A private error from the helper.'
+  const view = reopened([node('Director', null, { state: 'Working' })])
+  const { done } = await start([view], undefined, 'old')
+  await vi.advanceTimersByTimeAsync(10000)
+  expect(await done).toBe(0)
+  expect(critical).toHaveBeenCalledExactlyOnceWith('update recovery failed', 'comeback')
 })
 
 it('after an update it says how many came back', async () => {

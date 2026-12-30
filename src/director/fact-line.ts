@@ -1,6 +1,6 @@
 // The app's own line of fact to a chat: what happened to it, never how to work. It stands in the chat
 // under the app's name, waits for the prompt like any message, and is written once.
-import { tell, type Chat } from './shared'
+import { tell, type Board, type Chat } from './shared'
 
 export const APP = 'Director app'
 /** Codex has no switch to go on with a turn that was cut off; Claude has one (runtime.ts). */
@@ -41,3 +41,29 @@ export function dropFacts(n: Chat, over: boolean) {
 /** What a chat was in when its program went away: at a question it waits for the person. */
 export const cutOff = (n: Chat, busy: boolean): Chat['cut'] =>
   n.question || n.state === 'Waiting for you' ? 'question' : busy || undefined
+
+/** The saved map still has the background rows from before the programs were closed. */
+export function commandsAtClose(board: Board) {
+  const commands = new Map<string, Set<string>>()
+  for (const n of board.nodes) {
+    if (
+      n.parent &&
+      n.observed &&
+      !n.archived &&
+      !n.removed &&
+      !n.retired &&
+      n.state === 'Working' &&
+      (n.helper === 'Process' || n.helper === 'Worker')
+    ) {
+      const names = commands.get(n.parent) ?? new Set<string>()
+      names.add(n.name)
+      commands.set(n.parent, names)
+    }
+  }
+  return commands
+}
+
+export function commandsEnded(n: Chat, names: Set<string>) {
+  const list = [...names].map((name) => JSON.stringify(name)).join(', ')
+  fact(n, `From Director, the app: These background commands ended when Director closed: ${list}.`)
+}

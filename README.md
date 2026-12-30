@@ -48,18 +48,22 @@ Each manager has its own section. Each row shows its sign and name. A started it
 
 **Terminal** and **Chat** show the same conversation. Terminal is the real program. Chat is easier to read.
 
-**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over what was typed to them, the program’s summary, and the conversation since that summary, up to about 200,000 characters. Director says when some of that history did not fit.
+**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over messages they received, their own older answers, the program’s summary, and recent conversation, up to about 200,000 characters. Director reports how much history did not fit.
 
-After a Director update interrupts a working chat, Claude continues on its own. Director sends Codex a note so it can continue, unless it was waiting for your answer. Chats stopped with Esc or Pause stay stopped. After a restart, Director opens long saved Claude chats in full. If Claude still needs an answer, **Resume chat?** appears on the map and beside the chat.
+After a Director update interrupts a working chat, Claude continues on its own. Director sends Codex a note so it can continue, unless it was waiting for your answer. Chats stopped with Esc or Pause stay stopped. After a restart, Director opens long saved Claude chats in full. If Claude still needs an answer, **Resume chat?** appears on the map and beside the chat. When Director reopens, a resting chat gets a note if Director knows which of its background commands ended.
 
 ### Your computer and your limits
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/director/meters-dark.png">
-  <img src="docs/assets/director/meters-light.png" alt="Meters for memory, processor and disk, and the used part of the Claude and OpenAI limits">
+  <img src="docs/assets/director/meters-light.png" alt="Meters for memory, CPU and disk, and the used part of the Claude and OpenAI limits">
 </picture>
 
 Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. When memory or disk space is short, a start is refused and says why.
+
+Point at a half circle in the Computer panel to see the shares your computer can measure. Select Director in Memory or CPU to see use by manager. GPU can show use by program when reported. Disk shows measured space for Director and Ubuntu when available.
+
+Director records serious faults in its local log, including crashes, chats that fail to start, and failed saves or updates. The fault entries leave out your chat text.
 
 Agents can also run long tests and builds through Director. They run side by side when their estimated memory fits. A build or test that needs more room waits and starts on its own. When the computer runs out of memory, Director stops a test that outgrew its plan, not your agents.
 

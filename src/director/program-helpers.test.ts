@@ -16,7 +16,13 @@ vi.mock('./runtime', async (original) => ({
   },
   closeTerminal: () => undefined
 }))
+vi.mock('./signals', async (original) => ({
+  ...(await original<object>()),
+  recorder: () => vi.fn(),
+  critical: vi.fn()
+}))
 import { program } from './program'
+import { critical } from './signals'
 import { signal } from './program-events'
 import { terminalCommand } from './program-io'
 import type { Event } from './provider'
@@ -48,13 +54,17 @@ async function open() {
   })
   fake.child = child
   const states: string[] = []
+  const events: Event[] = []
   const session = '0f0f0f0f-0000-4000-8000-000000000001'
   const node = { id: 'a', parent: 'd', agent: 'claude', messages: [], state: 'Working' }
   const chat = program(
     '/demo',
     node as unknown as Chat,
     '',
-    (e: Event) => void (e.screenState && states.push(e.screenState)),
+    (e: Event) => {
+      events.push(e)
+      if (e.screenState) states.push(e.screenState)
+    },
     session
   )
   let step = 0
@@ -86,7 +96,7 @@ async function open() {
       { isDestroyed: () => true } as never,
       { screen: chat.screen } as never
     )
-  return { chat, hook, show, states, press, written }
+  return { chat, child, events, hook, show, states, press, written }
 }
 
 it('is ready for a message as soon as its turn is over, and stays so while eight sub agents work', async () => {
@@ -207,5 +217,39 @@ it('takes several messages at work, one after the other, and its state never cha
   await hook('Stop')
   await show(waiting, 3)
   expect(states.at(-1)).toBe('ready')
+  chat.stop()
+})
+
+it('ignores a replayed prompt hook without logging a delivery fault', async () => {
+  vi.mocked(critical).mockClear()
+  const { chat, hook, events } = await open()
+  const prompt = { prompt: 'Draw the roof', event_id: 'same-event' }
+  await hook('UserPromptSubmit', prompt)
+  const seen = events.length
+  await hook('UserPromptSubmit', prompt)
+  expect(events).toHaveLength(seen)
+  expect(critical).not.toHaveBeenCalled()
+  chat.stop()
+})
+
+it('does not report a closed chat when Director stops its terminal', async () => {
+  vi.mocked(critical).mockClear()
+  const { chat, child, events } = await open()
+  chat.stop()
+  child.emit('close')
+  expect(events.some((e) => e.failure)).toBe(false)
+  expect(critical).not.toHaveBeenCalled()
+})
+
+it('does not report an unsent message when the person presses Escape', async () => {
+  vi.mocked(critical).mockClear()
+  const { chat, events, press, show, written } = await open()
+  chat.ask('Paint the door')
+  await new Promise((done) => setImmediate(done))
+  expect(written.some((part) => part.includes('200~'))).toBe(true)
+  press('\x1b')
+  expect(events.some((e) => e.interrupted)).toBe(true)
+  await show(() => box, 15)
+  expect(critical).not.toHaveBeenCalled()
   chat.stop()
 })

@@ -2,13 +2,13 @@ import { checkUploads, type Chat, type Command, type Upload, type View } from '.
 
 /** What a computer that connects from outside may see and send. Anything not listed is refused. */
 export type Rights = 'view' | 'full'
-const LOOK = 'history preview sample models limits attach'.split(' ')
+const LOOK = 'history preview sample breakdown models limits attach'.split(' ')
 const CONTROL =
   'manager attachChat remove rename recall configure warm start stop retryTerminal retrySubmit send typing unqueue requeue holdQueue answer reload optimize cancel approve continue size input slash attachment'.split(
     ' '
   )
 /** Goes to the shared Director itself, outside the queue of changes: it changes nothing there. */
-export const READS = 'history preview sample models limits typing'.split(' ')
+export const READS = 'history preview sample breakdown models limits typing'.split(' ')
 export const SCREEN = 'attach size input slash attachment'.split(' ')
 export function refusal(action: string, rights: Rights, phone = false) {
   // A phone reads the team, the list and the chats, and writes to a chat. Nothing else.

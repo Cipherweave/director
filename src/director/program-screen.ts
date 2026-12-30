@@ -1,3 +1,4 @@
+import { critical } from './signals'
 /* eslint-disable max-lines -- Why: one state machine decides when a terminal may be typed into; split up, its flags would be shared by files that must change together. */
 import { bare } from './claude-box'
 import { claudeSubmission } from './program-submit'
@@ -106,7 +107,7 @@ export function programScreen(
   /** Typed in Terminal since the last Enter there, and what was drawn before the last key. */
   let keys = ''
   let keyed: number | undefined
-  function told(next: 'sending' | 'unsent', reason: string) {
+  function told(next: 'sending' | 'unsent', reason: string, touched?: boolean) {
     // Typing changes nothing about a turn at work or an open question.
     if (question || (next === 'sending' && working)) {
       record(reason)
@@ -115,6 +116,7 @@ export function programScreen(
     }
     // A still screen says nothing new: the wait for rest starts again, or it would never end.
     if (next === 'unsent') {
+      if (!closed && !touched) critical('message failed', 'program-screen')
       still.watch(true)
     }
   }

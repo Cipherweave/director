@@ -12,9 +12,17 @@ vi.mock('electron', () => ({
   crashReporter: { start: vi.fn() },
   powerMonitor: { on: vi.fn() }
 }))
-const life = vi.hoisted(() => ({ closing: vi.fn(), follow: vi.fn(), trouble: vi.fn() }))
-vi.mock('./runtime', () => ({ root: '/nowhere' }))
+const life = vi.hoisted(() => ({
+  closing: vi.fn(),
+  isClosing: vi.fn(() => false),
+  follow: vi.fn(),
+  trouble: vi.fn()
+}))
+vi.mock('./signals', () => ({ critical: vi.fn() }))
+const runtime = vi.hoisted(() => ({ root: '/nowhere' }))
+vi.mock('./runtime', () => runtime)
 vi.mock('./last-run', () => ({ lastRun: () => life, stateOf: vi.fn() }))
+import { critical } from './signals'
 import { openSaved, watchEnd } from './app-end'
 import type { View } from './shared'
 
@@ -22,8 +30,14 @@ let dir = ''
 beforeEach(() => {
   vi.clearAllMocks()
   dir = mkdtempSync(join(tmpdir(), 'app-end-'))
+  runtime.root = dir
+  vi.stubEnv('DIRECTOR_BACKGROUND_LAUNCH', undefined)
+  vi.stubEnv('ORCA_BACKGROUND_LAUNCH', undefined)
 })
-afterEach(() => rmSync(dir, { recursive: true, force: true }))
+afterEach(() => {
+  vi.unstubAllEnvs()
+  rmSync(dir, { recursive: true, force: true })
+})
 
 it('says that the saved state cannot be read, ends, and leaves every file as it is', () => {
   const path = join(dir, 'director.json')
@@ -32,9 +46,30 @@ it('says that the saved state cannot be read, ends, and leaves every file as it 
   expect(electron.box).toHaveBeenCalledTimes(1)
   expect(electron.box.mock.calls[0].join()).toContain(path)
   expect(electron.exit).toHaveBeenCalledWith(1)
+  expect(critical).toHaveBeenCalledExactlyOnceWith(
+    'state damaged',
+    'app-end',
+    expect.any(SyntaxError),
+    true
+  )
   expect(readFileSync(path, 'utf8')).toBe('{"board":{"nodes":[')
   expect(readdirSync(dir)).toEqual(['director.json'])
 })
+it.each(['DIRECTOR_BACKGROUND_LAUNCH', 'ORCA_BACKGROUND_LAUNCH'])(
+  'logs a failed state read and exits without a dialog with %s',
+  (flag) => {
+    vi.stubEnv(flag, '1')
+    const path = join(dir, 'director.json')
+    writeFileSync(path, '{"board":{"nodes":[')
+    expect(() => openSaved(path)).toThrow()
+    expect(electron.box).not.toHaveBeenCalled()
+    expect(electron.exit).toHaveBeenCalledWith(1)
+    expect(readFileSync(join(dir, 'signals.log'), 'utf8')).toContain(
+      'saved state could not be read'
+    )
+    expect(readFileSync(path, 'utf8')).toBe('{"board":{"nodes":[')
+  }
+)
 it('says nothing on the first start', () => {
   expect(openSaved(join(dir, 'director.json'))).toBeUndefined()
   expect(electron.box).not.toHaveBeenCalled()
@@ -50,4 +85,16 @@ it('saves soon when Windows asks to sign out, and whole when it does', () => {
   win.emit('session-end')
   expect(save.last).toHaveBeenCalledTimes(1)
   expect(life.closing).toHaveBeenCalledWith('system')
+})
+
+it('logs a child crash and keeps its legacy trouble, then stays quiet on shutdown', () => {
+  watchEnd({} as View)
+  const childGone = electron.on.mock.calls.find(([name]) => name === 'child-process-gone')?.[1]
+  expect(childGone).toBeTypeOf('function')
+  childGone({}, { type: 'GPU', reason: 'crashed', exitCode: 5 })
+  expect(life.trouble).toHaveBeenCalledWith('GPU process: crashed, code 5')
+  expect(critical).toHaveBeenCalledExactlyOnceWith('child exited', 'app-end')
+  life.isClosing.mockReturnValueOnce(true)
+  childGone({}, { type: 'GPU', reason: 'killed', exitCode: 1 })
+  expect(critical).toHaveBeenCalledTimes(1)
 })

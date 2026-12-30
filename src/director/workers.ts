@@ -1,3 +1,4 @@
+import { critical } from './signals'
 import { job } from './job-marks'
 import { programOf } from './program-options'
 import { attachManager, shortModel } from '../shared/agent-map/layers'
@@ -275,6 +276,9 @@ export function workers(
         !n.question &&
         Date.now() - n.first.at > SLOW
       ) {
+        if (!n.held && !n.closing && !n.archived && !n.removed && !n.retired) {
+          critical('task unconfirmed', 'workers')
+        }
         n.first.told = true
         n.state = 'Failed'
         n.line = 'Did not take its task'

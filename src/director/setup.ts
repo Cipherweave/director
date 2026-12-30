@@ -1,5 +1,6 @@
+import { operation } from './stall-watch'
 import { app, dialog, type BrowserWindow } from 'electron'
-import { cutOff } from './fact-line'
+import { commandsAtClose, commandsEnded, cutOff } from './fact-line'
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, isAbsolute, join, relative, resolve } from 'node:path'
 import {
@@ -77,7 +78,8 @@ export function firstStart(view: Saved, fresh: boolean) {
       if (!lstatSync(file).isFile() || relative(file, realpathSync(file))) {
         continue
       }
-      const source: Saved = JSON.parse(readFileSync(file, 'utf8'))
+      const text = operation('state read', () => readFileSync(file, 'utf8'))
+      const source: Saved = operation('state parse', () => JSON.parse(text))
       const tab = [source, ...(source.others ?? [])].find(
         (v) => v.folder && !internalFolder(v.folder) && !v.terminal
       )
@@ -166,6 +168,7 @@ export function rest(view: View) {
     view.board.nodes = []
   }
   view.available = []
+  const commands = commandsAtClose(view.board)
   for (const n of view.board.nodes) {
     if (n.parent && !n.observed && view.settings && inTerminal(view.settings)) {
       intoTerminal(n)
@@ -225,6 +228,20 @@ export function rest(view: View) {
       } else if (n.task?.waits) {
         n.state = n.held ? 'Paused' : 'Starting'
       } else if (n.interactive || n.deferred) {
+        const names = commands.get(n.id)
+        if (
+          names &&
+          n.state === 'Idle' &&
+          !n.held &&
+          !n.broken &&
+          !n.escaped &&
+          !n.cut &&
+          !n.question &&
+          n.conversation &&
+          /^[a-z0-9][a-z0-9_-]{0,180}$/i.test(n.conversation)
+        ) {
+          commandsEnded(n, names)
+        }
         n.cut ||= cutOff(n, n.state === 'Working')
         n.state = 'Paused'
         n.line = ''
@@ -298,6 +315,7 @@ export async function chooseFolder(view: View, win: BrowserWindow, text: string)
       : join(terminalHome, text.slice(2))
     : text
   if (!path) {
+    if (hiddenLaunch()) return
     const result = await dialog.showOpenDialog(win, {
       properties: ['openDirectory'],
       defaultPath: view.wsl ? ubuntuShare(guestHome() ?? '/home') : undefined

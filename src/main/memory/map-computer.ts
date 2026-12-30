@@ -13,8 +13,10 @@ import { nvidiaReading, usage, windowsCounters, windowsReading, type Win } from 
 import { listAgentProcessRoots, readAgentProcessChat } from './agent-process-registry'
 import { enumerateHostProcesses } from './host-process-index'
 import { collectHostMemory } from './host-memory'
-import { heavySteps, noteHeavy } from './heavy-steps'
+import { heavySteps, noteHeavy, type Heavy } from './heavy-steps'
 import { collectSubtree } from './process-index'
+import type { Metric } from '../../shared/agent-map/shares'
+import type { ShareReading } from './share-parts'
 
 const native = process.platform === 'win32'
 // Only the session's own host knows which orphans are its own there: neither system tells.
@@ -43,23 +45,33 @@ export function jobList(line: string): Job[] | undefined {
 let ubuntu: { at: number; ram: LinuxMemory; held: number } | undefined
 /** The sessions whose host reports from Ubuntu. Bounded by the sessions of one app run. */
 const inUbuntu = new Set<number>()
+const heavyBoards = new Map<boolean, { at: number; rows: Heavy[] }>()
+export function shareHeavy(now: number) {
+  return [...heavyBoards].flatMap(([ubuntu, { at, rows }]) =>
+    now - at < 12000 ? rows.map((row) => ({ ...row, ubuntu })) : []
+  )
+}
 const amount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 export function reportJob(pid: number, line: string): number | undefined {
   try {
     const v = JSON.parse(line)
-    inUbuntu.delete(pid)
     if (Array.isArray(v.processes)) {
+      inUbuntu.delete(pid)
       const rows = v.processes.filter(
         (p: Record<string, unknown>) => amount(p?.pid) && amount(p.memory) && amount(p.cpu)
       )
       jobRows.set(pid, rows)
       heard.set(rows, Date.now())
     }
-    noteHeavy(v.heavy, Date.now(), pid)
     const ram = v.ubuntu && linuxRam(v.ubuntu)
     if (ram) {
       ubuntu = { at: Date.now(), ram, held: heldOf(ram, v.ubuntu.unused) }
       inUbuntu.add(pid)
+    }
+    const now = Date.now()
+    noteHeavy(v.heavy, now, pid)
+    if (Array.isArray(v.heavy)) {
+      heavyBoards.set(wsl || !!ram || inUbuntu.has(pid), { at: now, rows: heavySteps(now) })
     }
     const count = typeof v === 'number' ? v : v.tasks
     return Number.isSafeInteger(count) && count >= 0 ? count : undefined
@@ -71,6 +83,8 @@ const linux = process.platform === 'linux'
 const wsl = linux && /microsoft/i.test(os.release())
 let worker: ReturnType<typeof spawnProcess> | undefined
 let pending: ((v: Win) => void) | undefined
+let shareRequest = 0
+const shareReplies = new Map<number, (reading?: ShareReading) => void>()
 let idle: ReturnType<typeof setTimeout>
 let retry = 0
 let fails = 0
@@ -82,13 +96,14 @@ export function closeCounters() {
   const child = worker
   worker = undefined
   pending?.({})
+  for (const finish of shareReplies.values()) finish()
   clearTimeout(idle)
   child?.stdin?.end()
   child?.kill()
 }
-async function windows(): Promise<Win> {
+function counterWorker() {
   if ((!wsl && !native) || Date.now() < retry) {
-    return {}
+    return
   }
   if (!worker) {
     const program = native
@@ -114,6 +129,11 @@ async function windows(): Promise<Win> {
           return
         }
         try {
+          const reply = JSON.parse(line)
+          if (Number.isSafeInteger(reply?.request)) {
+            shareReplies.get(reply.request)?.(reply.reading ?? undefined)
+            return
+          }
           const reading = windowsReading(line)
           fails = 0
           pending?.(reading)
@@ -123,22 +143,54 @@ async function windows(): Promise<Win> {
       })
     }
   }
+  return worker
+}
+function restCounters() {
+  clearTimeout(idle)
+  idle = setTimeout(closeCounters, 60000)
+  idle.unref()
+}
+let lastShares: Promise<unknown> = Promise.resolve()
+/** One after the other: Windows answers no second question while it works on one. */
+export function readWindowsShares(metric: Metric): Promise<ShareReading | undefined> {
+  const answer = lastShares.then(() => askWindowsShares(metric))
+  lastShares = answer.catch(() => undefined)
+  return answer
+}
+function askWindowsShares(metric: Metric): Promise<ShareReading | undefined> {
+  const child = counterWorker()
+  if (!child) return Promise.resolve(undefined)
+  clearTimeout(idle)
+  const id = ++shareRequest
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => finish(), 20000)
+    const finish = (reading?: ShareReading) => {
+      clearTimeout(timer)
+      shareReplies.delete(id)
+      if (worker === child) restCounters()
+      resolve(reading)
+    }
+    shareReplies.set(id, finish)
+    child.stdin?.write(`shares ${id} ${metric}\n`)
+  })
+}
+async function windows(): Promise<Win> {
+  const child = counterWorker()
+  if (!child) return {}
   // It rests from its answer on, not from the question: its start may take long.
   clearTimeout(idle)
   return new Promise((resolve) => {
-    const enough = patience(worker!, 12000, () => {
+    const enough = patience(child, 12000, () => {
       giveUp()
       closeCounters()
     })
     pending = (v) => {
       pending = undefined
       enough()
-      clearTimeout(idle)
-      idle = setTimeout(closeCounters, 60000)
-      idle.unref()
+      if (worker === child) restCounters()
       resolve(v)
     }
-    worker?.stdin?.write('sample\n')
+    child.stdin?.write('sample\n')
   })
 }
 function ticks() {
@@ -262,6 +314,13 @@ async function agents(): Promise<AgentLoad[]> {
     })
     .sort((a, b) => b.memory - a.memory)
 }
+export const ubuntuJob = (pid: number) => inUbuntu.has(pid)
+export function shareJob(pid: number, now = Date.now()) {
+  const rows = jobRows.get(pid)
+  return rows?.length && now - (heard.get(rows) ?? 0) < 12000 ? rows : undefined
+}
+let latest: Computer | undefined
+export const lastComputer = () => latest
 let lastAgents: AgentLoad[] = []
 export async function computer(): Promise<Computer> {
   const [win, here, load, graphics, tree, rate, volume] = await Promise.all([
@@ -284,7 +343,7 @@ export async function computer(): Promise<Computer> {
   const disk = win.disk ?? volume
   const local = here?.ram
   const inside = wsl ? here : native ? ubuntuMemory(at) : undefined
-  return {
+  return (latest = {
     at,
     windows: native ? (win.ram ?? local) : win.ram,
     standby: win.standby,
@@ -308,5 +367,5 @@ export async function computer(): Promise<Computer> {
       : {}),
     agents: tree,
     limits: []
-  }
+  })
 }

@@ -5,6 +5,7 @@ export const bridge = (
   window as unknown as {
     director: {
       path: (file: File) => string
+      fault: (kind: 'window error' | 'window rejection') => void
       command: <T = void>(c: Command) => Promise<T>
       output: (cb: (id: string, text: string, start?: TerminalStart) => void) => () => void
       maximized: (cb: (value: boolean) => void) => () => void

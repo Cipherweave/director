@@ -1,5 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('./capacity', () => ({ checkStart: async () => ({ memory: 1 }), releaseSlot: () => {} }))
+const diagnostic = vi.hoisted(() => vi.fn())
+vi.mock('./signals', async (original) => {
+  const { criticalLog } = await import('./critical-log')
+  return { ...(await original<object>()), critical: criticalLog(diagnostic) }
+})
 import { workers } from './workers'
 import { flags, help } from './commands'
 import { initial } from './preferences'
@@ -288,9 +293,17 @@ it('a manager can resume a saved assignment from the old start queue', async () 
 
 it('a start whose program never took its task is failed, and Resume starts it with that task', async () => {
   const { m, w, view, did, run, tick } = setup()
+  diagnostic.mockClear()
+  tick()
+  expect(diagnostic).not.toHaveBeenCalled()
   const first = { text: 'Guide\n\nDig', at: Date.now() - 181000 }
   Object.assign(w, { state: 'Starting', line: 'Waiting for the prompt', first })
   tick()
+  tick()
+  expect(diagnostic).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/critical: task unconfirmed \| workers \| count 1\n$/),
+    false
+  )
   expect([w.state, w.line, truth(view.board, w)]).toEqual([
     'Failed',
     'Did not take its task',

@@ -366,3 +366,12 @@ it('keeps folders out of the log, also with spaces, brackets and Windows paths',
     'Object.read (main.js:1:2)'
   )
 })
+
+it('reports the fixed operation while the main thread is still blocked', async () => {
+  const line = /still blocked after 2 s .*\| active operation: state parse \|/
+  const text = await frozen(
+    "function freeze() { w.operation('state parse', () => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5000)) }",
+    /still blocked after 2 s .*\| active operation: state parse \|[^\n]*\n/
+  )
+  expect(text).toMatch(line)
+}, 20000)

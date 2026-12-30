@@ -22,3 +22,13 @@ it('says plainly that there is no internet, in the words Claude Code leaves when
   expect(report.ended('Something else went wrong', 1)).toBe('The program exited with code 1.')
   expect(n.terminalIssue).toBeDefined()
 })
+
+it('distinguishes an observed clean chat exit from a missing or failed exit', () => {
+  const n = { id: 'a', agent: 'claude', parent: null } as Chat
+  const report = terminalReport(n, '/demo', 'token', 'session')
+  expect(report.cleanExit()).toBe(false)
+  report.fate('{"ended":{"code":1}}')
+  expect(report.cleanExit()).toBe(false)
+  report.fate('{"ended":{"code":0}}')
+  expect(report.cleanExit()).toBe(true)
+})

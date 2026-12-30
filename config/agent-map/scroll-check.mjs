@@ -1,6 +1,7 @@
 // Whether every list of the window really scrolls to its last row: wheel, touch, keyboard, many window sizes.
 // The finished page of an app in a browser that draws nowhere, with a made-up team.
 // node scroll-check.mjs <built app> <new evidence folder> [mac|still] [busy]      BROWSER=<headless shell>
+import assert from 'node:assert/strict'
 import { build } from 'esbuild'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
@@ -9,7 +10,8 @@ import { pathToFileURL } from 'node:url'
 import { chromium } from 'playwright-core'
 
 const [appDir, evidence] = process.argv.slice(2, 4).map((p) => resolve(p))
-const mac = process.argv[4] === 'mac'
+const checklist = process.argv.includes('--checklist')
+const mac = process.argv[4] === 'mac' || (checklist && process.platform === 'darwin')
 // The team works and the page gets a change ten times a second, as in a real day.
 const busy = process.argv[5] === 'busy'
 mkdirSync(evidence, { recursive: true })
@@ -31,7 +33,19 @@ export { windowFeed } from './src/director/window-changes.ts'`,
 const { workingTeam, work, windowFeed } = await import(pathToFileURL(parts))
 const view = workingTeam()
 // A saved board of a real computer in its place, as another computer shows it: DATA=<file> (stays here).
-if (process.env.DATA) {
+if (checklist) {
+  // The long checklist fixture from the Mac check, with a known final row.
+  view.board.areas = Array.from({ length: 4 }, (_, a) => ({
+    id: `scroll-area-${a}`,
+    name: `Subject ${a}`,
+    checks: Array.from({ length: 12 }, (_, i) => ({
+      id: `scroll-item-${a}-${i}`,
+      text: `Row ${i} of subject ${a}, a sentence that may need two lines here`,
+      state: 'open',
+      revision: 1
+    }))
+  }))
+} else if (process.env.DATA) {
   view.board = JSON.parse(readFileSync(process.env.DATA, 'utf8')).board
   view.selected = view.board.nodes[0].id
   view.remote = {
@@ -192,6 +206,61 @@ const look = (css) =>
     }
   }, css)
 const top = (css) => page.evaluate((c) => void (window.kept[c].scrollTop = 0), css)
+if (checklist) {
+  try {
+    const css = '.am-list'
+    const finalRow = page.getByText(
+      'Row 11 of subject 3, a sentence that may need two lines here',
+      {
+        exact: true
+      }
+    )
+    await page.evaluate(() => {
+      document
+        .querySelectorAll('.am-list > .am-section > .am-area[aria-expanded="false"]')
+        .forEach((button) => button.click())
+    })
+    await finalRow.waitFor({ state: 'attached' })
+    const start = await look(css)
+    assert(start && start.all - start.height > 200, 'Checklist must overflow its panel')
+    await top(css)
+    assert(!(await look(css)).lastSeen, 'The last row must begin outside the visible panel')
+    if (process.env.CHECKLIST_SCROLL_PLANT === '1') {
+      // Plant an overflow regression after identifying the scrolling element.
+      await page.evaluate((selector) => {
+        window.kept[selector].style.setProperty('overflow-y', 'hidden', 'important')
+      }, css)
+    }
+    await page.mouse.move(start.x, start.y)
+    for (let i = 0; i < 40; i++) {
+      await page.mouse.wheel(0, 120)
+      const current = await look(css)
+      if (current?.lastSeen && current.at >= current.all - current.height - 2) break
+    }
+    await page.screenshot({ path: join(evidence, 'checklist-last-row.png') })
+    const end = await look(css)
+    const finalRowHit = await finalRow.evaluate((row) => {
+      const bounds = row.getBoundingClientRect()
+      const hit = document.elementFromPoint(
+        bounds.left + bounds.width / 2,
+        bounds.top + bounds.height / 2
+      )
+      return row.contains(hit)
+    })
+    assert(
+      end?.same && end.lastSeen && finalRowHit && end.at >= end.all - end.height - 2,
+      'Wheel input could not reach the last checklist row'
+    )
+    assert.deepEqual(errors, [], 'The renderer reported errors')
+    console.log(
+      `PASS the wheel reaches the last checklist row (${end.at} of ${end.all - end.height})`
+    )
+  } finally {
+    await browser.close()
+    server.close()
+  }
+  process.exit(0)
+}
 const touch = await context.newCDPSession(page)
 // While the page itself is at work for two seconds: how long one turn of the wheel waits for its answer.
 const waits = {}

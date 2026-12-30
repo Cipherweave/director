@@ -31,6 +31,10 @@ import './agents.css'
 import './remote.css'
 import './panel-size.css'
 
+// Send only fixed event kinds across the bridge.
+window.addEventListener('error', () => bridge.fault('window error'))
+window.addEventListener('unhandledrejection', () => bridge.fault('window rejection'))
+
 const ask = () => command<Pick<View, 'folder' | 'error'>>({ action: 'view', after: 0 })
 function App() {
   const [view, show] = useState<View>()
