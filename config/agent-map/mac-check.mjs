@@ -18,6 +18,7 @@ import {
 } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
+import { checkHelpers, demoPids, demoProcessGone, helperSignals } from './clean-helpers.mjs'
 import { goEnv } from './go.mjs'
 import { removeAtExit } from './test-folder.mjs'
 
@@ -456,6 +457,7 @@ try {
   await open()
   await onboarding()
   const saved = await chat()
+  await checkHelpers({ page, cmd, state, root, until, note, ...helperSignals(home) })
   await look()
   await terminal()
   await away()
@@ -472,8 +474,12 @@ try {
   assert(after.messages.some((m) => m.text === 'DIRECTOR_DEMO_OK'))
   await picture('5-newer-version')
   note('PASS the newer version opens the same chat with its messages')
+  const pids = demoPids(home)
+  assert(pids.length >= 4, 'clean helpers: stand-in process records missing')
   await scrolls()
   await quit()
+  await until(() => pids.every(demoProcessGone), 'clean helpers: all stand-in programs exit after closing')
+  note('PASS clean helpers: the app and all stand-in programs exited after closing')
   note(
     'ALL MAC CHECKS PASSED. No real account was used, and nothing here shows what Gatekeeper asks a person.'
   )

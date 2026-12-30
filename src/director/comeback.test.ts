@@ -471,6 +471,25 @@ it('one saved before its program had a chat keeps its task for the start', async
   })
 })
 
+it('a manager loses the task an old version left on it, a helper keeps its own', async () => {
+  const { rest } = await import('./setup')
+  const wish = { spec: 'Water it', text: 'Water it', from: 'You' }
+  const view = reopened([
+    node('Director', null),
+    node('Garden', 'Director', { kept: true, task: { state: 'open', at: 1 } }),
+    node('Shed', 'Director', {
+      kept: true,
+      task: { state: 'open', at: 1, waits: { for: 'room', since: 1 }, wish }
+    }),
+    node('Pond', 'Garden', { task: { state: 'open', at: 1 } })
+  ])
+  rest(view)
+  const [, garden, shed, pond] = view.board.nodes
+  expect([garden.task, shed.task, pond.task?.state]).toEqual([undefined, undefined, 'open'])
+  // An order that had not gone in yet is kept.
+  expect(shed.deferred?.text).toContain('Water it')
+})
+
 it('with Real terminal off, saved helpers keep the way they ran', async () => {
   const { rest } = await import('./setup')
   const view = reopened(

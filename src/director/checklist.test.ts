@@ -6,6 +6,7 @@ import { matching } from './item-words'
 import { itemWords } from '../shared/agent-map/layers'
 import { areaAtWork, itemMark } from './item-state'
 import { flags } from './commands'
+import { claudeHooks } from './program-options'
 import { mapBoard } from './board'
 import type { MapCheck } from '../shared/agent-map/types'
 import { phoneView } from './phone-view'
@@ -257,10 +258,11 @@ it('returns only the manager’s open rows and limits tool updates to once per t
   const context = checklistContext(board, m, prompt)
   expect(context).toBe(
     'This is your own checklist, as the person sees it in the app now. Keeping it true is part of your job.\n' +
-      'Not started | Look at prices | Look at prices | first line second line\n' +
-      'Ready | Check the graph | Check the graph | ' +
+      'Not started, nobody on it | Look at prices | Look at prices | first line second line\n' +
+      'Built, last check missing, nobody on it | Check the graph | Check the graph | ' +
       'X'.repeat(499) +
-      '…'
+      '…\n' +
+      'Rows with nobody on them can go on at the same time as yours, each with a helper: director orchestration worker-start --task-title "NAME" --spec "TASK" --item "words of the row".'
   )
   expect(checklistContext(board, d, prompt)).toBeUndefined()
   expect(checklistContext(board, m, '{')).toBeUndefined()
@@ -274,14 +276,64 @@ it('returns only the manager’s open rows and limits tool updates to once per t
   expect(checklistContext(board, m, tool, 600_000)).toBeDefined()
 })
 
+it('tells a manager at work on one row which other begun rows have nobody on them', () => {
+  const rows = [
+    item('Build the shop', { state: 'doing', updated: 9 }),
+    item('Repair the list', { state: 'doing' }),
+    item('Look at the colours', { ready: true }),
+    item('Try the door', { state: 'doing', failed: 'Stuck' }),
+    item('Ask for the price', { state: 'doing', waits: 'until 18:30' }),
+    item('Paint', { state: 'doing', after: 'Build the shop' }),
+    item('Next version', { ready: true, release: 'next', checked: '1.4' }),
+    item('Later')
+  ]
+  const { board, m } = setup({ state: 'Working', workingItem: 'Build the shop' }, rows)
+  const tool = '{"hook_event_name":"PostToolUse"}'
+  const text = checklistContext(board, m, tool, 0)!
+  expect(text.split('\n').filter((line) => line.includes('nobody on it'))).toEqual([
+    'Started, nobody on it | Repair the list | Repair the list | ',
+    'Built, last check missing, nobody on it | Look at the colours | Look at the colours | ',
+    'Failed, nobody on it | Try the door | Try the door | Stuck',
+    'Not started, nobody on it | Later | Later | '
+  ])
+  expect(text).toContain('Being worked on | Build the shop |')
+  expect(text.split('\n').at(-1)).toBe(
+    'Rows with nobody on them can go on at the same time as yours, each with a helper: director orchestration worker-start --task-title "NAME" --spec "TASK" --item "words of the row".'
+  )
+  // A helper takes one over: that row has somebody now.
+  const helper = node('Helper', 'Prices', { state: 'Working', workingItem: 'Repair the list' })
+  board.nodes.push(helper)
+  rows[1].given = [helper.id]
+  const next = checklistContext(board, m, tool, 600_000)!
+  expect(next).toContain('Being worked on | Repair the list |')
+  expect(next).toContain('last check missing, nobody on it | Look at the colours |')
+  // Nothing left lying: not a word about it.
+  for (const row of rows.slice(1)) row.state = 'done'
+  expect(checklistContext(board, m, tool, 1_200_000)).not.toContain('nobody')
+})
+
+it('counts a manager as one, also with a task left from an old version', () => {
+  // Until 1.2 a manager that reported got a task like a helper. Saved boards still carry it.
+  const old = { task: { state: 'open' as const, at: 1 }, state: 'Working' as const }
+  const { board, m } = setup(old, [item('Repair the list', { state: 'doing', updated: 1 })])
+  expect(checklistContext(board, m, '{"hook_event_name":"UserPromptSubmit"}')).toContain(
+    'Repair the list'
+  )
+  m.state = 'Idle'
+  expect(finish.finishHook(board, m, { hook_event_name: 'Stop', background_count: 0 })).toContain(
+    'Repair the list'
+  )
+  expect(JSON.stringify(claudeHooks(['Stop', 'PostToolUse'], m))).toMatch(/finish.*rows/)
+})
+
 it('returns bounded context for Codex events with a turn ID', () => {
   const { board, m } = setup({ agent: 'codex' }, [
     item('Check the graph', { progress: '🧪'.repeat(1000) })
   ])
   const raw = '{"hook_event_name":"UserPromptSubmit","turn_id":"turn"}'
   const text = checklistContext(board, m, raw)
-  expect(text).toContain('Not started | Check the graph | Check the graph |')
-  expect(text?.endsWith('…')).toBe(true)
+  expect(text).toContain('Not started, nobody on it | Check the graph | Check the graph |')
+  expect(text).toContain('…\nRows with nobody on them')
   expect(Buffer.byteLength(text!)).toBeLessThanOrEqual(2500)
   expect(checklistContext(board, m, '{"hook_event_name":"UserPromptSubmit"}')).toBeUndefined()
 })
@@ -330,26 +382,30 @@ it.each([{ ready: true }, { state: 'done' as const }])(
 const stop = (t: ReturnType<typeof setup>, fields = {}, now = Date.now()) =>
   finish.finishHook(t.board, t.m, { hook_event_name: 'Stop', ...fields }, now)
 
-it.each(['claude', 'codex'] as const)('continues %s for its own begun rows', (agent) => {
-  const t = setup({ agent }, [
-    item('Never begun'),
-    item('Doing', { state: 'doing' }),
-    item('Started', { started: 0 }),
-    item('Ready', { ready: true }),
-    item('Failed', { failed: 'a failure' }),
-    item('Done', { state: 'done', started: 1 })
-  ])
-  t.board.areas.push({
-    id: 'other',
-    name: 'Other',
-    manager: t.d.id,
-    checks: [item('Other work', { started: 1 })]
-  })
-  const reason = stop(t, agent === 'codex' ? { turn_id: 'turn' } : {})
-  expect(reason).toMatch(/^Begun on your checklist and not finished:/)
-  for (const text of ['Doing', 'Started', 'Ready', 'Failed']) expect(reason).toContain(text)
-  for (const text of ['Never begun', 'Done', 'Other work']) expect(reason).not.toContain(text)
-})
+it.each(['claude', 'codex'] as const)(
+  'continues %s for every own row that is not done',
+  (agent) => {
+    const t = setup({ agent }, [
+      item('Never begun'),
+      item('Doing', { state: 'doing' }),
+      item('Started', { started: 0 }),
+      item('Ready', { ready: true }),
+      item('Failed', { failed: 'a failure' }),
+      item('Done', { state: 'done', started: 1 })
+    ])
+    t.board.areas.push({
+      id: 'other',
+      name: 'Other',
+      manager: t.d.id,
+      checks: [item('Other work', { started: 1 })]
+    })
+    const reason = stop(t, agent === 'codex' ? { turn_id: 'turn' } : {})
+    expect(reason).toMatch(/^On your checklist and not finished:/)
+    for (const text of ['Never begun', 'Doing', 'Started', 'Ready', 'Failed'])
+      expect(reason).toContain(text)
+    for (const text of ['Done |', 'Other work']) expect(reason).not.toContain(text)
+  }
+)
 
 it.each([
   { parent: null },
@@ -378,7 +434,10 @@ it.each([
   { given: ['Builder'] }
 ])('rests while a ready row waits for %j', (fields) => {
   const now = new Date(2026, 11, 29, 17, 0).getTime()
-  const t = setup({}, [item('Job', { ready: true, ...fields }), item('Dependency')])
+  const t = setup({}, [
+    item('Job', { ready: true, ...fields }),
+    item('Dependency', { state: 'doing', waits: 'Sam: click' })
+  ])
   t.board.nodes.push(node('Review', t.d.id, { state: 'Working' }))
   t.board.nodes.push(node('Builder', t.m.id, { state: 'Working', workingItem: 'Job' }))
   expect(stop(t, { background_count: 1 }, now)).toBeUndefined()
@@ -407,6 +466,78 @@ it('rests after three continuations with no tool use or row changes, and resets 
   expect(stop(t, { stop_hook_active: true })).toBeDefined()
   row.revision++
   expect(stop(t, { stop_hook_active: true })).toBeDefined()
+})
+
+it('leaves a row for later that somebody above put on hold, begun or not', () => {
+  const t = setup({}, [item('Later'), item('Now')])
+  t.run(t.d, '--waits "Sam: not yet" --item Later')
+  const reason = stop(t)!
+  expect(reason).toContain('Now')
+  expect(reason).not.toContain('Later |')
+  t.run(t.m, '--done Now --proof seen')
+  expect(stop(t)).toBeUndefined()
+})
+
+it('never rests for good with work left: it is told again, each time later, until a row moves', () => {
+  const min = 60_000
+  const row = item('Job')
+  const t = setup({}, [
+    row,
+    item('Asks', { state: 'doing', waits: 'Sam: click', waitsBy: 'Director' })
+  ])
+  const said: string[] = []
+  const tick = (now: number) =>
+    finish.wakeManagers(
+      t.board,
+      () => true,
+      (_, line) => {
+        said.push(line)
+        finish.finishActivity(t.m, 'UserPromptSubmit', `From Director, the app:\n${line}`)
+        return true
+      },
+      now
+    )
+  for (let i = 0; i < 3; i++) expect(stop(t, {}, 0)).toBeDefined()
+  expect(stop(t, {}, 0)).toBeUndefined()
+  let at = 0
+  for (const wait of [10, 20, 40, 60, 60]) {
+    tick(at + wait * min - 1)
+    expect(said).toHaveLength(0)
+    tick((at += wait * min))
+    expect(said.splice(0).join()).toMatch(/^On your checklist and not finished:\nJob \|/)
+    // Woken, it stops again without doing anything: held once, then it rests until the next time.
+    expect(stop(t, {}, at)).toBeDefined()
+    expect(stop(t, {}, at)).toBeUndefined()
+  }
+  // A row moved: from the beginning.
+  row.revision++
+  expect(stop(t, {}, at)).toBeDefined()
+  expect(stop(t, {}, at)).toBeDefined()
+  expect(stop(t, {}, at)).toBeDefined()
+  expect(stop(t, {}, at)).toBeUndefined()
+  // Opened again after an update the app has forgotten the time: it says it at once.
+  const again = JSON.parse(JSON.stringify(t.board)) as Board
+  t.board.nodes = again.nodes
+  t.m = again.nodes[1]
+  tick(at)
+  expect(said.splice(0)).toHaveLength(1)
+  // Nothing left that it can go on with: silence.
+  for (let i = 0; i < 4; i++) stop(t, {}, at)
+  t.board.areas[0].checks[0].state = 'done'
+  tick(at + 1000 * min)
+  expect(said).toEqual([])
+  expect(t.m.unfinished).toBeUndefined()
+})
+
+it('ends a circle of small steps too: ten times held and no row moved', () => {
+  const t = setup({}, [item('Job', { started: 1 })])
+  let held = 0
+  for (let i = 0; i < 40; i++) {
+    finish.finishActivity(t.m, 'PostToolUse')
+    if (stop(t, {}, 0)) held++
+  }
+  expect(held).toBe(10)
+  expect(t.m.unfinished).toBe(true)
 })
 
 it('respects interruption until another prompt arrives', () => {
@@ -668,6 +799,94 @@ it('says that the one above does not hear of a wait, and how a Claude manager as
   })
 })
 
+describe('a hold from the Director', () => {
+  const held = (words: string) => {
+    const t = setup({}, [item('Shop'), item('Bakery')])
+    t.run(t.d, `--waits "${words}" --item Shop`)
+    t.run(t.m, '--done Bakery --proof seen')
+    return { ...t, shop: t.area.checks[0] }
+  }
+
+  it.each(['Sam: not yet', 'Director: on hold', 'Director: not before the shop is open'])(
+    'stays, whatever its words: %s',
+    (words) => {
+      const min = 60_000
+      const t = held(words)
+      expect(stop(t, {}, 0)).toBeUndefined()
+      for (const verb of ['--started', '--doing']) {
+        t.run(t.m, `${verb} Shop --progress "a word"`)
+        expect(t.shop.waits, verb).toBe(words)
+        expect(stop(t, {}, 0), verb).toBeUndefined()
+      }
+      const said: string[] = []
+      const wake = (now: number) =>
+        finish.wakeManagers(
+          t.board,
+          () => true,
+          (_, line) => !!said.push(line),
+          now
+        )
+      for (let at = 0; at < 3000 * min; at += 7 * min) wake(at)
+      expect(said).toEqual([])
+      const again = JSON.parse(JSON.stringify(t.board)) as Board
+      expect(
+        finish.finishHook(again, again.nodes[1], { hook_event_name: 'Stop' }, 0)
+      ).toBeUndefined()
+    }
+  )
+
+  it('is neither replaced nor lifted from below without the words that allow it', () => {
+    const t = held('Sam: not yet')
+    const no = 'Director put this row on hold.'
+    expect(() => t.run(t.m, '--waits "program: build" --item Shop')).toThrow(no)
+    expect(() => t.run(t.m, '--clear-wait Shop')).toThrow(no)
+    expect(() => t.run(t.m, '--doing Shop --clear-wait yes')).toThrow(no)
+    expect(t.shop.waits).toBe('Sam: not yet')
+    t.run(t.m, '--clear-wait Shop --proof "Sam: start it now"')
+    expect(t.shop.waits).toBeUndefined()
+    expect(stop(t)).toContain('Shop')
+  })
+
+  it('outlives every other mark from below, and the row is not ticked off or dropped', () => {
+    const t = held('Sam: not yet')
+    for (const words of [
+      '--after Bakery --item Shop',
+      '--failed Shop --proof broke',
+      '--started Shop'
+    ]) {
+      t.run(t.m, words)
+      expect(t.shop.waits, words).toBe('Sam: not yet')
+      expect(t.shop.waitsBy, words).toBe(t.d.id)
+    }
+    const no = 'Director put this row on hold.'
+    for (const words of [
+      '--done Shop --proof seen',
+      '--done Shop --clear-wait yes --proof seen',
+      `--id ${t.shop.id} --set done --proof seen`,
+      `--id ${t.shop.id} --drop yes`
+    ])
+      expect(() => t.run(t.m, words), words).toThrow(no)
+    expect(() => t.run(t.m, '--ready Shop --proof seen')).toThrow('Still waiting')
+    expect(t.area.checks).toContain(t.shop)
+    t.run(t.m, '--clear-wait Shop --proof "Sam: go on"')
+    t.run(t.m, '--done Shop --proof seen')
+    expect(t.shop.state).toBe('done')
+  })
+
+  it('is lifted by the Director, and a time of its ends by itself', () => {
+    const t = held('Sam: not yet')
+    t.run(t.d, '--clear-wait Shop')
+    expect(stop(t)).toContain('Shop')
+    const noon = new Date(2026, 11, 30, 12, 0).getTime()
+    t.run(t.d, '--waits "until 12:30" --item Shop')
+    t.shop.waitsAt = noon
+    expect(stop(t, {}, noon)).toBeUndefined()
+    expect(stop(t, {}, noon + 31 * 60_000)).toContain('Shop')
+    t.run(t.m, '--started Shop')
+    expect(t.shop.waits).toBeUndefined()
+  })
+})
+
 describe('a wait that a manager gives itself is only a question', () => {
   const wait = '--waits "Director: go on with the rest" --item Shop'
   const begun = () => setup({}, [item('Shop', { started: 1 })])
@@ -691,6 +910,40 @@ describe('a wait that a manager gives itself is only a question', () => {
     finish.finishActivity(t.m, 'UserPromptSubmit', 'something else')
     expect(stop(t)).toBeDefined()
     expect(stop(t, { stop_hook_active: true })).toBeUndefined()
+  })
+
+  it('names its own wait again after 10, 20 and 40 minutes, then takes it as a real one', () => {
+    const min = 60_000
+    const t = setup({}, [item('Shop'), item('Later')])
+    t.run(t.m, wait)
+    t.run(t.d, '--waits "Sam: not yet" --item Later')
+    const said: string[] = []
+    const tick = (now: number) =>
+      finish.wakeManagers(
+        t.board,
+        () => true,
+        (_, line) => {
+          said.push(line)
+          finish.finishActivity(t.m, 'UserPromptSubmit', line)
+          return true
+        },
+        now
+      )
+    expect(stop(t, {}, 0)).toContain('yourself')
+    expect(stop(t, {}, 0)).toBeUndefined()
+    let at = 0
+    for (const minutes of [10, 20, 40]) {
+      tick(at + minutes * min - 1)
+      expect(said).toEqual([])
+      tick((at += minutes * min))
+      expect(said.splice(0).join()).toMatch(
+        /Shop.*You set the wait "Director: go on with the rest"/
+      )
+      expect(stop(t, {}, at)).toBeUndefined()
+    }
+    tick(at + 1000 * min)
+    // What somebody above put on hold is never named.
+    expect(said).toEqual([])
   })
 
   it('counts for a question to the person too', () => {
@@ -773,6 +1026,7 @@ describe('a wait that a manager gives itself is only a question', () => {
     expect(shown.nodes[1].waits).toBe('Waits for Director')
     row = shown.areas[0].checks[0]
     expect(itemWords(row.mark, row)).toBe('Started. Waiting: Director: go on with the rest')
+    t.run(t.m, '--clear-wait Shop --proof "Director: go on"')
     t.run(t.m, '--waits "Sam: may I go on" --item Shop')
     shown = mapBoard(t.board, 1)
     expect(shown.nodes[1].waits).toBe('Asks you')

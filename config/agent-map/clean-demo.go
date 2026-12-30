@@ -88,6 +88,16 @@ func main() {
 			panic(fmt.Sprintf("Hook failed: %v %s", err, out))
 		}
 	}
+	if err := os.WriteFile(filepath.Join(home, fmt.Sprintf("demo-process-%d", os.Getpid())), nil, 0600); err != nil {
+		panic(err)
+	}
+	orchestrate := func(call ...string) {
+		cmd := exec.Command(os.Getenv("DIRECTOR_CLI"), append([]string{"orchestration"}, call...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			_ = os.WriteFile(filepath.Join(home, "team-error.log"), []byte(fmt.Sprintf("%s: %v %s", call[0], err, out)), 0600)
+			panic(fmt.Sprintf("Demo orchestration failed: %v %s", err, out))
+		}
+	}
 	clean := strings.NewReplacer("\x1b[200~", "", "\x1b[201~", "")
 	paint := func(text, input string) {
 		fmt.Printf("\x1b[2J\x1b[HClaude Code v2.1.353\r\n%s\r\n\r\n────────────────────────────────────\r\n❯ %s\r\n────────────────────────────────────\r\n  ? for shortcuts", text, clean.Replace(input))
@@ -115,6 +125,39 @@ func main() {
 		}
 		appendRow("user", text)
 		hook("UserPromptSubmit", text)
+		if text == "DEMO_ROWS_MANAGER" {
+			orchestrate("manager-start", "--name", "Demo manager", "--spec", "Wait for orders.")
+		}
+		for _, number := range []string{"1", "2"} {
+			row := "Check demo note " + number
+			switch {
+			case text == "DEMO_ROWS_START_"+number:
+				orchestrate("checklist", "--add", row)
+				orchestrate("worker-start", "--task-title", "Demo helper "+number, "--agent", "claude",
+					"--model", "claude-haiku-5-5", "--effort", "low", "--reads", "yes", "--item", row,
+					"--spec", "DEMO_ROWS_TASK_"+number)
+			case strings.Contains(text, "DEMO_ROWS_TASK_"+number):
+				if err := os.WriteFile(filepath.Join(home, "demo-task-"+number), nil, 0600); err != nil {
+					panic(err)
+				}
+				report := filepath.Join(home, "demo-report-"+number)
+				deadline := time.Now().Add(90 * time.Second)
+				for {
+					if _, err := os.Stat(report); err == nil {
+						break
+					} else if !os.IsNotExist(err) {
+						panic(err)
+					}
+					if time.Now().After(deadline) {
+						panic("Demo helper did not get the signal to report")
+					}
+					time.Sleep(100 * time.Millisecond)
+				}
+				orchestrate("worker-done", "--result", "Demo note "+number+" checked.")
+				// The app can close this program as soon as it has the result.
+				return
+			}
+		}
 		if os.Getenv("APP_DEMO_TEAM") == "1" {
 			var call []string
 			switch {
@@ -132,12 +175,7 @@ func main() {
 					if err := os.WriteFile(marker, []byte(call[0]), 0600); err != nil {
 						panic(err)
 					}
-					cmd := exec.Command(os.Getenv("DIRECTOR_CLI"), append([]string{"orchestration"}, call...)...)
-					if out, err := cmd.CombinedOutput(); err != nil {
-						// The terminal is gone with the crash: the reason is kept for the evidence.
-						_ = os.WriteFile(filepath.Join(home, "team-error.log"), []byte(fmt.Sprintf("%s: %v %s", call[0], err, out)), 0600)
-						panic(fmt.Sprintf("Demo orchestration failed: %v %s", err, out))
-					}
+					orchestrate(call...)
 				}
 			}
 		}

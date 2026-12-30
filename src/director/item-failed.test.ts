@@ -19,7 +19,7 @@ it('failure is saved independently of words, stays still and open until explicit
   expect(areaAtWork(saved, saved.areas[0])).toBe(false)
   expect(row.state).toBe('open')
   expect(itemWords('failed', row)).toBe('Failed. Burnt')
-  expect(itemCounts(['failed', 'started'])).toBe('1 failed, 1 started')
+  expect(itemCounts(['failed', 'started'])).toBe('1 failed, 1 nobody on it')
   run('--started', 'Cake')
   expect(s.mark(c)).toBe('failed')
   run('--doing', 'Cake')

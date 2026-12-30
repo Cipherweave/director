@@ -1,17 +1,19 @@
 import type { ItemMark } from '../shared/agent-map/types'
-import { itemMark, sections } from './item-state'
+import { itemMark, sections, workersOf } from './item-state'
 import { untagged } from './quoted'
 import type { Board, Chat } from './shared'
 
 const intro =
   'This is your own checklist, as the person sees it in the app now. Keeping it true is part of your job.'
+const alone =
+  'Rows with nobody on them can go on at the same time as yours, each with a helper: director orchestration worker-start --task-title "NAME" --spec "TASK" --item "words of the row".'
 const states: Record<Exclude<ItemMark, 'done'>, string> = {
   open: 'Not started',
   failed: 'Failed',
   started: 'Started',
   doing: 'Being worked on',
   asks: 'Waiting for you',
-  ready: 'Ready',
+  ready: 'Built, last check missing',
   update: 'In the next update',
   confirm: 'Installed, awaiting confirmation'
 }
@@ -38,7 +40,7 @@ export function cutNote(note: string, size: (text: string) => number, limit: num
   return text + '…'
 }
 
-export const checklistManager = (node: Chat) => !!node.kept && !node.task && !node.observed
+export const checklistManager = (node: Chat) => !!node.kept && !node.observed
 
 export function checklistContext(board: Board, actor: Chat, raw: string, now = Date.now()) {
   if (!checklistManager(actor)) {
@@ -59,11 +61,17 @@ export function checklistContext(board: Board, actor: Chat, raw: string, now = D
     const rows = sections(board, actor).flatMap((area) =>
       area.checks.flatMap((row) => {
         const state = itemMark(board, area, row)
+        const nobody =
+          ['open', 'started', 'failed', 'ready'].includes(state) &&
+          !row.waits &&
+          !row.after &&
+          !workersOf(board, area, row).length
         return state === 'done'
           ? []
           : [
               {
-                line: `${states[state]} | ${oneLine(row.text)} | ${oneLine(row.id)} | `,
+                nobody,
+                line: `${states[state]}${nobody ? ', nobody on it' : ''} | ${oneLine(row.text)} | ${oneLine(row.id)} | `,
                 note: oneLine(
                   [row.failed, row.question, row.waits, row.progress, row.files, row.proof]
                     .filter(Boolean)
@@ -76,15 +84,16 @@ export function checklistContext(board: Board, actor: Chat, raw: string, now = D
     // UTF-8 bytes give Codex a conservative token budget even for unusual text.
     const size = codex ? Buffer.byteLength : (text: string) => text.length
     const cap = codex ? 2500 : 10_000
-    const budget = cap - size(intro) - rows.reduce((total, row) => total + size(row.line) + 1, 0)
+    const last = rows.some((row) => row.nobody) ? `\n${alone}` : ''
+    const budget =
+      cap - size(intro) - size(last) - rows.reduce((total, row) => total + size(row.line) + 1, 0)
     const notes = rows.filter((row) => row.note).length
     if (budget < notes * size('…')) {
       return
     }
     const limit = Math.min(500, Math.floor(budget / Math.max(notes, 1)))
-    const text = [intro, ...rows.map(({ line, note }) => line + cutNote(note, size, limit))].join(
-      '\n'
-    )
+    const text =
+      [intro, ...rows.map(({ line, note }) => line + cutNote(note, size, limit))].join('\n') + last
     if (event === 'PostToolUse') {
       lastToolReply.set(actor, now)
     }

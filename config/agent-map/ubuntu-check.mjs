@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
 import { evidence, install } from './clean-package.mjs'
+import { checkHelpers, packageProcessesGone } from './clean-helpers.mjs'
 import { removeAtExit } from './test-folder.mjs'
 
 assert.equal(process.platform, 'win32', 'This check is for Windows with Ubuntu')
@@ -49,7 +50,11 @@ async function until(test, name, timeout = 60000) {
   throw new Error(`Timed out: ${name}`)
 }
 const inUbuntu = (command) => {
-  const result = spawnSync('wsl.exe', ['-d', 'Ubuntu', '--', 'sh', '-lc', command], { encoding: 'utf8', timeout: 60000 })
+  const result = spawnSync('wsl.exe', ['-d', 'Ubuntu', '--', 'sh', '-lc', command], {
+    encoding: 'utf8',
+    timeout: 60000,
+    windowsHide: true
+  })
   assert.equal(result.status, 0, `Ubuntu: ${command}: ${result.stderr}`)
   return result.stdout.trim()
 }
@@ -62,7 +67,7 @@ const root = async () => (await state()).board.nodes[0]
 const picture = async (name) =>
   page.screenshot({ path: join(evidence, `${name}.png`), timeout: 15000 }).catch(() => {})
 try {
-  note(`Ubuntu user ${inUbuntu('id -un')}, stand-in ${inUbuntu('command -v claude')}`)
+  inUbuntu('command -v claude')
   const folder = inUbuntu('mkdir -p "$HOME/everyday-notes" && echo "$HOME/everyday-notes"')
   const exe = install(env)
   const data = join(local, 'Director/data')
@@ -105,6 +110,32 @@ try {
   )
   note('PASS a chat in Ubuntu is ready and its reply is saved')
   await picture('ubuntu-reply')
+  await checkHelpers({
+    page,
+    cmd,
+    state,
+    root,
+    until,
+    note,
+    received: (number) => inUbuntu(`test ! -f "$HOME/demo-task-${number}" || echo received`),
+    release: (number) => inUbuntu(`touch "$HOME/demo-report-${number}"`)
+  })
+  await page.evaluate(() =>
+    setTimeout(() => window.director.command({ action: 'window', text: 'close' }), 50)
+  )
+  await until(
+    () => child.exitCode !== null && packageProcessesGone(exe),
+    'clean helpers: all Windows app programs exit after closing'
+  )
+  const recorded = inUbuntu('set -- "$HOME"/demo-process-*; echo "$#"')
+  assert(Number(recorded) >= 4, 'clean helpers: Ubuntu stand-in process records missing')
+  const ubuntuPrograms = 'for marker in "$HOME"/demo-process-*; do ' +
+    'kill -0 "${marker##*-}" 2>/dev/null && { echo live; exit; }; done; echo gone'
+  await until(
+    () => inUbuntu(ubuntuPrograms) === 'gone',
+    'clean helpers: all Ubuntu stand-in programs exit after closing'
+  )
+  note('PASS clean helpers: the Windows app and all Ubuntu stand-in programs exited after closing')
 } catch (error) {
   note(`FAIL ${error.stack}`)
   if (page) {
