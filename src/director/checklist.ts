@@ -9,7 +9,7 @@ import { doneRow, mark } from './item-mark'
 import { updates } from './updates'
 import { onlyInstall, readyBuild } from './ready-state'
 import { atWork, isCommand, itemMark, sections, todo } from './item-state'
-import { waitAgent, waitFor } from './wait-for'
+import { onHold, waitAgent, waitFor } from './wait-for'
 import type { Board, Chat } from './shared'
 import { link, unlink } from './item-given'
 import { meant } from './item-words'
@@ -90,6 +90,15 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   const has = (name: string) => !!(arg as Partial<Arg>).has?.(name)
   const clearWait = has('clear-wait') || (has('waits') && !waits)
   const clearAfter = has('after') && !after
+  // From below a hold is lifted only with the words of the one who allowed it.
+  const mayLift = (item?: MapCheck, ends = false) => {
+    if (!item || !n.parent || !(ends || waits || clearWait) || !onHold(board, item)) return
+    if (!ends && clearWait && arg('proof', false)) return
+    const by = board.nodes.find((x) => x.id === item.waitsBy)?.name
+    throw new Error(
+      `${by} put this row on hold. When ${by} or the person says it may go on: ${CLI} --clear-wait "words of the item" --proof "their words"`
+    )
+  }
   if (waits) {
     named(board, waits)
   }
@@ -102,6 +111,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         ? find(said)
         : undefined
     const verbs = ['doing', 'ready', 'done'].some((v) => arg(v, false))
+    mayLift(target)
     if (target && !verbs && !arg('set', false)) {
       // Cleared where it stands: no move to open and back.
       Object.assign(target, {
@@ -173,6 +183,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       continue
     }
     const item = find(said)
+    mayLift(item, verb === 'done' && n.depth < 2)
     // A helper keeps no section: its done is ready, for its manager to see.
     const finished = verb === 'ready' || (verb === 'done' && n.depth >= 2)
     if (verb === 'doing' && !item.ready && onlyInstall(waits)) {
@@ -216,12 +227,14 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
       throw new Error('Use the program’s own todo tool to edit this item.')
     }
     if (arg('drop', false) === 'yes') {
+      mayLift(t, true)
       for (const area of board.areas) {
         area.checks = area.checks.filter((x) => x !== t)
       }
       return { dropped: t.id }
     }
     const state = arg('set')
+    mayLift(t, state === 'done')
     if (state !== 'doing' && state !== 'done' && state !== 'open') {
       throw new Error('Invalid state')
     }
@@ -237,6 +250,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   }
   if ((waits || after) && !arg('add', false)) {
     const target = find(arg('item'))
+    mayLift(target)
     if (!target.ready && onlyInstall(waits)) {
       throw new Error(
         'Waiting for the install is finished: use checklist --ready "words of the item".'
@@ -253,7 +267,8 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         after
       }
     )
-    Object.assign(item, { waits: waits || undefined, after: after || undefined })
+    if (n.parent && onHold(board, item)) item.after = after || undefined
+    else Object.assign(item, { waits: waits || undefined, after: after || undefined })
     return reply(item, 'Wait saved.', waits)
   }
   if (arg('release', false)) {

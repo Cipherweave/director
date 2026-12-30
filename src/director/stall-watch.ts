@@ -39,7 +39,7 @@ const call = new Int32Array(new SharedArrayBuffer(12)) // [bytes of text, 1 whil
 /** [start of the noted call, longest one: ms, its end, bytes of its words, processor time of the
  *  main thread at the last beat (-1: the system does not say), the beat before what `made` tells,
  *  the beat before the last standstill as the main thread itself measured it, how long that was] */
-const times = new Float64Array(new SharedArrayBuffer(64))
+const times = new Float64Array(new SharedArrayBuffer(72))
 const longest = Buffer.from(new SharedArrayBuffer(80))
 /** What the last standstill was made of (job-marks.ts), and how many bytes that is. */
 const made = Buffer.from(new SharedArrayBuffer(600))
@@ -82,6 +82,12 @@ export const STEADY = `const steady = (version, read) => {
     if (Atomics.load(version, 2) === before) return said
   }
 }`
+
+/** More than half of the app's memory, and over 100 MB, went within about a second. */
+export const FALL = `const fallOf = (had, now) => had - now > 104857600 && now < had / 2`
+
+/** For the log only: whether the window was minimised at that moment. */
+export const windowState = (now: 'open' | 'minimised') => void (times[8] = now === 'open' ? 1 : 2)
 
 /** Keeps the longest call out of the time since the last beat. */
 function keep(name: string, arg: unknown, start: number) {
@@ -216,6 +222,7 @@ d.text = Buffer.from(d.text.buffer)
 d.longest = Buffer.from(d.longest.buffer)
 d.made = Buffer.from(d.made.buffer)
 ${STEADY}
+${FALL}
 const session = new Session()
 session.connectToMainThread()
 let since = 0, cost, main = -1, where = '', now_in = '', pending = false, last = clock(), told = 0, owed = '', noted = 0, slept = 0, sleptAt = 0
@@ -269,7 +276,7 @@ const state = () => {
     ' | all processors ' + (all > 0 ? Math.round((100 * (now.load.busy - before.load.busy)) / all) + ' % busy' : 'not known') +
     ' | memory pages brought in ' + (now.pages - before.pages) + ', from the drive ' +
     (process.platform === 'win32' ? 'not known' : now.fetched - before.fetched) + ' | ' + driveSaid() +
-    ' | watcher late by ' + s(late)
+    ' | watcher late by ' + s(late) + ' | window ' + (['not known', 'open', 'minimised'][d.times[8]])
 }
 // The longest noted call out within the standstill, also one that is still running.
 const longestCall = (from, to) => steady(d.call, () => {
@@ -320,7 +327,12 @@ setInterval(() => {
     late = Math.max(late, now - last - 100)
     least = Math.min(least, process.memoryUsage.rss())
   } else if (now - seen < 2 * d.every && now - before.at >= 1000) {
+    const had = before.ram
     before = look()
+    // Somebody emptied it: Windows, or a program that "cleans" memory. The next use brings it back slowly.
+    if (fallOf(had, before.ram)) {
+      write('memory: own memory in RAM fell from ' + mb(had) + ' to ' + mb(before.ram) + extra())
+    }
   }
   // Which of the two threads wakes first is chance: kept for the look that tells of it.
   if (asleep || now - sleptAt > 2000) {

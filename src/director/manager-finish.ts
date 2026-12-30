@@ -1,18 +1,24 @@
 import type { MapCheck } from '../shared/agent-map/types'
 import { sameName } from '../shared/agent-map/layers'
 import { cutNote, checklistManager } from './checklist-context'
-import { atWork, helperOnRow, sections, waiter } from './item-state'
+import { atWork, helperOnRow, isCommand, sections, waiter } from './item-state'
 import { untagged } from './quoted'
 import type { Board, Chat } from './shared'
-import { asksOnly, waitAgent, waitFor, waitsUntil } from './wait-for'
+import { asksOnly, onHold, waitAgent, waitFor, waitsUntil } from './wait-for'
 
-const intro = 'Begun on your checklist and not finished:'
+const intro = 'On your checklist and not finished:'
 const instructions =
-  'A row is finished when it is live, was seen working and is marked done. A row waits only when somebody told you to wait with it, or when something is missing that you cannot get yourself. Then say what: checklist --waits "Name: what" --item "words of the row", or --waits "until 18:30".'
+  'A row is finished when it is live, was seen working and is marked done; begin the ones not begun yet too. A row waits only when somebody told you to wait with it or to leave it for later, or when something is missing that you cannot get yourself. Then say what: checklist --waits "Name: what" --item "words of the row", or --waits "until 18:30".'
 const askedLine =
   'A wait you set yourself counts only as a question, and the row stays unfinished. Being asked to report is no wait: the work goes on after the report. Leave a wait only where you were told to stop until somebody answers, or where something is missing. End every other one and go on: checklist --clear-wait "words of the row".'
 const stopLine = 'Stopped with unfinished tasks'
 const interval = 10 * 60_000
+/** Held this often without a tool in between, or this often without any row moved: then it is told
+ *  again only after 10, 20, 40 and at most every 60 minutes, until a row moves. No circle, no end. */
+const HELD = 3
+const UNMOVED = 10
+/** A wait it set itself is named again after 10, 20 and 40 minutes, then it counts as a real one. */
+const NAMED = 3
 const oneLine = (text: string) =>
   untagged(text)
     .replace(/[\r\n\u2028\u2029]+/g, ' ')
@@ -24,11 +30,17 @@ type AgentWait = { key: string; worked: boolean; ended: boolean }
 type Run = {
   interrupted?: boolean
   sent: number
+  /** Times it was held since a row last moved, and how often it was told again after that. */
+  held: number
+  later: number
+  again?: number
   reason?: string
   signature?: string
   waits: Map<string, Tracked>
   /** Rows whose own wait was named to it since the last message: once, never in a circle. */
   asked: Set<string>
+  /** The same rows at rest: when it was named last, and how often the app came back to it. */
+  named: Map<string, { at: number; again: number }>
   agents: Map<string, AgentWait>
 }
 const runs = new WeakMap<Chat, Run>()
@@ -36,7 +48,15 @@ const manager = (n: Chat) => !!n.parent && checklistManager(n)
 function run(n: Chat) {
   let value = runs.get(n)
   if (!value) {
-    value = { sent: 0, waits: new Map(), asked: new Set(), agents: new Map() }
+    value = {
+      sent: 0,
+      held: 0,
+      later: 0,
+      waits: new Map(),
+      asked: new Set(),
+      named: new Map(),
+      agents: new Map()
+    }
     runs.set(n, value)
   }
   return value
@@ -56,8 +76,7 @@ const eligible = (n: Chat) =>
   !n.trouble &&
   !['Paused', 'Failed', 'Stopped', 'Connection lost', 'Waiting for you'].includes(n.state)
 
-const begun = (row: MapCheck) =>
-  row.state !== 'done' && (row.state === 'doing' || row.started != null || row.ready || row.failed)
+const open = (row: MapCheck) => row.state !== 'done'
 const ownRows = (board: Board, n: Chat) => sections(board, n).flatMap((area) => area.checks)
 
 function blockers(board: Board, n: Chat, row: MapCheck, now: number, programs: number): Wait[] {
@@ -65,7 +84,13 @@ function blockers(board: Board, n: Chat, row: MapCheck, now: number, programs: n
   const kind = waitFor(board, row.waits, now)
   const agent = waitAgent(board, n, row.waits, kind)
   const parent = agent && agent.id === n.parent
-  if (parent || kind === 'person' || row.question || waiter(board, row)) {
+  if (
+    parent ||
+    kind === 'person' ||
+    onHold(board, row, now) ||
+    row.question ||
+    waiter(board, row)
+  ) {
     found.push({ key: 'person', still: () => true })
   }
   if (kind === 'program' && programs > 0) {
@@ -155,7 +180,7 @@ export function finishActivity(n: Chat, event: string, prompt?: string) {
     event === 'PostToolUseFailure'
   ) {
     if (event === 'UserPromptSubmit') {
-      if (state.reason && prompt?.trim() === state.reason.trim()) return
+      if (state.reason && prompt?.includes(state.reason.trim())) return
       state.interrupted = false
       state.reason = undefined
       state.asked.clear()
@@ -172,7 +197,7 @@ export function mayWake(n: Chat) {
 
 /** Read by the window, which has only the board: never from this program's own memory. */
 export function finishStatus(board: Board, n: Chat) {
-  return n.unfinished && eligible(n) && ownRows(board, n).some(begun) ? stopLine : undefined
+  return n.unfinished && eligible(n) && ownRows(board, n).some(open) ? stopLine : undefined
 }
 
 export function finishHook(
@@ -190,6 +215,22 @@ export function finishHook(
   }
   const state = run(n)
   if (!eligible(n) || state.interrupted) return
+  const reason = left(board, n, now, n.agent === 'claude' ? Number(fields.background_count) : 0)
+  if (!reason) return
+  if (state.sent >= HELD || state.held >= UNMOVED) {
+    n.unfinished = true
+    state.again = now + Math.min(2 ** state.later * interval, 6 * interval)
+    state.later++
+    return
+  }
+  state.sent++
+  state.held++
+  return (state.reason = reason)
+}
+
+/** What it can go on with now, as it is told; nothing when all is done or truly waits. */
+function left(board: Board, n: Chat, now: number, programs: number) {
+  const state = run(n)
   const rows = ownRows(board, n)
   const signature = JSON.stringify(
     rows.map((row) => [
@@ -208,25 +249,20 @@ export function finishHook(
     ])
   )
   if (signature !== state.signature) {
-    state.signature = signature
-    state.sent = 0
-    n.unfinished = undefined
+    // The first look after the app opened again is no move of a row.
+    if (state.signature !== undefined) n.unfinished = undefined
+    Object.assign(state, { signature, sent: 0, held: 0, later: 0 })
   }
-  const programs = n.agent === 'claude' ? Number(fields.background_count) : 0
   const asks = (row: MapCheck) =>
     row.waitsBy === n.id && asksOnly(board, row) && !waiter(board, row) && !state.asked.has(row.id)
-  const left = rows.filter(begun).filter((row) => {
+  const list = rows.filter(open).filter((row) => {
     const waits = blockers(board, n, row, now, programs)
     state.waits.set(row.id, { ...state.waits.get(row.id), waits })
     return !waits.length || (asks(row) && waits.every((wait) => wait.key === 'person'))
   })
-  if (!left.length) {
+  if (!list.length) {
     state.sent = 0
     n.unfinished = undefined
-    return
-  }
-  if (state.sent >= 3) {
-    n.unfinished = true
     return
   }
   // Leave room for the instructions and at least one complete row ID.
@@ -234,11 +270,11 @@ export function finishHook(
   const size = n.agent === 'codex' ? Buffer.byteLength : (s: string) => s.length
   const lines: string[] = []
   const named: string[] = []
-  const own = left.filter(asks)
+  const own = list.filter(asks)
   const last = own.length ? `${instructions}\n${askedLine}` : instructions
   let used = size(intro) + size(last) + 2
-  const perRow = Math.floor((cap - used) / left.length)
-  for (const row of left) {
+  const perRow = Math.floor((cap - used) / list.length)
+  for (const row of list) {
     const id = oneLine(row.id)
     const note = oneLine([row.failed, row.progress, row.proof].filter(Boolean).join(' · '))
     let words = oneLine(row.text)
@@ -262,9 +298,11 @@ export function finishHook(
     used += size(line) + 1
   }
   if (!lines.length) return
-  for (const row of own) if (named.includes(row.id)) state.asked.add(row.id)
-  state.sent++
-  return (state.reason = [intro, ...lines, last].join('\n'))
+  for (const row of own.filter((row) => named.includes(row.id))) {
+    state.asked.add(row.id)
+    state.named.set(row.id, { at: now, again: state.named.get(row.id)?.again ?? 0 })
+  }
+  return [intro, ...lines, last].join('\n')
 }
 
 export function wakeManagers(
@@ -277,8 +315,25 @@ export function wakeManagers(
     if (!manager(n)) continue
     if (!eligible(n) && !n.question && !n.pending) continue
     const state = run(n)
-    if (state.interrupted || n.unfinished) continue
-    const rows = ownRows(board, n).filter(begun)
+    if (state.interrupted) continue
+    if (n.unfinished) {
+      if (n.state === 'Working' || n.state === 'Waiting' || now < (state.again ?? 0)) continue
+      const jobs = board.nodes.filter(
+        (c) => c.parent === n.id && isCommand(c) && c.state === 'Working' && !c.archived
+      )
+      const reason = left(board, n, now, jobs.length)
+      if (!reason) n.unfinished = undefined
+      if (!reason || !eligible(n) || !free(n)) continue
+      state.reason = reason
+      if (send(n, reason)) {
+        // One more time held, then it rests until the next, longer time.
+        state.sent = HELD - 1
+        state.held = Math.min(state.held, UNMOVED - 1)
+        n.unfinished = undefined
+      }
+      continue
+    }
+    const rows = ownRows(board, n).filter(open)
     const ids = new Set(rows.map((row) => row.id))
     for (const id of state.agents.keys()) {
       if (!ids.has(id)) state.agents.delete(id)
@@ -324,5 +379,22 @@ export function wakeManagers(
       }
     }
     state.waits = next
+    const own = rows.filter((row) => {
+      const last = state.named.get(row.id)
+      return (
+        last &&
+        state.asked.has(row.id) &&
+        last.again < NAMED &&
+        now >= last.at + 2 ** last.again * interval
+      )
+    })
+    if (!own.length || n.state === 'Working' || n.state === 'Waiting') continue
+    if (!eligible(n) || !free(n)) continue
+    for (const row of own) state.asked.delete(row.id)
+    const reason = left(board, n, now, 0)
+    // The wait is another one by now, or over: nothing to name.
+    if (!reason || !own.some((row) => state.asked.has(row.id))) continue
+    state.reason = reason
+    if (send(n, reason)) for (const row of own) state.named.get(row.id)!.again++
   }
 }

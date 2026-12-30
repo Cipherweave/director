@@ -40,6 +40,7 @@ func catch() chan os.Signal {
 
 // endAll ends everything below this process. Orphans arrive here, so it goes on until none is left.
 func endAll(reap bool) {
+	holdStill()
 	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
 		rest := children(os.Getpid())
 		if len(rest) == 0 {

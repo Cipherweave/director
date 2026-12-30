@@ -77,7 +77,10 @@ describe('an agent that waits looks different from one that works, and says why'
   })
   it('in a command that only waits, not in one that works or has just begun', () => {
     const wait = 'until test -e done; do sleep 5; done'
-    expect(says(running('Run a command', wait)).slice(0, 2)).toEqual(['idle', 'Waiting'])
+    expect(says(running('Run a command', wait)).slice(0, 2)).toEqual([
+      'idle',
+      'Waits for its command'
+    ])
     expect(says(running('Run a command', wait, 3000))[0]).toBe('working')
     expect(says(running('Run the tests', 'npx vitest run'))[0]).toBe('working')
     // The words of a title decide nothing while it works: "once" is no wait.
@@ -101,7 +104,7 @@ describe('an agent that waits looks different from one that works, and says why'
       state: 'Working',
       messages: [tool('sleep 600', 'running'), tool('cat a.ts', result)]
     })
-    expect(says(both('done')).slice(0, 2)).toEqual(['idle', 'Waiting'])
+    expect(says(both('done')).slice(0, 2)).toEqual(['idle', 'Waits for its command'])
     expect(says(both('running'))[0]).toBe('working')
   })
   it('for its own test, or for its helpers', () => {
@@ -123,6 +126,14 @@ describe('an agent that waits looks different from one that works, and says why'
     ])
     expect(says({}, [], [row('Owner: approval of the price')])[1]).toBe('Waits for you')
     expect(says({}, [], [row('Director: go'), row()])[1]).toBeUndefined()
+    // A row never says only that it waits.
+    expect(says({}, [], [row('until 18:30')])[1]).toMatch(/^Waits until 0?6:30.PM$/)
+    expect(says({}, [], [row('program: the nightly numbers')])[1]).toBe('Waits for its command')
+    expect(says({}, [], [row('new colours')])[1]).toBe('Waits: new colours')
+    expect(says({}, [], [row('the next reading of the great clock')])[1]).toBe(
+      'Waits: the next reading of…'
+    )
+    expect(says({}, [command('Look every minute', 'sleep 60')])[1]).toBe('Waits for its command')
   })
   it('says nothing of the kind while it works, rests, asks or is paused', () => {
     const rows = [row('Director: go')]

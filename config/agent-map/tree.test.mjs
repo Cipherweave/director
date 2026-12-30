@@ -21,7 +21,7 @@ server.listen(socket)
 await once(server, 'listening')
 const timeout = setTimeout(() => {
   throw new Error('Provider tree did not close')
-}, 15000)
+}, 60000)
 const host = spawn(
   cli,
   [

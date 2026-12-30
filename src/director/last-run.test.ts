@@ -55,7 +55,11 @@ describe('why the app ended', async () => {
     previous.follow(() => busy)
     await vi.advanceTimersByTimeAsync(0)
     await previous.settled()
-    expect(start(T + 60000, T + 30000).ending?.kind).toBe('computer')
+    const between = start(T + 60000, T + 30000)
+    expect(between.ending?.kind).toBe('computer')
+    // Its own file is written before the next one starts, or it lands on top of that one's.
+    await vi.advanceTimersByTimeAsync(0)
+    await between.settled()
     mkdirSync(join(crashes, 'reports'), { recursive: true })
     const dump = join(crashes, 'reports', 'a.dmp')
     writeFileSync(dump, '')

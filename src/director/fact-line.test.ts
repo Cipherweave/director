@@ -186,7 +186,7 @@ it.each(['old', 'same'])(
   }
 )
 
-it('keeps stopped chats and chats already continuing quiet', async () => {
+it('tells chats cut off at work too, and keeps stopped ones quiet', async () => {
   const { view } = await open(
     [
       node('Director', null),
@@ -202,8 +202,12 @@ it('keeps stopped chats and chats already continuing quiet', async () => {
     ],
     'old'
   )
-  expect(fake.asked).toEqual([`CodexBusy: ${LINE}`])
+  expect(fake.asked).toEqual([`Busy: ${ended('Busy watcher')}`, `CodexBusy: ${LINE}`])
   expect(fake.starts.find((s) => s.id === 'Busy')?.continueTurn).toBe(true)
+  // Codex hears first that it was cut off, then which commands are gone.
+  expect(by(view, 'CodexBusy').queued).toMatchObject([
+    { text: ended('CodexBusy watcher'), fact: true }
+  ])
   expect(by(view, 'Paused').state).toBe('Paused')
 })
 

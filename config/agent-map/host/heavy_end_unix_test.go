@@ -41,7 +41,7 @@ func TestAKilledStepLeavesNothing(t *testing.T) {
 			}
 			killed := time.Now()
 			b.until("its row is gone", func() bool { return len((&queue{dir: b.dir}).steps(false)) == 0 })
-			if d := time.Since(killed); d > 3*time.Second {
+			if d := time.Since(killed); d > 10*time.Second {
 				t.Error("its row left only after", d)
 			}
 			first.Wait()

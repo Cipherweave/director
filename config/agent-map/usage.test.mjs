@@ -107,7 +107,7 @@ if (portable) {
   child.stderr.resume()
   const echo = usageScreen()
   echo.resize(600, 24)
-  const timeout = setTimeout(() => child.kill(), 10000)
+  const timeout = setTimeout(() => child.kill(), 60000)
   try {
     for await (const chunk of child.stdout) {
       await new Promise((done) => echo.feed(chunk, done))

@@ -50,7 +50,7 @@ const { jobs } = createRequire(import.meta.url)(outfile)
     hook.stdin.end(JSON.stringify({ session_id: '0f0f0f0f-0000-4000-8000-000000000000', ...frame }))
     await once(hook, 'exit')
     // It does not wait for an answer: its report may be read only after its end.
-    for (const end = Date.now() + 5000; !seen && Date.now() < end; ) {
+    for (const end = Date.now() + 30000; !seen && Date.now() < end;) {
       await wait(20)
     }
     server.close()
@@ -162,7 +162,12 @@ createInterface({ input: child.stderr }).on('line', (line) => {
   }
 })
 try {
-  await wait(4500)
+  const there = async (what) => {
+    for (const end = Date.now() + 40000; !frames.some(what) && Date.now() < end;) {
+      await wait(50)
+    }
+  }
+  await there((f) => f.summary === 'Reading the brief')
   const started = frames.find((f) => f.subtype === 'task_started')
   assert.ok(started, 'the detached worker appears')
   assert.equal(started.description, 'Do the job.', 'its row says what it is about')
@@ -174,7 +179,7 @@ try {
     'its last output line is shown'
   )
   assert.ok(!frames.some((f) => /sleep/.test(f.description)), 'what the program keeps is no row')
-  await wait(5000)
+  await there((f) => f.subtype === 'task_notification')
   const ended = frames.find((f) => f.subtype === 'task_notification')
   assert.equal(ended?.status, 'completed', 'the row leaves when the process ends')
   assert.equal(ended.task_id, started.task_id)

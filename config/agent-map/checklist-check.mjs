@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { store } from './build-room.mjs'
+import { shownMark } from './clean-helpers.mjs'
 import { evidence, install } from './clean-package.mjs'
 import { removeAtExit } from './test-folder.mjs'
 
@@ -206,17 +207,11 @@ function expectThat(holds, point) {
     wrong.push(point)
   }
 }
-// What the window shows: the app's state holds no mark, the window works it out.
-const shownMark = (row) =>
-  page.evaluate((text) => {
-    const label = [...document.querySelectorAll('.am-text')].filter((e) => e.textContent === text).at(-1)
-    return label?.closest('.am-task')?.querySelector('.am-box')?.getAttribute('data-mark')
-  }, row)
 async function mark(row, expected, point) {
   let seen
   await until(async () => {
     // A ticked row leaves the open list: then its saved state says done.
-    seen = (await shownMark(row)) ?? ((await rows()).find((c) => c.text === row)?.state === 'done' ? 'done' : undefined)
+    seen = (await shownMark(page, row)) ?? ((await rows()).find((c) => c.text === row)?.state === 'done' ? 'done' : undefined)
     return seen === expected
   }, point, 45000).catch(() => {})
   expectThat(seen === expected, `${point}: "${row}" reads ${seen}, expected ${expected}`)

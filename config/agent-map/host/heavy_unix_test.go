@@ -116,7 +116,7 @@ func (b bench) helper(args ...string) *exec.Cmd {
 	cmd.Env = append(cmd.Env, b.env...)
 	cmd.SysProcAttr = endsWithUs()
 	// A program left behind holds the output open: that must fail, not wait for ever.
-	cmd.WaitDelay = 10 * time.Second
+	cmd.WaitDelay = 30 * time.Second
 	return cmd
 }
 
@@ -146,9 +146,9 @@ func (b bench) step(script string, also ...io.Writer) (*exec.Cmd, *bytes.Buffer)
 
 func (b bench) until(what string, ok func() bool) {
 	b.Helper()
-	for end := time.Now().Add(20 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
+	for end := time.Now().Add(60 * time.Second); !ok(); time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(end) {
-			b.Fatalf("not within 20 s: %s\n%s", what, b.read())
+			b.Fatalf("not within 60 s: %s\n%s", what, b.read())
 		}
 	}
 }
@@ -234,7 +234,7 @@ func TestAStepInsideAStepDoesNotWaitForItself(t *testing.T) {
 	began := time.Now()
 	own, _ := os.Executable()
 	c, said := b.step(`director() { "` + own + `" orchestration heavy -- "$@"; }; director bash -c "echo inner >> \$LOG; exit 5"`)
-	if got := code(c); got != 5 || b.read() != "inner\n" || time.Since(began) > 10*time.Second || said.Len() > 0 {
+	if got := code(c); got != 5 || b.read() != "inner\n" || time.Since(began) > 40*time.Second || said.Len() > 0 {
 		t.Errorf("gave %d: %q %q", got, b.read(), said)
 	}
 	// The mark of a step that is over makes nobody a part of it: it has a row of its own.

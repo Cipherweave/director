@@ -116,21 +116,21 @@ describe('the marks of the checklist in words', () => {
       ...Array.from({ length: 8 }, () => 'open' as const),
       'done' as const
     ]
-    expect(itemCounts(marks)).toBe('15 ready, 3 working, 8 not started')
-    expect(itemCounts(['open', 'ready', 'open'])).toBe('1 ready, 2 not started')
+    expect(itemCounts(marks)).toBe('15 last check, 3 working, 8 not started')
+    expect(itemCounts(['open', 'ready', 'open'])).toBe('1 last check, 2 not started')
     expect(itemCounts(['doing'])).toBe('1 working')
     expect(itemCounts(['done'])).toBe('')
     expect(itemCounts([])).toBe('')
   })
   it('never calls an item that was begun "Not started"', () => {
     expect(itemWords('open', { state: 'open' })).toBe('Not started')
-    expect(itemWords('started', { state: 'doing' })).toBe('Started')
+    expect(itemWords('started', { state: 'doing' })).toBe('Started, nobody on it now')
     expect(itemWords('started', { state: 'doing', waits: 'Sam: the price' })).toBe(
       'Started. Waiting: Sam: the price'
     )
-    expect(itemCounts(['started', 'open', 'started'])).toBe('2 started, 1 not started')
+    expect(itemCounts(['started', 'open', 'started'])).toBe('2 nobody on it, 1 not started')
     expect(itemWords('doing', { state: 'doing' })).toBe('Being worked on')
-    expect(itemWords('ready', { state: 'open' })).toBe('Ready')
+    expect(itemWords('ready', { state: 'open' })).toBe('Built, last check missing')
     expect(itemWords('done', { state: 'done' })).toBe('Done')
   })
 })

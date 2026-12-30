@@ -26,7 +26,7 @@ const child = spawn(cli, ['--host', 'interactive', process.execPath, script, ...
   windowsHide: true,
   stdio: 'pipe'
 })
-const timeout = setTimeout(() => child.kill(), 12000)
+const timeout = setTimeout(() => child.kill(), 60000)
 let output = ''
 let errors = ''
 child.stdin.on('error', () => {})

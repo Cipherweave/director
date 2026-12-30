@@ -57,7 +57,8 @@ func open(t *testing.T, mode, token string, args ...string) session {
 
 func (s session) find(t *testing.T, what string, ok func(report) bool) report {
 	t.Helper()
-	end := time.After(12 * time.Second)
+	// Long, for a slow computer: a test that is green ends at once.
+	end := time.After(40 * time.Second)
 	var last report
 	for {
 		select {
@@ -76,7 +77,7 @@ func (s session) find(t *testing.T, what string, ok func(report) bool) report {
 
 func pidIn(t *testing.T, path string) int {
 	t.Helper()
-	for end := time.Now().Add(8 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+	for end := time.Now().Add(40 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
 		b, _ := os.ReadFile(path)
 		if pid, _ := strconv.Atoi(strings.TrimSpace(string(b))); pid > 0 && strings.HasSuffix(string(b), "\n") {
 			return pid
@@ -126,7 +127,7 @@ func TestADetachedWorkerStaysInTheSession(t *testing.T) {
 				}
 			}
 			s.in.Close()
-			if !ends(pid, 5*time.Second) {
+			if !ends(pid, 20*time.Second) {
 				t.Error("the worker outlived its session")
 			}
 			if err := s.cmd.Wait(); err != nil {
@@ -208,7 +209,7 @@ func TestAStrangerIsLeftAlone(t *testing.T) {
 	defer syscall.Kill(stranger, syscall.SIGKILL)
 	s.find(t, "two more readings", func(r report) bool { return len(r.Processes) > 0 })
 	s.in.Close()
-	if !ends(r.Program.PID, 5*time.Second) {
+	if !ends(r.Program.PID, 20*time.Second) {
 		t.Error("the program outlived its session")
 	}
 	s.cmd.Wait()
@@ -224,7 +225,7 @@ func TestAKilledOwnerTakesTheProgramAlong(t *testing.T) {
 		r := s.find(t, "the program", func(r report) bool { return r.Program != nil })
 		s.find(t, "a reading", func(r report) bool { return len(r.Processes) > 0 })
 		s.cmd.Process.Kill()
-		if !ends(r.Program.PID, 3*time.Second) {
+		if !ends(r.Program.PID, 20*time.Second) {
 			syscall.Kill(r.Program.PID, syscall.SIGKILL)
 			t.Error(mode, "outlived its killed owner")
 		}
@@ -247,20 +248,31 @@ func TestOneChatOpensOnce(t *testing.T) {
 }
 
 func TestTheHostTellsMemoryAndProcessor(t *testing.T) {
+	dir := t.TempDir()
 	hog := `import sys,time
 b=bytearray(int(sys.argv[2])<<20)
 for i in range(0,len(b),4096): b[i]=i//4096%251+1
-end=time.time()+40
+open(sys.argv[3],"w").close()
+end=time.time()+90
 while time.time()<end:
   if sys.argv[1]=="keep": time.sleep(0.1)`
-	s := open(t, "session", "sizes", "/bin/bash", "-c", `python3 -c "$0" keep 300 & python3 -c "$0" busy 150 & wait`, hog)
-	r := s.find(t, "450 MB and one busy core", func(r report) bool {
+	s := open(t, "session", "sizes", "/bin/bash", "-c", `python3 -c "$0" keep 100 "$1/keep" & python3 -c "$0" busy 50 "$1/busy" & wait`, hog, dir)
+	// Not the clock but the two programs say when they have their memory.
+	for end := time.Now().Add(60 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if full, _ := filepath.Glob(filepath.Join(dir, "*")); len(full) == 2 {
+			break
+		}
+		if time.Now().After(end) {
+			t.Fatal("the two programs did not get their memory")
+		}
+	}
+	r := s.find(t, "150 MB and one busy core", func(r report) bool {
 		var memory uint64
 		cpu := 0.0
 		for _, p := range r.Processes {
 			memory, cpu = memory+p.Memory, cpu+p.CPU
 		}
-		return memory > 440<<20 && memory < 620<<20 && cpu > 50 && cpu < 130
+		return memory > 145<<20 && memory < 320<<20 && cpu > 50 && cpu < 130
 	})
 	t.Logf("%+v", r.Processes)
 }

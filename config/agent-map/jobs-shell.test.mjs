@@ -63,7 +63,12 @@ createInterface({ input: child.stderr }).on('line', (line) => {
 // The app itself looks again every two seconds, with the last list.
 const again = setInterval(() => frames.push(...follow(undefined, Date.now(), true)), 500)
 try {
-  await wait(9000)
+  // Long enough for a second row to show, and until there is one on a slow computer.
+  const [soonest, latest] = [Date.now() + 9000, Date.now() + 40000]
+  const none = () => !frames.some((f) => f.subtype === 'task_started')
+  while (Date.now() < soonest || (none() && Date.now() < latest)) {
+    await wait(50)
+  }
   const rows = frames.filter((f) => f.subtype === 'task_started')
   assert.deepEqual(
     rows.map((f) => f.description),

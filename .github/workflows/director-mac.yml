@@ -21,6 +21,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, macos-15-intel]
+        # A test that is only sometimes red shows it here, and not after the download is out.
+        round: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
@@ -41,6 +43,8 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, macos-15-intel]
+        # A test that is only sometimes red shows it here, and not after the download is out.
+        round: [1, 2, 3]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     steps:
