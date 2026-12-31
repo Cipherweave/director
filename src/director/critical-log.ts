@@ -77,16 +77,56 @@ const codes = new Set([
   'EPIPE',
   'ETIMEDOUT'
 ])
+const programs = ['claude', 'codex'] as const
+const submitReasons = ['box', 'echo', 'no turn', 'size'] as const
+/** Which step of a Reload failed: never the words the window shows, they can hold a name. */
+export const reloadSteps = [
+  'notes',
+  'chat changed',
+  'saving',
+  'starting',
+  'question',
+  'verification',
+  'identity',
+  'arrival',
+  'confirmation',
+  'no answer',
+  'name',
+  'board'
+] as const
+export type ReloadStep = (typeof reloadSteps)[number]
+type SubmitFault = {
+  agent: (typeof programs)[number]
+  reason: (typeof submitReasons)[number]
+}
+
 export function criticalLog(write: (line: string, fatal: boolean) => void) {
   const across = 60_000
   const recent = new Map<
     string,
     { at: number; count: number; detail: string; timer?: ReturnType<typeof setTimeout> }
   >()
-  return (kind: Fault, where: FaultSite, error?: unknown, fatal = false) => {
+  return (
+    kind: Fault,
+    where: FaultSite,
+    error?: unknown,
+    fatal = false,
+    submit?: SubmitFault,
+    step?: ReloadStep
+  ) => {
     if (!kinds.includes(kind) || !sites.includes(where)) return
-    const key = kind + '/' + where
     try {
+      const detail =
+        kind === 'message failed' &&
+        where === 'program-screen' &&
+        submit &&
+        programs.includes(submit.agent) &&
+        submitReasons.includes(submit.reason)
+          ? ` | ${submit.agent} | ${submit.reason}`
+          : kind === 'reload failed' && step && reloadSteps.includes(step)
+            ? ` | ${step}`
+            : ''
+      const key = kind + '/' + where + detail
       const now = Date.now()
       let entry = recent.get(key)
       if (!entry) {
@@ -97,7 +137,7 @@ export function criticalLog(write: (line: string, fatal: boolean) => void) {
       const e = error as { name?: string; code?: string } | undefined
       const type = typeof e?.name === 'string' && types.has(e.name) ? e.name : 'unknown'
       const code = typeof e?.code === 'string' && codes.has(e.code) ? ' ' + e.code : ''
-      item.detail = error === undefined ? '' : ' | ' + type + code
+      item.detail = detail + (error === undefined ? '' : ' | ' + type + code)
       item.count++
       const flush = () => {
         clearTimeout(item.timer)

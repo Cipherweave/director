@@ -79,6 +79,10 @@ export function flags(args: string[]) {
     if (name === '--json') {
       continue
     }
+    if (name === '--no-task') {
+      opts.set(name, 'yes')
+      continue
+    }
     if (name === '--force' && (!args[i + 1] || args[i + 1].startsWith('--'))) {
       throw new Error('Write --force yes.')
     }
@@ -108,7 +112,11 @@ export function flags(args: string[]) {
   /** Every value of a flag that may be said more than once. */
   const all = (name: string) => every.filter((x) => x[0] === `--${name}`).map((x) => x[1])
   /** Given at all, also empty: `--waits ""` is a clear, not a missing flag. */
-  return Object.assign(arg, { has: (name: string) => opts.has(`--${name}`), all })
+  return Object.assign(arg, {
+    has: (name: string) => opts.has(`--${name}`),
+    all,
+    names: () => [...opts.keys()]
+  })
 }
 const CLEARING = new Set(['--waits', '--after', '--clear-wait'])
 export const help = {
@@ -119,6 +127,7 @@ export const help = {
     'models --json',
     'checklist --json',
     'checklist --doing "words of the item" --progress "Reading"',
+    'checklist --progress "Half read" --item "words of the item"',
     'checklist --ready "words of the item"',
     'checklist --started "words of the item"',
     'checklist --failed "words of the item" --proof "What is wrong"',
@@ -130,6 +139,9 @@ export const help = {
     'checklist --done "words of the item" --proof "What you saw"',
     'checklist --release "1.4" --take next',
     'checklist --add "Read the notes" --set doing',
+    'checklist --add "Read the notes" --manager "Review"',
+    'checklist --task-of "Read the notes" --message 1',
+    'checklist --no-task --message 2',
     'checklist --area "Review" --add "Read the notes" --why "Check changes" --done-when "Reviewed"',
     'checklist --id ID --set open',
     'checklist --id ID --drop yes',

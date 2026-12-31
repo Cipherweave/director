@@ -9,6 +9,7 @@ import { subagents, shellCalls } from './observed'
 import { jobs } from './observed-jobs'
 import { calls as commandCalls } from './calls'
 import { noteRunning } from './earlier-chat'
+import { noteQueued } from './checklist-transcript'
 import type { Chat } from './shared'
 import type { Event } from './provider'
 
@@ -82,6 +83,9 @@ export function programObserver(
       const name = f.hook_event_name
       calls.note(f)
       known.note(f)
+      if (name === 'PreToolUse' && !f.agent_id && node.parent === null) {
+        noteQueued(node, f.tool_input?.command)
+      }
       // Some programs write the child file only after the start hook, or omit that hook.
       const start = name === 'SubagentStart'
       if (

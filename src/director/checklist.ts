@@ -13,10 +13,16 @@ import { onHold, waitAgent, waitFor } from './wait-for'
 import type { Board, Chat } from './shared'
 import { link, unlink } from './item-given'
 import { meant } from './item-words'
+import { answerMessages, checklistManager, selectMessages } from './checklist-messages'
 
 const CLI = 'director orchestration checklist'
 
 type Arg = ReturnType<typeof flags>
+const options = new Set(
+  'add agent after area assign clear-wait doing done done-when drop failed files id in item link manager message no-task progress proof ready release revision set started take task-of unlink waits why'
+    .split(' ')
+    .map((name) => `--${name}`)
+)
 
 function changed({
   id,
@@ -51,6 +57,9 @@ function changed({
 }
 
 export function checklist(board: Board, n: Chat, arg: Arg) {
+  for (const name of arg.names?.() ?? []) {
+    if (!options.has(name)) throw new Error(`Unknown option ${name}.`)
+  }
   const id = arg('id', false)
   const progress = arg('progress', false)
   const reply = (item: MapCheck, action: string, waits?: string) => {
@@ -79,6 +88,48 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     // The list an agent is shown of its rows names each by its id too.
     const own = places.flat().flatMap((a) => a.checks)
     return own.find((x) => x.id === said) ?? meant(places, said)
+  }
+  const text = arg('add', false)
+  const taskOf = arg('task-of', false)
+  const noTask = arg('no-task', false)
+  const ids = arg.all?.('message') ?? []
+  if (taskOf || noTask || ids.length) {
+    if ([text, taskOf, noTask].filter(Boolean).length !== 1) {
+      throw new Error('Use one of --add, --task-of or --no-task.')
+    }
+    if (!checklistManager(n)) throw new Error('Only a manager can answer these messages.')
+    const allowed = text
+      ? [
+          '--message',
+          '--add',
+          '--area',
+          '--manager',
+          '--assign',
+          '--after',
+          '--waits',
+          '--set',
+          '--why',
+          '--done-when',
+          '--files',
+          '--progress'
+        ]
+      : taskOf
+        ? ['--message', '--task-of']
+        : ['--message', '--no-task']
+    if (arg.names?.().some((flag) => !allowed.includes(flag))) {
+      throw new Error('Use only options for this message answer.')
+    }
+  }
+  if (taskOf || noTask) {
+    if (!ids.length) throw new Error('Name the message with --message ID.')
+    const messages = selectMessages(n, ids)
+    const row = taskOf ? find(taskOf) : undefined
+    if (row) {
+      row.requests = [...(row.requests ?? []), ...messages.map(({ from, at }) => ({ from, at }))]
+      row.revision++
+    }
+    answerMessages(n, messages)
+    return { answered: messages.map((m) => m.id), item: row?.id }
   }
   // 'none' clears a wait or an after-item, like empty words do.
   const word = (name: 'waits' | 'after') => {
@@ -274,10 +325,17 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
   if (arg('release', false)) {
     return updates(board, arg)
   }
-  const text = arg('add', false)
   const to = arg('manager', false)
-  if (to) {
+  if (to && !text) {
     return moveSection(board, n, arg('area'), to)
+  }
+  if (!text && progress) {
+    // Only a note: the row stays as it is. The list as an answer would look as if it was saved.
+    const item = find(arg('item'))
+    if (todo(item)) throw new Error('Use the program’s own todo tool to edit this item.')
+    Object.assign(item, { progress, said: Date.now(), saidBy: n.id })
+    item.revision++
+    return reply(item, 'Note saved.')
   }
   if (!text) {
     return readBoardFacts(board, () =>
@@ -288,14 +346,39 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     )
   }
   const boss = n.depth >= 2 ? board.nodes.find((x) => x.id === n.parent) : n
-  const name = arg('area', false) || sections(board, boss ?? n)[0]?.name || (boss ?? n).name
-  const owner = arg('assign', false) || n.id
-  if (!board.nodes.some((x) => x.id === owner)) {
-    throw new Error('Unknown assignee')
+  const areaName = arg('area', false)
+  const assign = arg('assign', false)
+  const managers = board.nodes.filter(
+    (x) => x.depth === 1 && checklistManager(x) && !x.archived && !x.removed && !x.retired
+  )
+  const getManager = (name: string) => {
+    const manager = managers.find((x) => x.id === name || sameName(x.name, name))
+    if (manager) return manager
+    const names = managers.map((x) => x.name).join(', ')
+    throw new Error(
+      `No manager named "${name}". ${names ? `Managers: ${names}.` : 'There are no managers.'}`
+    )
   }
+  const namedArea = areaName && board.areas.find((a) => sameName(a.name, areaName))
+  const targets = [to, assign, namedArea ? '' : areaName].filter(Boolean).map(getManager)
+  const areaOwner = namedArea ? managers.find((x) => x.id === namedArea.manager) : undefined
+  const target = targets[0] ?? areaOwner
+  if (targets.some((x) => x !== target) || (namedArea && targets.length && areaOwner !== target)) {
+    throw new Error('Name one manager or one of their sections.')
+  }
+  const home = target ?? boss ?? n
+  const existing = namedArea || sections(board, home)[0]
+  const owner = target?.id ?? n.id
+  const messages = !target || target === n ? selectMessages(n, ids) : []
+  if (ids.length && !messages.length) throw new Error('Answer messages on your own checklist.')
+  const requests = messages.map(({ from, at }) => ({ from, at }))
+  if (!requests.length && target && target !== n) requests.push({ from: n.name, at: Date.now() })
   const state = arg('set', false)
   if (state && state !== 'doing' && state !== 'open') {
     throw new Error('Invalid state')
+  }
+  if (state === 'doing' && n.parent && target && target !== n) {
+    throw new Error('Only that manager or the Director can say that it works on a row.')
   }
   const item: MapCheck = {
     id: randomUUID(),
@@ -309,23 +392,21 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     waitsAt: waits ? Date.now() : undefined,
     after: after || undefined,
     assignee: owner,
+    requests: requests.length ? requests : undefined,
     created: Date.now(),
     revision: 0
   }
-  let area = board.areas.find((a) => sameName(a.name, name))
-  if (!area) {
-    const manager = board.nodes.find((x) => x.depth === 1 && sameName(x.name, name) && !x.archived)
-    area = {
-      id: randomUUID(),
-      name,
-      manager: manager?.id ?? (n.depth === 1 ? n.id : (n.parent ?? undefined)),
-      checks: []
-    }
-    board.areas.push(area)
+  const area = existing || {
+    id: randomUUID(),
+    name: home.name,
+    manager: home.parent ? home.id : undefined,
+    checks: []
   }
+  if (!existing) board.areas.push(area)
   area.checks.push(item)
   const result =
     state === 'doing' ? mark(board, n, item, 'doing', { progress, waits, after }) : item
+  answerMessages(n, messages)
   return reply(result, '', waits)
 }
 

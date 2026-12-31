@@ -91,3 +91,38 @@ it('counts the same fault separately at each call site', () => {
     'commands | count 1'
   ])
 })
+
+it('counts submission failures by agent and fixed reason without copying private fields', () => {
+  vi.useFakeTimers()
+  const write = vi.fn()
+  const report = criticalLog(write)
+  const submit = { agent: 'codex', reason: 'no turn', chat: 'private chat' } as const
+  for (let i = 0; i < 3; i++) {
+    report('message failed', 'program-screen', undefined, false, submit)
+  }
+  report('message failed', 'program-screen', undefined, false, { ...submit, agent: 'claude' })
+  report('message failed', 'program-screen', undefined, false, { ...submit, reason: 'size' })
+  vi.advanceTimersByTime(60_000)
+  expect(write.mock.calls.map(([line]) => line.split(' | ').slice(2).join(' | ').trim())).toEqual([
+    'count 1 | codex | no turn',
+    'count 1 | claude | no turn',
+    'count 1 | codex | size',
+    'count 2 | codex | no turn'
+  ])
+})
+
+it('names the failed step of a Reload and the error code, and nothing the window says', () => {
+  const write = vi.fn()
+  criticalLog(write)(
+    'reload failed',
+    'handover',
+    Object.assign(new Error('private words'), { code: 'ENOSPC' }),
+    false,
+    undefined,
+    'saving'
+  )
+  expect(write.mock.calls[0][0]).toMatch(
+    /critical: reload failed \| handover \| count 1 \| saving \| Error ENOSPC\n$/
+  )
+  expect(write.mock.calls[0][0]).not.toContain('private')
+})

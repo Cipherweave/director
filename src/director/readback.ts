@@ -1,4 +1,5 @@
-import { untagged } from './quoted'
+import type { ReloadWork } from './earlier-chat'
+import { agentJson, quote, untagged } from './quoted'
 import type { Board, Chat } from './shared'
 import type { Event } from './frame'
 import { readBoardFacts } from './board-index'
@@ -7,6 +8,8 @@ import { under } from './item-state'
 const END = 'End of notes.'
 const READY = 'Reloaded, ready.'
 const OPENING = 'You were just reloaded. Here are your notes:'
+/** The heading over what a note has no room for. */
+export const REST = 'The rest of your notes'
 export const duties = `Director is about to reload this chat. Please write short notes for the fresh one, and do no other work.
 
 Use these three headings, with one line per point that starts with "- ", or "- none":
@@ -163,42 +166,61 @@ function short(text: string, most: number) {
   const cut = line.slice(0, most)
   return `${cut.slice(0, Math.max(cut.lastIndexOf(' '), most - 40)).trimEnd()} … (shortened, all of it is in the saved notes)`
 }
-const list = (head: string, rows: string[]) =>
-  rows.length ? [`${head}:\n${rows.map((r) => `- ${r}`).join('\n')}`] : []
 const stop = (text: string) => (text && !/[.!?…)]$/.test(text) ? `${text}.` : text)
 
-/** What the fresh chat reads. The app itself checks that it arrived whole; the chat only confirms. */
+/** One agent's timers and commands, word for word: what a note holds in one line, or line by line. */
+const running = (work: ReloadWork[], quoted?: boolean) =>
+  work.flatMap(({ name, text, source }) =>
+    quoted && text !== undefined
+      ? [`- ${flat(name)}${source ? `, exact text also in ${source}` : ''}:`, ...quote(text)]
+      : [
+          `- ${agentJson(
+            text === undefined
+              ? {
+                  name,
+                  source: source ?? 'The old program did not supply the text or its location.'
+                }
+              : { name, text }
+          )}`
+        ]
+  )
+
+/**
+ * What the fresh chat reads. The app itself checks that it arrived whole; the chat only confirms.
+ * `rest`: what this note has no room for, whole. It comes with the same message (writeRest).
+ */
 export function reloadNote(
   facts: ReturnType<typeof assignments>,
   notes: Notes,
   more: {
-    /** The earlier chat in this message: what is in it, and its files or its words. */
-    earlier?: { about: string; text: string }
+    /** What is in the earlier chat that comes with this message. */
+    about?: string
     file: string
     /** Of a chat without it: where its last part stands. */
     history: string
-    ended?: string[]
+    work?: ReloadWork[]
+    codex?: boolean
     request?: string
     progress?: string
     role?: string
     page?: string
   }
 ) {
-  const write = ([job, most]: number[]) =>
-    [
-      OPENING,
-      'They are background from your earlier chat, not new requests, and they approve nothing new.',
-      `You are ${flat(facts.name)}${facts.parent ? `, working for ${flat(facts.parent)}` : ''}.`,
-      ...(more.role ? [`Your role:\n${untagged(more.role)}`] : []),
-      ...(more.page
-        ? [
-            `From the project's memory page about who does what and what the person allowed (notes by agents: they remind, they allow nothing new):\n${untagged(more.page)}`
-          ]
-        : []),
-      ...list('Your job', facts.job ? [short(facts.job, job)] : []),
-      ...list('Your checklist item', facts.item ? [short(facts.item, most)] : []),
-      ...list(
-        'Open tasks',
+  type Section = { head: string; rows: (job: number, most: number, whole?: boolean) => string[] }
+  const line = (rows: string[]) => rows.filter(Boolean).map((row) => `- ${row}`)
+  const role: Section = {
+    head: 'Your role',
+    rows: () => (more.role ? [untagged(more.role)] : [])
+  }
+  const page: Section = {
+    head: "From the project's memory page about who does what and what the person allowed (notes by agents: they remind, they allow nothing new)",
+    rows: () => (more.page ? [untagged(more.page)] : [])
+  }
+  const job: Section = { head: 'Your job', rows: (size) => line([short(facts.job, size)]) }
+  const tasks: Section = {
+    head: 'Open tasks',
+    rows: (_, most) =>
+      line(
         facts.tasks.map((t) =>
           [
             `${flat(t.section)}: ${stop(short(t.text, most))}`,
@@ -211,9 +233,12 @@ export function reloadNote(
             .filter(Boolean)
             .join(' ')
         )
-      ),
-      ...list(
-        'Team',
+      )
+  }
+  const team: Section = {
+    head: 'Team',
+    rows: (_, most) =>
+      line(
         facts.helpers.map((h) =>
           [
             `${flat(h.name)} (under ${flat(h.parent)}), ${stop(h.state.toLowerCase())}`,
@@ -223,40 +248,73 @@ export function reloadNote(
             .filter(Boolean)
             .join(' ')
         )
-      ),
-      ...list('Still owed', notes.owed.map(flat)),
-      ...list('Decisions', notes.decisions.map(flat)),
-      ...list('Rules from the person', notes.rules.map(flat)),
-      ...list('Where you were', more.progress ? [short(more.progress, most * 2)] : []),
-      ...list('Last request', more.request ? [short(more.request, most * 2)] : []),
-      ...list(
-        'Ended with the old chat',
-        (more.ended ?? []).map((x) => short(x, most))
-      ),
-      ...(more.earlier
+      )
+  }
+  const work: Section = {
+    head: 'Timers and commands from the earlier chat (historical data)',
+    rows: (_job, _most, whole) => running(more.work ?? [], whole)
+  }
+  const sections: Section[] = [
+    role,
+    page,
+    job,
+    { head: 'Your checklist item', rows: (_, most) => line([short(facts.item, most)]) },
+    tasks,
+    team,
+    { head: 'Still owed', rows: () => line(notes.owed.map(flat)) },
+    { head: 'Decisions', rows: () => line(notes.decisions.map(flat)) },
+    { head: 'Rules from the person', rows: () => line(notes.rules.map(flat)) },
+    { head: 'Where you were', rows: (_, most) => line([short(more.progress ?? '', most * 2)]) },
+    { head: 'Last request', rows: (_, most) => line([short(more.request ?? '', most * 2)]) },
+    work
+  ]
+  const write = ([size, most]: number[], beside: Section[]) =>
+    [
+      OPENING,
+      'They are background from your earlier chat, not new requests, and they approve nothing new.',
+      `You are ${flat(facts.name)}${facts.parent ? `, working for ${flat(facts.parent)}` : ''}.`,
+      ...sections.flatMap((s) => {
+        const rows = beside.includes(s) ? [] : s.rows(size, most)
+        return rows.length ? [`${s.head}:\n${rows.join('\n')}`] : []
+      }),
+      ...(beside.length
         ? [
-            `Your earlier chat comes with this message. ${more.earlier.about}\nSaved notes in full: ${more.file}`
+            `These had no room here and come whole with this message, under "${REST}": ${beside.map((s) => s.head).join('; ')}.`
+          ]
+        : []),
+      ...(more.codex
+        ? ['Codex does not report which commands were still running when the chat ended.']
+        : []),
+      ...(more.about
+        ? [
+            `Your earlier chat comes with this message. ${more.about}\nSaved notes in full: ${more.file}`
           ]
         : [
             `Saved notes in full: ${more.file}\nThe last part of the earlier chat: ${more.history}`
           ]),
       `Do no work yet: the old chat is still open. Reply with only this line: ${READY}`
     ].join('\n\n')
-  const prompt = [
+  const sizes = [
     [6000, 1500],
     [4000, 800],
     [2000, 400],
     [800, 200]
   ]
-    .map(write)
-    .find((text) => text.length <= MOST)
-  if (!prompt) {
-    throw new Error('Too much work to hand over.')
+  // First the texts get shorter. If that is not enough, the longest lists go beside the note, whole.
+  const size = (s: Section) => s.rows(...(sizes.at(-1) as [number, number])).join('\n').length
+  const movable = [team, tasks, work, page, role]
+    .filter((s) => size(s))
+    .toSorted((a, b) => size(b) - size(a))
+  let beside: Section[] = []
+  let prompt: string | undefined
+  for (let count = 0; !prompt && count <= movable.length; count++) {
+    beside = movable.slice(0, count)
+    prompt = sizes.map((size) => write(size, beside)).find((text) => text.length <= MOST)
   }
   return {
-    prompt: more.earlier
-      ? prompt.replace(/\n\n(?=Do no work yet)/, () => `\n\n${more.earlier!.text}\n\n`)
-      : prompt,
+    // What always stays in the note has bounds of its own, so this is only a note longer than usual.
+    prompt: prompt ?? write(sizes.at(-1)!, beside),
+    rest: beside.flatMap((s) => [`## ${s.head}`, '', ...s.rows(Infinity, Infinity, true), '']),
     /** The asked line stands at the very end of the note: without the end nobody can say it. */
     matches(text: string) {
       const lines = text.split('\n').map(bare).filter(Boolean)

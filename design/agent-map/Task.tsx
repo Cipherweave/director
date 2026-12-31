@@ -44,6 +44,7 @@ export type TaskItem = MapCheck & {
   detail?: {
     agent?: string
     meta?: string
+    linked?: string
     what?: string
     done?: string
     now?: string

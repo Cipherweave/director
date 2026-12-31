@@ -6,7 +6,7 @@ import { basePath } from './program-events'
 import { buildHandover } from './handover-data'
 import { agentJson } from './quoted'
 import { conversation } from './transcript-turns'
-import { earlierChat, ended, wordsBefore, writeEarlier } from './earlier-chat'
+import { earlierChat, reloadWork, wordsBefore, writeEarlier, writeRest } from './earlier-chat'
 import { progressText } from './progress-note'
 import { assignments, duties, reloadNote, reloadText, sameWords, type Notes } from './readback'
 import type { Chat, View } from './shared'
@@ -78,9 +78,11 @@ export async function record(
       ? await earlierChat(n, folder, above, await wordsBefore(root, n)).catch(() => undefined)
       : undefined
   const earlier = talk && (await writeEarlier(talk, root, next, n, folder))
-  const check = reloadNote(facts, notes, {
-    earlier,
-    ended: ended(n),
+  const work = await reloadWork(n, folder)
+  const { prompt, rest, matches } = reloadNote(facts, notes, {
+    about: earlier?.about,
+    work,
+    codex: n.agent === 'codex',
     file: providerPath(folder, file),
     history: providerPath(folder, history),
     request: asks(chat) ?? asks(turns),
@@ -88,12 +90,20 @@ export async function record(
     role,
     page: await rolePage(folder)
   })
-  await retryFile(() => writeFile(history, agentJson({ turns }), settings))
+  const more = rest.length ? await writeRest(rest, root, next, n, folder) : undefined
+  const beside = [more, earlier].filter((x) => x !== undefined)
+  await retryFile(() => writeFile(history, agentJson({ turns, runningWork: work }), settings))
   await retryFile(() => writeFile(file, agentJson({ ...payload, facts, notes }), settings))
   const given = duty(facts)
   return {
-    ...check,
-    names: earlier?.names ?? [],
+    matches,
+    // Before the last line: the program takes a message as a whole, and the note ends with the order.
+    prompt: beside.length
+      ? prompt.replace(/(?=Do no work yet: [^\n]*$)/, () =>
+          beside.map(({ text }) => `${text}\n\n`).join('')
+        )
+      : prompt,
+    names: beside.flatMap(({ names }) => names),
     unchanged: () => isDeepStrictEqual(given, duty(assignments(view.board, n)))
   }
 }

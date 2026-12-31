@@ -116,7 +116,19 @@ export function programScreen(
     }
     // A still screen says nothing new: the wait for rest starts again, or it would never end.
     if (next === 'unsent') {
-      if (!closed && !touched) critical('message failed', 'program-screen')
+      if (!closed && !touched) {
+        const category = {
+          'no UserPromptSubmit in 3 minutes': 'no turn',
+          'no UserPromptSubmit in 10 seconds': 'no turn',
+          'paste echo not seen in 60 seconds': 'echo',
+          'terminal resized': 'size',
+          'no longer free after the new size': 'size'
+        } as const
+        const fixed = Object.hasOwn(category, reason)
+          ? category[reason as keyof typeof category]
+          : 'box'
+        critical('message failed', 'program-screen', undefined, false, { agent, reason: fixed })
+      }
       still.watch(true)
     }
   }
@@ -371,6 +383,7 @@ export function programScreen(
       // A turn a hook announced ends by a hook, unless its busy line came and went.
       ends: drawn || lit,
       failed,
+      began: 'began' in outbound && outbound.began(),
       due: !pause,
       manual,
       fresh: agent === 'codex' && !begun && !idle
@@ -390,7 +403,7 @@ export function programScreen(
       idle ||= 'idle_screen'
       enterAgain()
     } else {
-      if (found === 'typed text gone' && lit) {
+      if (found === 'went in' || (found === 'typed text gone' && lit)) {
         lit = false
         outbound.clear()
         receive({ local: true })
@@ -486,8 +499,9 @@ export function programScreen(
       )
       return
     }
-    lit ||= working && turn.shown()
-    if (turn.began(working)) {
+    const visible = turn.shown()
+    lit ||= working && visible
+    if (turn.began(working, visible)) {
       record('turn in progress on screen, not announced')
       event('screen')
       drawn = true
@@ -607,6 +621,9 @@ export function programScreen(
     } else if (claude && name === 'SessionStart' && command) {
       ran(false)
     } else if (outbound.active() && (!claude || name === 'SessionStart')) {
+      if ('turned' in outbound && ['PreToolUse', 'PostToolUse', 'Stop'].includes(name)) {
+        outbound.turned()
+      }
       outbound.fail('hook during submit')
     }
     if (command && name !== 'screen') {

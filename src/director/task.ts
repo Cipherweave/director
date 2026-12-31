@@ -2,12 +2,11 @@
 // it. The end of a turn says nothing about that: a program that waits for its own check ends its
 // turn too. What runs is read from the board, never from what an agent said earlier.
 import { keepHandedIn } from './answer'
-import { isCommand, SILENT } from './item-state'
+import { isCommand, isHelper, SILENT } from './item-state'
 import { workingHelpers } from './reload-wait'
 import type { Chat, View } from './shared'
 
-/** Started for one job: not the Director, not a manager, not a row the app only watches. */
-export const isHelper = (n: Chat) => !!n.parent && !n.kept && !n.helper && !n.observed
+export { isHelper }
 
 /** Its result was given. A row says nothing about that: one agent may hold several. */
 export function handedIn(n: Chat) {

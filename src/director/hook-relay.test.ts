@@ -166,7 +166,7 @@ describe.skipIf(!go || process.platform !== 'linux')('with the Linux owner', () 
     expect(out).toContain('QUIET')
     expect(out.match(/"additionalContext":"checklist test note"/g)).toHaveLength(2)
     expect(rowFrames).toEqual([
-      { hook_event_name: 'UserPromptSubmit' },
+      { hook_event_name: 'UserPromptSubmit', session_id: session, prompt: 'hi' },
       expect.objectContaining({
         hook_event_name: 'PostToolUse',
         session_id: session,

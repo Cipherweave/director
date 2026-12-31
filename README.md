@@ -37,7 +37,7 @@ You can change what each role is told, or add nothing, under **Settings → Role
   <img src="docs/assets/director/checklist-light.png" width="420" alt="The checklist: a question for you on top, then the finished work, then one section for each manager">
 </picture>
 
-Each manager has its own section. Each row shows its sign and name. A started item shows an empty ring when nobody is working on it. Questions for you stand on top. Click an item to read the manager’s note and more about it. A manager can keep working on items it started when its turn ends, unless it is waiting or you stopped it.
+Each manager has its own section. Each row shows its sign and name. A started item shows an empty ring when nobody is working on it. Questions for you stand on top. Click an item to read the manager’s note, which helpers are linked to it, and who gave the task and when. A manager answers each message from you or the Director with an item, or says that it is no task; until then, the map shows how many messages have no item yet. A manager can keep working on items it started when its turn ends, unless it is waiting or you stopped it.
 
 ### The chat
 
@@ -48,7 +48,7 @@ Each manager has its own section. Each row shows its sign and name. A started it
 
 **Terminal** and **Chat** show the same conversation. Terminal is the real program. Chat is easier to read.
 
-**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over messages they received, their own older answers, the program’s summary, and recent conversation, up to about 200,000 characters. What does not fit stays in the saved chats, whose files are named to the new session, so that it can look things up there. It waits for the agent’s own helpers and for a build or test the agent runs through Director’s `heavy` command. Other background commands end with the old session. Director reports how much history did not fit.
+**Reload** gives an agent a fresh session and hands over what it was doing. For the Director and managers, it also brings over messages they received, their own older answers, the program’s summary, and recent conversation, up to about 200,000 characters. What does not fit stays in the saved chats, whose files are named to the new session, so that it can look things up there. It waits for the agent’s own helpers and for a build or test the agent runs through Director’s `heavy` command. Other background commands end with the old session. Director reports how much history did not fit. If a Reload does not happen, the old chat goes on, and the window says why and at what time until your next message is answered.
 
 After a Director update interrupts a working chat, Claude continues on its own. Director sends Codex a note so it can continue, unless it was waiting for your answer. Chats stopped with Esc or Pause stay stopped. After a restart, Director opens long saved Claude chats in full. If Claude still needs an answer, **Resume chat?** appears on the map and beside the chat. When Director reopens, a resting chat gets a note if Director knows which of its background commands ended.
 

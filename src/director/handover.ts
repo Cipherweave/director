@@ -8,7 +8,8 @@ import { roleFor } from '../shared/agent-map/roles'
 import { providerPath, roleText } from './runtime'
 import { provider, type Event } from './provider'
 import type { Chat, View } from './shared'
-import { holding, interrupted, unsafe } from './reload-wait'
+import { holding, interrupted, notReloaded, unsafe } from './reload-wait'
+import type { ReloadStep } from './critical-log'
 import { clearAttempts } from './health'
 import { newChat } from './worktime'
 import { properties } from './stream'
@@ -21,6 +22,12 @@ import { answer, duties, sameWords, handoverFailed as failed, type Notes } from 
 /** So long the new chat may take to read its notes: a Codex first opens its tools (codex-submit.ts). */
 const ANSWER_MS = 300000
 type Client = ReturnType<typeof provider>
+/** What the computer itself calls it, such as ENOSPC: nothing of a path. */
+const codeOf = (error: unknown) => {
+  const code = (error as { code?: unknown } | undefined)?.code
+  return typeof code === 'string' && /^[A-Z_]{3,20}$/.test(code) ? ` (${code}).` : '.'
+}
+const COULD_NOT_SAVE = 'Could not save the notes or start the program'
 export type Host = {
   swaps: Map<string, (reason?: string) => void>
   preparing: Map<string, (e: Event) => void>
@@ -60,7 +67,11 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     preparing.delete(n.id)
     n.reloading = undefined
   }
-  function cancel(reason = 'The session changed.') {
+  function cancel(
+    reason = 'The session changed.',
+    step: ReloadStep = 'chat changed',
+    error?: unknown
+  ) {
     if (!active()) {
       return
     }
@@ -74,13 +85,15 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
       return update()
     }
     if (!['The session changed.', 'Closing the session.', WORKING_AGAIN].includes(reason)) {
-      critical('reload failed', 'handover')
+      critical('reload failed', 'handover', error, false, undefined, step)
     }
     n.reloadAgain = undefined
-    n.reloadError =
+    notReloaded(
+      n,
       reason === WORKING_AGAIN
-        ? 'Reload cancelled. New work started while it ran. Press Reload when this chat is quiet.'
-        : `Reload cancelled. ${reason}`
+        ? 'New work started while it ran. Press Reload when this chat is quiet.'
+        : reason
+    )
     update()
     if (
       reason !== 'The session changed.' &&
@@ -108,7 +121,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         return cancel(original === n.conversation ? WORKING_AGAIN : 'The chat changed.')
       }
       clearTimeout(timer)
-      timer = setTimeout(() => cancel('The new chat did not answer.'), ANSWER_MS)
+      timer = setTimeout(() => cancel('The new chat did not answer.', 'no answer'), ANSWER_MS)
       const candidate = replacement(n, next, options)
       // Terminal callbacks keep their node reference for the life of the process.
       const target = new Proxy(candidate, {
@@ -137,7 +150,8 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           return cancel(
             asks
               ? `${asks}. Answer it in a new chat in this folder, or press Reload again later.`
-              : 'The new chat could not complete verification.'
+              : 'The new chat could not complete verification.',
+            asks ? 'question' : 'verification'
           )
         }
         if (e.conversation) {
@@ -145,7 +159,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
             view.board.nodes.some((x) => x.conversation === e.conversation) ||
             (candidate.conversation && candidate.conversation !== e.conversation)
           ) {
-            return cancel('The session ID was reused or changed.')
+            return cancel('The session ID was reused or changed.', 'identity')
           }
           candidate.conversation = e.conversation
         }
@@ -156,7 +170,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         if (e.received != null) {
           // The program's own word for what it was given: every part of the notes is in it.
           if (!sameWords(e.received, prompt)) {
-            return cancel('Part of the notes did not reach the new chat.')
+            return cancel('Part of the notes did not reach the new chat.', 'arrival')
           }
           arrived = true
         }
@@ -170,7 +184,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
             // A terminal can lose typed text; the app interface takes a message whole or not at all.
             (n.interactive && !arrived)
           ) {
-            return cancel('The new chat did not confirm its notes.')
+            return cancel('The new chat did not confirm its notes.', 'confirmation')
           }
           verified = true
         }
@@ -199,7 +213,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
             try {
               fresh.ask(`/rename ${candidate.address}`)
             } catch {
-              return cancel('The new chat did not take its name.')
+              return cancel('The new chat did not take its name.', 'name')
             }
           }
           return
@@ -244,7 +258,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           }
           Object.assign(n, before)
           view.preference = preference
-          return cancel('Could not save the new chat.')
+          return cancel('Could not save the new chat.', 'board')
         }
         clearAttempts(n)
         launch!.commit(n.id, fresh)
@@ -265,7 +279,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           candidate.coming = undefined
           n.reloading = 'Checking the handover'
           clearTimeout(timer)
-          timer = setTimeout(() => cancel('The new chat did not answer.'), ANSWER_MS)
+          timer = setTimeout(() => cancel('The new chat did not answer.', 'no answer'), ANSWER_MS)
           candidate.address = startsAs(candidate)
           fresh = provider(
             folder,
@@ -279,13 +293,13 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           )
           return fresh
         },
-        cancel,
+        (reason) => cancel(reason, 'starting'),
         () => {
           update()
         }
       )
-    } catch {
-      cancel('Could not save the handover or start the program.')
+    } catch (error) {
+      cancel(COULD_NOT_SAVE + codeOf(error), 'saving', error)
     }
   }
   /** One line of fact for the new chat, so that it goes on. Before every message that waits. */
@@ -303,7 +317,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     }
     host.deliver(n)
   }
-  const slow = () => cancel('The old chat did not finish the handover.')
+  const slow = () => cancel('The old chat did not finish the handover.', 'notes')
   swaps.set(n.id, cancel)
   n.reloadError = undefined
   n.reloadWhenFree = undefined
@@ -328,6 +342,6 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     update()
     current.ask(duties)
   } catch {
-    cancel('Could not request the handover.')
+    cancel('Could not request the handover.', 'notes')
   }
 }

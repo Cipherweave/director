@@ -90,6 +90,8 @@ export function restingAt(now: {
   working: boolean
   ends: boolean
   failed?: { ours: boolean }
+  /** What was typed began a turn, by its later hooks: only the hook of its beginning is missing. */
+  began?: boolean
   /** The pause after the last time Enter was pressed on it again is over. */
   due: boolean
   manual: boolean
@@ -111,6 +113,9 @@ export function restingAt(now: {
   }
   if (now.working) {
     return !now.box && now.ends ? ('turn over' as const) : undefined
+  }
+  if (now.began && !now.box) {
+    return 'went in' as const
   }
   if (now.failed) {
     // Gone from the box and no turn began: it never went in. Still there and still ours: Enter

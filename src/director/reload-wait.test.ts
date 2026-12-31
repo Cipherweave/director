@@ -192,7 +192,7 @@ describe('reload never cuts off working helpers', () => {
     expect(reload).toHaveBeenCalledTimes(1)
     expect(director.reloadWhenFree).toBeUndefined()
     expect(director.reloadError).toMatch(
-      /^Reload stopped\. .*for ten minutes this chat was not quiet/
+      /^Not reloaded\. .*for ten minutes this chat was not quiet/
     )
   })
   it('reports a reload that could not start instead of losing it silently', () => {
@@ -205,7 +205,9 @@ describe('reload never cuts off working helpers', () => {
       n.state = 'Done'
     }
     gate.tick()
-    expect(director.reloadError).toBe('Reload did not start. Finish this turn before reloading.')
+    expect(director.reloadError).toBe(
+      'Not reloaded. Finish this turn before reloading. This chat goes on as it was.'
+    )
   })
 })
 

@@ -20,12 +20,6 @@
   padding: 16px;
   gap: 12px;
 }
-.chat .summary .reload-error {
-  color: var(--destructive);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 :root[data-reduced='false'] .thinking .progressWords > span {
   animation: directorSweep 1.75s linear infinite;
   background-image: linear-gradient(

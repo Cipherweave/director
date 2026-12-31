@@ -20,8 +20,7 @@ export function describe(e: Entry) {
     title: nodes[0]?.messages
       .find((m) => m.from === 'You' && shown(m, ''))
       ?.text.trim()
-      .split(/\s+/)
-      .slice(0, 6)
+      .split(/\s+/, 6)
       .join(' '),
     folder,
     terminal,

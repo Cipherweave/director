@@ -156,6 +156,7 @@ export function freshConversation(n: Chat) {
     outgoing: undefined,
     queued: undefined,
     reloadError: undefined,
+    reloadFailedAt: undefined,
     reloadWhenFree: undefined,
     reloadAgain: undefined,
     swapped: undefined,

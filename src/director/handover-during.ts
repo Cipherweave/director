@@ -19,7 +19,7 @@ export const WORKING_AGAIN = 'working'
 export function noteTaker(
   n: Chat,
   old: { ask: (text: string) => void },
-  cancel: (reason: string) => void,
+  cancel: (reason: string, step: 'notes') => void,
   restartClock: () => void,
   done: (notes: Notes) => void
 ) {
@@ -32,14 +32,14 @@ export function noteTaker(
       n.ready = e.screenState === 'ready'
     }
     if (failed(e) || e.woken || (e.user && !askedNotes(e.user))) {
-      return cancel('The old chat could not finish the handover.')
+      return cancel('The old chat could not finish the handover.', 'notes')
     }
     const reply = collect(e)
     if (reply !== undefined) {
       notes = reply ? notesOf(reply) : undefined
       if (!notes) {
         if (asked > 1) {
-          return cancel('The notes of the old chat were not complete.')
+          return cancel('The notes of the old chat were not complete.', 'notes')
         }
         asked++
         owing = true
@@ -53,7 +53,7 @@ export function noteTaker(
       try {
         old.ask(moreNotes)
       } catch {
-        return cancel('Could not request the handover.')
+        return cancel('Could not request the handover.', 'notes')
       }
     }
     if (notes && (!n.interactive || e.screenState === 'ready')) {

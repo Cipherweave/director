@@ -47,13 +47,6 @@ export function Bar({
     (holdup && waits && node?.reloadWhenFree !== 'now'
       ? `${holdingText(holdup)}. ${node && called(node)} reloads when that is over`
       : `Still working: ${node && called(node)} reloads when this turn ends`)
-  // A reload that could not happen is said out loud, whichever view is open.
-  const failed = node?.reloadError
-  useEffect(() => {
-    if (failed) {
-      report(failed)
-    }
-  }, [failed])
   const tabs = view.tabs ?? noTabs,
     active = view.active ?? view.board.run
   const terminal = tabs.find((t) => t.id === active)?.terminal

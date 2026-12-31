@@ -79,7 +79,13 @@ export function useHover(nodes: AgentNode[], now: number): { over: Over; panel: 
   return {
     over: { id: n ? at!.id : undefined, enter, leave, close },
     panel: n ? (
-      <Panel key="hover" row={at!.row} size={[n.id, n.item].join()} stay={stay} leave={leave}>
+      <Panel
+        key="hover"
+        row={at!.row}
+        size={[n.id, n.item, ...(n.linkedItems ?? []).map((item) => item.text)].join()}
+        stay={stay}
+        leave={leave}
+      >
         <strong>{called(n)}</strong>
         {n.label && (
           <p>
@@ -94,6 +100,12 @@ export function useHover(nodes: AgentNode[], now: number): { over: Over; panel: 
             {n.item}
           </p>
         )}
+        {n.linkedItems?.length ? (
+          <p>
+            <span>{n.item ? 'Also linked' : 'Linked checklist items'}</span>
+            {n.linkedItems.map((item) => item.text).join(', ')}
+          </p>
+        ) : null}
         <p className="map-hover-by">
           {[
             n.model,

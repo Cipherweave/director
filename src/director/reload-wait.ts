@@ -125,10 +125,25 @@ export function unsafe(n: Chat) {
   )
 }
 
+/** Said in the window until the person's next message is answered (reloadNoticed). */
+export function notReloaded(n: Chat, why: string) {
+  n.reloadError = `Not reloaded. ${why}${why.includes(SAME) ? '' : ` ${SAME}`}`
+  n.reloadFailedAt = Date.now()
+}
+/** At the end of a turn: did the person write after the Reload failed? Then they have seen it. */
+export function reloadNoticed(n: Chat) {
+  const last = n.messages.findLast((m) => !m.tool && !m.note && m.from !== n.name)
+  if (n.reloadError && last?.from === 'You' && (last.at ?? 0) > (n.reloadFailedAt ?? 0)) {
+    n.reloadError = undefined
+    n.reloadFailedAt = undefined
+  }
+}
+
+const SAME = 'This chat goes on as it was.'
 const TIMES = 3
 const LONGEST = 600000
 const WHY = 'New work, such as a report, came in'
-const QUIET = 'This chat goes on as it was. Press Reload when it is quiet.'
+const QUIET = `${SAME} Press Reload when it is quiet.`
 
 /**
  * New work came in while a Reload ran that somebody had pressed. The chat goes on as it was, and the
@@ -140,7 +155,7 @@ export function interrupted(n: Chat, began: number) {
   n.reloadWhenFree = undefined
   n.reloadAgain = undefined
   if (times >= TIMES) {
-    n.reloadError = `Reload stopped. ${WHY} each time, also after it began again ${TIMES} times. ${QUIET}`
+    notReloaded(n, `${WHY} each time, also after it began again ${TIMES} times. ${QUIET}`)
   } else {
     n.reloadAgain = { times: times + 1, since }
     n.reloadWhenFree = true
@@ -202,7 +217,7 @@ export function reloadGate(
         if (n.reloadAgain && Date.now() - n.reloadAgain.since > LONGEST) {
           n.reloadWhenFree = undefined
           n.reloadAgain = undefined
-          n.reloadError = `Reload stopped. ${WHY}, and for ten minutes this chat was not quiet. ${QUIET}`
+          notReloaded(n, `${WHY}, and for ten minutes this chat was not quiet. ${QUIET}`)
           update()
           continue
         }
@@ -220,7 +235,7 @@ export function reloadGate(
           reload(n, stop)
         } catch (err) {
           n.reloadAgain = undefined
-          n.reloadError = `Reload did not start. ${err instanceof Error ? err.message : ''}`.trim()
+          notReloaded(n, err instanceof Error ? err.message : 'It could not start.')
         }
         update()
       }

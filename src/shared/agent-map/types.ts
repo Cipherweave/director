@@ -56,6 +56,7 @@ export type AgentNode = {
   output?: string
   /** The checklist item it works on now. */
   item?: string
+  linkedItems?: Pick<MapCheck, 'id' | 'text' | 'state'>[]
   /** Ids of the items worked on now by this agent, or by a helper under it: they light with it. */
   lights?: string[]
 }
@@ -68,6 +69,7 @@ export type MapCheck = {
   given?: string[]
   why?: string
   doneWhen?: string
+  requests?: { from: string; at: number }[]
   /** Explicit failure and its reason, kept until work begins again or finishes. */
   failed?: string
   progress?: string

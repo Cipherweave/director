@@ -21,7 +21,7 @@ func TestStopNamesWhatStillRuns(t *testing.T) {
 	if list[0]["name"] != "Watch the log" || list[0]["text"] != "tail -f log" || list[1]["text"] != "subagent" {
 		t.Fatalf("%v", list)
 	}
-	if list[2]["kind"] != "timer" || list[2]["name"] != "7 * * * *" || len([]rune(list[2]["text"])) != 401 {
+	if list[2]["kind"] != "timer" || list[2]["name"] != "7 * * * *" || list[2]["text"] != strings.Repeat("é", 900) {
 		t.Fatalf("%v", list[2])
 	}
 	raw["hook_event_name"] = "PostToolUse"

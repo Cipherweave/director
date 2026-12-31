@@ -1,3 +1,15 @@
+1.4.15
+
+- A Reload no longer fails because an agent has much to do. What the notes have no room for, such as a long list of tasks, a timer or a watch command, comes whole with the same message.
+- When a Reload does not happen, the window says so, why and at what time, in Chat and in Terminal. It stays there until your next message is answered.
+- A task you give a manager is on its checklist. The manager answers each message from you or the Director with a row, or says that it is no task. Until then the window counts the messages without a row.
+- Every helper that is linked to a task shows under it, also helpers linked later and after a restart.
+- A manager keeps a wait for an answer that is yours to give, and does not answer in your place.
+- Shorter stops with a large team: the list of all tasks and helpers is put together once for a step, not once for each task.
+- Codex no longer stays at "No recent signal" when the computer stood still for a moment as its turn began.
+- A slow start of Codex no longer counts as a failed message.
+- On a Mac, a program that begins just before its parent is ended now ends with it.
+
 1.4.14
 
 - After a Reload a manager knows clearly more of its own earlier answers. Claude puts the same three sentences under every message from another agent; in a long chat they took up to half of the space. They are in the record once now.

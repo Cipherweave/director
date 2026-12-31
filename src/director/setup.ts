@@ -1,3 +1,4 @@
+import { startChecklistInbox } from './checklist-messages'
 import { operation } from './stall-watch'
 import { app, dialog, type BrowserWindow } from 'electron'
 import { commandsAtClose, commandsEnded, cutOff } from './fact-line'
@@ -170,6 +171,7 @@ export function rest(view: View) {
   view.available = []
   const commands = commandsAtClose(view.board)
   for (const n of view.board.nodes) {
+    startChecklistInbox(n)
     if (n.parent && !n.observed && view.settings && inTerminal(view.settings)) {
       intoTerminal(n)
     }

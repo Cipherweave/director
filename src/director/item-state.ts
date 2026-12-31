@@ -5,6 +5,9 @@ import type { ItemMark, MapArea, MapCheck } from '../shared/agent-map/types'
 import type { Board, Chat } from './shared'
 import { waitFor } from './wait-for'
 
+/** Started for one job: not the Director, not a manager, not a row the app only watches. */
+export const isHelper = (n: Chat) => !!n.parent && !n.kept && !n.helper && !n.observed
+
 export const isCommand = (n: Pick<Chat, 'helper'>) => n.helper === 'Process'
 
 const alive = (board: Board, id?: string) => boardIndex(board).alive(id)

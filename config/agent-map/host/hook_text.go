@@ -1,6 +1,8 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"regexp"
 	"unicode/utf8"
@@ -34,21 +36,57 @@ func hookData(event map[string]any, raw any) ([]byte, error) {
 // (code.claude.com/docs/en/hooks, "Stop input"). A reloaded chat is told what ended with the old one.
 func goesOn(raw map[string]any) []map[string]string {
 	list := []map[string]string{}
+	// Leave room for the Stop message itself and the socket request's JSON escaping.
+	const room = 16000
+	used := 0
+	var texts []string
+	size := func(entry map[string]string) int {
+		data, _ := json.Marshal(entry)
+		nested, _ := json.Marshal(string(data))
+		return len(nested) + 1
+	}
 	add := func(key, kind, name, text, other string) {
 		rows, _ := raw[key].([]any)
 		for _, r := range rows {
 			row, _ := r.(map[string]any)
-			value := atMost(row[text], 400)
+			title := atMost(row[name], 200)
+			value, _ := row[text].(string)
 			if value == "" {
-				value = atMost(row[other], 400)
+				value, _ = row[other].(string)
 			}
-			if title := atMost(row[name], 200); len(list) < 24 && title+value != "" {
-				list = append(list, map[string]string{"kind": kind, "name": title, "text": value})
+			if title+value == "" {
+				continue
+			}
+			// First reserve the reference for each entry, so a big command can't crowd out a timer.
+			sum := sha256.Sum256([]byte(value))
+			entry := map[string]string{"kind": kind, "name": title, "digest": hex.EncodeToString(sum[:])}
+			if id := atMost(row["id"], 200); id != "" {
+				entry["id"] = id
+			}
+			if cost := size(entry); used+cost <= room {
+				used += cost
+				list = append(list, entry)
+				texts = append(texts, value)
 			}
 		}
 	}
 	add("background_tasks", "program", "description", "command", "type")
-	add("session_crons", "timer", "schedule", "prompt", "id")
+	add("session_crons", "timer", "schedule", "prompt", "")
+	for i, entry := range list {
+		if len(texts[i]) > room {
+			continue
+		}
+		before := size(entry)
+		digest := entry["digest"]
+		delete(entry, "digest")
+		entry["text"] = texts[i]
+		if extra := size(entry) - before; used+extra <= room {
+			used += extra
+		} else {
+			delete(entry, "text")
+			entry["digest"] = digest
+		}
+	}
 	return list
 }
 

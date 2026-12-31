@@ -1,15 +1,16 @@
 // The earlier chat for the one that takes its place at a reload: everything the person wrote in it,
 // the program's own summary, what both sides said since, and the agent's older answers. Read the
 // program's file from the start: it is mostly tool output, so its end holds only the last minutes.
+import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { retryFile } from './file-writer'
 import { transcriptPath, type Hook } from './program-events'
 import { providerPath } from './runtime'
-import { untagged } from './quoted'
-import { reloadText, squeeze, unpasted } from './readback'
-import { brought, rowText, writer } from './writer'
+import { broken, quote } from './quoted'
+import { REST, reloadText, squeeze, unpasted } from './readback'
+import { brought, rowText, senderOf, writer } from './writer'
 import type { Chat } from './shared'
 
 /** `unsure`: it was typed to the chat, and who did that is not recorded. */
@@ -117,10 +118,7 @@ function typists(n: Chat) {
     by.get(squeeze(text)) ?? (n.agent === 'claude' && !n.depth ? 'person' : 'unsure')
 }
 /** Sent by the agent above this one: its orders. Only Claude's own opening mark says who sent it. */
-const OPENING =
-  /^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\s([^<>]*)>/
-const sentBy = (text: string, name?: string) =>
-  !!name && OPENING.exec(text)?.[1].match(/(?:^|\s)from-name="([^"]*)"/)?.[1] === name
+const sentBy = (text: string, name?: string) => !!name && senderOf(text) === name
 
 const CLOSE = '</cross-session-message>'
 const NOTICE =
@@ -340,17 +338,6 @@ const NAMES = {
   other: 'Message from another agent',
   unsure: 'Typed to you, by whom is not recorded'
 }
-/** A very long line is broken, between two words wherever that goes. */
-const LINE = /.{1,4000}(?:\s|$)|.{1,4000}/gsu
-/**
- * Every line of what somebody said begins with a mark. The labels and headings without one are ours:
- * nobody's words can put another speaker into the record.
- */
-const quote = (text: string) =>
-  untagged(text)
-    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
-    .flatMap((line) => line.match(LINE) ?? [''])
-    .map((line) => `> ${line}`)
 const entry = (t: Said) => [
   `[${[when(t.at), NAMES[t.who]].filter(Boolean).join(', ')}]`,
   ...quote(t.text),
@@ -382,7 +369,18 @@ export function contents(e: Earlier) {
     .join(' ')
 }
 
-/** The text in parts a program takes whole. A part ends between two lines. */
+/** Parts a program takes whole. A part ends between two lines. */
+function inParts(rows: string[]) {
+  const parts = ['']
+  for (const row of rows) {
+    if (parts.at(-1)!.length + row.length >= PART) {
+      parts.push('')
+    }
+    parts[parts.length - 1] += `${row}\n`
+  }
+  return parts.map((p) => p.trimEnd()).filter(Boolean)
+}
+
 export function written(e: Earlier) {
   const rows = [
     '# Your earlier chat',
@@ -408,14 +406,7 @@ export function written(e: Earlier) {
     '',
     ...e.since.flatMap(entry)
   ]
-  const parts = ['']
-  for (const row of rows) {
-    if (parts.at(-1)!.length + row.length >= PART) {
-      parts.push('')
-    }
-    parts[parts.length - 1] += `${row}\n`
-  }
-  return parts.map((p) => p.trimEnd()).filter(Boolean)
+  return inParts(rows)
 }
 
 const files = (root: string, id: string, i: number) => join(root, `earlier-${id}-${i + 1}.md`)
@@ -454,7 +445,6 @@ export async function bindEarlier(root: string, id: string, chat: string | undef
 
 /** Puts the earlier chat beside the notes, for its user alone, and says how the new chat gets it. */
 export async function writeEarlier(e: Earlier, root: string, id: string, n: Chat, folder: string) {
-  const settings = { mode: 0o600, flag: 'wx', flush: true }
   const parts = written(e)
   await keep(root, id, {
     asked: e.asked,
@@ -465,16 +455,35 @@ export async function writeEarlier(e: Earlier, root: string, id: string, n: Chat
   if (n.agent !== 'claude') {
     return { about: contents(e), text: parts.join('\n\n'), names: [] }
   }
-  const paths = parts.map((_, i) => files(root, id, i))
+  return { about: contents(e), ...(await attach(parts, (i) => files(root, id, i), folder)) }
+}
+
+/** Files for the first message of a Claude, for its user alone. */
+async function attach(parts: string[], file: (i: number) => string, folder: string) {
+  const paths = parts.map((_, i) => file(i))
   for (const [i, text] of parts.entries()) {
-    await retryFile(() => writeFile(paths[i], text, settings))
+    await retryFile(() => writeFile(paths[i], text, { mode: 0o600, flag: 'wx', flush: true }))
   }
   return {
-    about: contents(e),
     // Claude attaches a file named like this (code.claude.com/docs/en/common-workflows).
     text: paths.map((path) => `@"${providerPath(folder, path)}"`).join('\n'),
     names: paths.map((path) => basename(path))
   }
+}
+
+/** What the note had no room for (reloadNote), whole, with the same message. */
+export async function writeRest(rest: string[], root: string, id: string, n: Chat, folder: string) {
+  const parts = inParts([
+    `# ${REST}`,
+    '',
+    'Part of the notes in the message this comes with, not a new request. A line that begins with ">" is the text of a timer or a command, word for word.',
+    '',
+    // Claude cuts a line that is too long; the texts of timers and commands are broken already.
+    ...rest.flatMap((row) => (row.startsWith('> ') ? [row] : broken(row)))
+  ])
+  return n.agent === 'claude'
+    ? attach(parts, (i) => join(root, `earlier-${id}-rest-${i + 1}.md`), folder)
+    : { text: parts.join('\n\n'), names: [] }
 }
 
 /** The files of a chat that has been taken over: the next one holds all of them. */
@@ -551,7 +560,14 @@ export async function longPrompt(
   }
 }
 
-export type Running = { kind: 'program' | 'timer'; name: string; text: string }
+export type Running = {
+  kind: 'program' | 'timer'
+  name: string
+  text?: string
+  id?: string
+  digest?: string
+}
+export type ReloadWork = { name: string; text?: string; source?: string }
 /** By the chat's own ID: after a reload the program and the board hold two objects for one agent. */
 const running = new Map<string, Running[]>()
 /** What Claude said at the end of its turn still runs in this chat (hook_text.go). */
@@ -564,11 +580,110 @@ export function noteRunning(id: string, list: Running[] = []) {
     running.delete(running.keys().next().value!)
   }
 }
-export const ended = (n: Chat) =>
-  n.agent === 'codex'
-    ? [
-        'Codex does not say which programs still ran. Look at what you started before you count on it.'
-      ]
-    : (running.get(n.conversation ?? '') ?? []).map((r) =>
-        r.kind === 'timer' ? `Timer ${r.name}: ${r.text}` : `Program "${r.name}": ${r.text}`
-      )
+const digest = (text: string) => createHash('sha256').update(text).digest('hex')
+
+/** Only use the validated transcript of the chat being replaced. Line numbers count every row. */
+export async function reloadWork(n: Chat, folder: string) {
+  const active = n.agent === 'claude' ? (running.get(n.conversation ?? '') ?? []) : []
+  const jobs: ReloadWork[] = active.map((r) => ({
+    name: r.kind === 'timer' ? `Timer ${r.name}` : `Program "${r.name}"`,
+    text: r.text
+  }))
+  const source = n.transcript
+  if ((!active.length && n.agent !== 'codex') || !source || source.session !== n.conversation) {
+    return jobs
+  }
+  const path = await transcriptPath(n, folder, {
+    session_id: source.session,
+    transcript_path: source.path
+  }).catch(() => undefined)
+  if (!path) {
+    return jobs
+  }
+  const indexes = new Map<string, number[]>()
+  for (const [i, r] of active.entries()) {
+    const hash = r.digest ?? (r.text && digest(r.text))
+    const key = hash && `${r.kind}:${hash}`
+    if (key) {
+      indexes.set(key, [...(indexes.get(key) ?? []), i])
+    }
+  }
+  const codexCalls = new Map<string, ReloadWork>()
+  let lineNumber = 0
+  for await (const line of lines(path, (await stat(path)).size)) {
+    lineNumber++
+    if (!line.includes(n.agent === 'claude' ? '"tool_use"' : '"function_call')) {
+      continue
+    }
+    const location = `${source.path}, line ${lineNumber}`
+    try {
+      const row = JSON.parse(line.toString('utf8'))
+      if (n.agent === 'claude') {
+        if (row.isSidechain || (row.sessionId && row.sessionId !== source.session)) {
+          continue
+        }
+        for (const call of Array.isArray(row.message?.content) ? row.message.content : []) {
+          if (call.type !== 'tool_use') {
+            continue
+          }
+          const timer = call.name === 'CronCreate'
+          const value = timer ? call.input?.prompt : call.input?.command
+          if (typeof value === 'string') {
+            for (const i of indexes.get(`${timer ? 'timer' : 'program'}:${digest(value)}`) ?? []) {
+              jobs[i] = { ...jobs[i], text: value, source: location }
+            }
+          }
+        }
+      } else if (row.type === 'response_item') {
+        const p = row.payload
+        if (
+          p?.type === 'function_call' &&
+          typeof p.arguments === 'string' &&
+          typeof p.call_id === 'string'
+        ) {
+          const args = JSON.parse(p.arguments)
+          if (
+            /(?:^|__)automations?_{1,2}(?:create|update)$/.test(p.name) ||
+            p.name === 'automation_update'
+          ) {
+            if (typeof args.prompt === 'string') {
+              jobs.push({
+                name:
+                  typeof args.title === 'string'
+                    ? `Codex automation: ${args.title}`
+                    : 'Recorded Codex automation prompt',
+                text: args.prompt,
+                source: location
+              })
+            }
+          } else if (/(?:^|__)exec_command$/.test(p.name) && typeof args.cmd === 'string') {
+            codexCalls.set(p.call_id, {
+              name: 'Recorded Codex background command',
+              text: args.cmd,
+              source: location
+            })
+          }
+        } else if (p?.type === 'function_call_output') {
+          const call = codexCalls.get(p.call_id)
+          if (
+            call &&
+            typeof p.output === 'string' &&
+            /Process running with session ID \d+/.test(p.output)
+          ) {
+            jobs.push(call)
+          }
+          codexCalls.delete(p.call_id)
+        }
+      }
+    } catch {
+      // A transcript can end with a line still being written.
+    }
+  }
+  for (const [i, r] of active.entries()) {
+    if (!jobs[i].source && !r.text) {
+      jobs[i].source =
+        `${source.path}, search for ${r.kind === 'timer' ? 'CronCreate' : 'the tool call for'} ${r.id ?? r.name}`
+    }
+  }
+  return jobs
+}

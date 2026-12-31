@@ -262,6 +262,17 @@ html[data-welcome='in-chat'] #root:before {
   overflow: hidden;
   flex-shrink: 0;
 }
+/* Stays in Chat and in Terminal until the person's next message is answered. */
+.reload-failed {
+  padding: 8px 12px;
+  color: var(--destructive);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
+}
+.reload-failed time {
+  color: var(--muted-foreground);
+}
 .agent-title {
   display: flex;
   align-items: center;

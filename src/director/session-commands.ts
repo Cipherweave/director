@@ -6,6 +6,7 @@ import { flags, help } from './commands'
 import { finishHook } from './manager-finish'
 import { checklistContext } from './checklist-context'
 import { checklist } from './checklist'
+import { readChecklistMessages } from './checklist-transcript'
 import { handIn } from './task'
 import { recordProgress } from './progress-note'
 import { teamList, teamOne } from './team'
@@ -41,12 +42,30 @@ export function executor(
       ) {
         return
       }
+      await readChecklistMessages(view.board, actor, view.folder, input)
       const reason = finishHook(view.board, actor, input)
       update()
       return reason
     }
     if (group === '--director-hook' && rest[0] === 'rows') {
-      return checklistContext(view.board, actor, op)
+      let input
+      try {
+        input = JSON.parse(op)
+      } catch {
+        return
+      }
+      if (
+        !['UserPromptSubmit', 'PostToolUse'].includes(input?.hook_event_name) ||
+        !!input.turn_id !== (actor.agent === 'codex') ||
+        (actor.conversation && input.session_id && input.session_id !== actor.conversation)
+      )
+        return
+      const next = actor.checklistInbox?.next
+      await readChecklistMessages(view.board, actor, view.folder, input)
+      const note = checklistContext(view.board, actor, op)
+      if (actor.checklistInbox?.next !== next || (note && actor.checklistInbox?.pending.length))
+        update()
+      return note
     }
     if (group === 'ping') {
       return view.board.run

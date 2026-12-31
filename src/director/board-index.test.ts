@@ -53,17 +53,33 @@ test('indexed ownership and marks match the previous rules through random change
       row.state = ['open', 'doing', 'done'][random(3)] as 'open'
       row.assignee = `h${random(12)}`
       readBoard(board, () => {
-        // What an agent waits for, and who works on a row by itself, is new since then.
-        const plain = <T extends { nodes: object[]; areas: { checks: object[] }[] }>({
+        // Waits, linked helpers and row activity have their own projection tests.
+        const plain = <
+          T extends {
+            nodes: object[]
+            areas: { checks: { detail: object }[] }[]
+          }
+        >({
           nodes,
           ...rest
         }: T) => ({
           ...rest,
           areas: rest.areas.map((a) => ({
             ...a,
-            checks: a.checks.map((c) => ({ ...c, facts: undefined }))
+            checks: a.checks.map((c) => ({
+              ...c,
+              facts: undefined,
+              asksOnly: undefined,
+              detail: { ...c.detail, linked: undefined }
+            }))
           })),
-          nodes: nodes.map((n) => ({ ...n, waits: undefined, waitsFor: undefined }))
+          nodes: nodes.map((n) => ({
+            ...n,
+            waits: undefined,
+            waitsFor: undefined,
+            item: undefined,
+            linkedItems: undefined
+          }))
         })
         expect(plain(mapBoard(board, Date.now()))).toEqual(plain(beforeMap(board, Date.now())))
         for (const area of board.areas)

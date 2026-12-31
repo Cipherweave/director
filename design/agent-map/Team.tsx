@@ -193,6 +193,7 @@ function Detail({
         <strong>{item.text}</strong>
       </header>
       <p className="am-meta">{d.meta}</p>
+      {d.linked && <p>Linked helpers: {d.linked}</p>}
       {d.what && <p>{d.what}</p>}
       {d.done && (
         <>

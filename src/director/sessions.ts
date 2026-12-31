@@ -1,3 +1,4 @@
+import { reloadNoticed } from './reload-wait'
 import { critical } from './signals'
 import { finishActivity, mayWake, wakeManagers } from './manager-finish'
 import { job } from './job-marks'
@@ -111,6 +112,7 @@ export function sessions(
     }
     if (e.done && !n.question) {
       n.completedTurn = true
+      reloadNoticed(n)
       limits.refresh(view, clients)
       if (e.trouble === LIMIT_REACHED) {
         limits.reached(n.agent)
@@ -192,7 +194,6 @@ export function sessions(
       void saved?.()
       return { queued: true }
     }
-    n.reloadError = undefined
     reopen(n)
     // Only the person's own words may be a command.
     const words = !n.interactive

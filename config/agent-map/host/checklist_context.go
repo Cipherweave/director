@@ -31,21 +31,19 @@ func handFinish() {
 func handRows() {
 	timer := time.AfterFunc(rowsWait, func() { os.Exit(0) })
 	defer timer.Stop()
-	var input struct {
-		Event string  `json:"hook_event_name"`
-		Child *string `json:"agent_id"`
-	}
-	if json.NewDecoder(io.LimitReader(os.Stdin, 8<<20)).Decode(&input) != nil || input.Child != nil {
+	var raw map[string]any
+	if json.NewDecoder(io.LimitReader(os.Stdin, 8<<20)).Decode(&raw) != nil || raw["agent_id"] != nil {
 		return
 	}
-	if !rowsEvent(input.Event) {
+	event, _ := raw["hook_event_name"].(string)
+	if !rowsEvent(event) {
 		return
 	}
-	data, err := json.Marshal(map[string]string{"hook_event_name": input.Event})
+	data, err := hookData(hookFields(raw), raw["prompt"])
 	if err != nil {
 		return
 	}
-	writeRowsReply(timer, input.Event, callLine(data, "rows"))
+	writeRowsReply(timer, event, callLine(data, "rows"))
 }
 
 func rowsEvent(event string) bool {

@@ -1,9 +1,17 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import type * as Module from './earlier-chat'
-import type { Chat } from './shared'
+import type { Chat, View } from './shared'
 
 let m: typeof Module
 const home = mkdtempSync(join(tmpdir(), 'earlier-'))
@@ -13,6 +21,7 @@ beforeAll(async () => {
   process.env.DIRECTOR_MAP_TERMINAL_CODEX_HOME = join(home, 'codex')
   m = await import('./earlier-chat')
 })
+afterAll(() => rmSync(home, { recursive: true, force: true }))
 let minute = 0
 const at = () => new Date(Date.UTC(2026, 11, 26, 9, minute++)).toISOString()
 const claude = (type: string, content: unknown, extra: object = {}) =>
@@ -432,18 +441,70 @@ describe('the earlier chat for a reloaded one', () => {
     const names = [1, 2, 3, 4].map((i) => `earlier-n-${i}.md`)
     expect(await m.notAttached(n, '/work', names)).toEqual(names.slice(2))
   })
-  it('names the programs and timers of a chat, and forgets them when they are over', () => {
-    const n = { conversation: 'c' } as Chat
-    m.noteRunning('c', [
-      { kind: 'program', name: 'Watch the log', text: 'tail -f log' },
-      { kind: 'timer', name: '7 * * * *', text: 'Look at the import' }
+  it('finds live Claude entries in the transcript, including an oversized timer by digest', async () => {
+    const timer = 'a'.repeat(20000)
+    const command = 'tail -f log'
+    const use = (name: string, input: object) =>
+      claude('assistant', [{ type: 'tool_use', name, input }])
+    const n = chat([
+      says('Hello'),
+      use('CronCreate', { prompt: timer }),
+      use('Monitor', { command })
     ])
-    expect(m.ended(n)).toEqual([
-      'Program "Watch the log": tail -f log',
-      'Timer 7 * * * *: Look at the import'
+    const { createHash } = await import('node:crypto')
+    m.noteRunning(n.conversation!, [
+      { kind: 'program', name: 'Watch the log', text: command },
+      { kind: 'timer', name: '7 * * * *', digest: createHash('sha256').update(timer).digest('hex') }
     ])
-    m.noteRunning('c')
-    expect(m.ended(n)).toEqual([])
-    expect(m.ended({ ...n, agent: 'codex' })[0]).toContain('Codex does not say')
+    expect(await m.reloadWork(n, '/work')).toEqual([
+      { name: 'Program "Watch the log"', text: command, source: `${n.transcript!.path}, line 3` },
+      { name: 'Timer 7 * * * *', text: timer, source: `${n.transcript!.path}, line 2` }
+    ])
+    m.noteRunning(n.conversation!)
+    expect(await m.reloadWork(n, '/work')).toEqual([])
+  })
+
+  it('reads full recorded Codex automation prompts and background commands with their tool-call line', async () => {
+    const prompt = 'a'.repeat(1500)
+    const cmd = `tail -f log\n# ${'b'.repeat(1500)}`
+    const entry = (payload: object) => JSON.stringify({ type: 'response_item', payload })
+    const call = (name: string, call_id: string, args: object) =>
+      entry({ type: 'function_call', name, call_id, arguments: JSON.stringify(args) })
+    const n = chat(
+      [
+        call('mcp__codex_apps__automations_create', 'timer', { prompt }),
+        call('exec_command', 'watch', { cmd }),
+        entry({
+          type: 'function_call_output',
+          call_id: 'watch',
+          output: 'Process running with session ID 123'
+        })
+      ],
+      'codex'
+    )
+    const { record } = await import('./handover-record')
+    const view = { board: { nodes: [n], areas: [] }, folder: '/work' } as unknown as View
+    const handover = await record(
+      view,
+      n,
+      home,
+      'codex-work',
+      { owed: [], decisions: [], rules: [] },
+      ''
+    )
+    expect(handover.prompt.includes(prompt)).toBe(true)
+    expect(handover.prompt.includes(JSON.stringify(cmd))).toBe(true)
+    expect(await m.reloadWork(n, '/work')).toEqual([
+      {
+        name: 'Recorded Codex automation prompt',
+        text: prompt,
+        source: `${n.transcript!.path}, line 1`
+      },
+      {
+        name: 'Recorded Codex background command',
+        text: cmd,
+        source: `${n.transcript!.path}, line 2`
+      }
+    ])
   })
 })

@@ -1,8 +1,11 @@
 import type { MapCheck } from '../shared/agent-map/types'
 import { sameName } from '../shared/agent-map/layers'
-import { cutNote, checklistManager } from './checklist-context'
+import { cutNote } from './checklist-context'
+import { checklistManager, startChecklistInbox, messageNote } from './checklist-messages'
+import { readBoardFacts } from './board-index'
 import { atWork, helperOnRow, isCommand, sections, waiter } from './item-state'
 import { untagged } from './quoted'
+import { reloadText } from './readback'
 import type { Board, Chat } from './shared'
 import { asksOnly, onHold, waitAgent, waitFor, waitsUntil } from './wait-for'
 
@@ -10,7 +13,7 @@ const intro = 'On your checklist and not finished:'
 const instructions =
   'A row is finished when it is live, was seen working and is marked done; begin the ones not begun yet too. A row waits only when somebody told you to wait with it or to leave it for later, or when something is missing that you cannot get yourself. Then say what: checklist --waits "Name: what" --item "words of the row", or --waits "until 18:30".'
 const askedLine =
-  'A wait you set yourself counts only as a question, and the row stays unfinished. Being asked to report is no wait: the work goes on after the report. Leave a wait only where you were told to stop until somebody answers, or where something is missing. End every other one and go on: checklist --clear-wait "words of the row".'
+  'Look at the wait you set. Were you told to wait for that answer, or is the choice left to somebody else? Then keep it and rest: never answer for them, also not with a likely answer. Is it only your own wish to report, to ask whether to go on, or to be careful? Then end it and go on: checklist --clear-wait "words of the row".'
 const stopLine = 'Stopped with unfinished tasks'
 const interval = 10 * 60_000
 /** Held this often without a tool in between, or this often without any row moved: then it is told
@@ -183,7 +186,7 @@ export function finishActivity(n: Chat, event: string, prompt?: string) {
       if (state.reason && prompt?.includes(state.reason.trim())) return
       state.interrupted = false
       state.reason = undefined
-      state.asked.clear()
+      if (!prompt || !reloadText(prompt)) state.asked.clear()
     }
     state.sent = 0
     n.unfinished = undefined
@@ -197,6 +200,8 @@ export function mayWake(n: Chat) {
 
 /** Read by the window, which has only the board: never from this program's own memory. */
 export function finishStatus(board: Board, n: Chat) {
+  const count = n.checklistInbox?.pending.length ?? 0
+  if (count) return `${count} message${count === 1 ? '' : 's'} without a row`
   return n.unfinished && eligible(n) && ownRows(board, n).some(open) ? stopLine : undefined
 }
 
@@ -215,6 +220,16 @@ export function finishHook(
   }
   const state = run(n)
   if (!eligible(n) || state.interrupted) return
+  const pending = (startChecklistInbox(n, now)?.pending ?? []).filter((m) => !m.held)
+  const note = messageNote(
+    pending,
+    n.agent === 'codex' ? 2500 : 10000,
+    n.agent === 'codex' ? Buffer.byteLength : (s) => s.length
+  )
+  if (note?.shown.length) {
+    for (const m of note.shown) m.held = true
+    return (state.reason = note.text)
+  }
   const reason = left(board, n, now, n.agent === 'claude' ? Number(fields.background_count) : 0)
   if (!reason) return
   if (state.sent >= HELD || state.held >= UNMOVED) {
@@ -230,6 +245,9 @@ export function finishHook(
 
 /** What it can go on with now, as it is told; nothing when all is done or truly waits. */
 function left(board: Board, n: Chat, now: number, programs: number) {
+  return readBoardFacts(board, () => leftNow(board, n, now, programs))
+}
+function leftNow(board: Board, n: Chat, now: number, programs: number) {
   const state = run(n)
   const rows = ownRows(board, n)
   const signature = JSON.stringify(
@@ -311,8 +329,18 @@ export function wakeManagers(
   send: (n: Chat, text: string) => boolean,
   now = Date.now()
 ) {
-  for (const n of board.nodes) {
-    if (!manager(n)) continue
+  // One look at the board for all rows of all managers: this comes round every few seconds.
+  const found = readBoardFacts(
+    board,
+    () =>
+      new Map(
+        board.nodes.filter(manager).map((n) => {
+          const rows = ownRows(board, n).filter(open)
+          return [n, rows.map((row) => ({ row, waits: blockers(board, n, row, now, 0) }))]
+        })
+      )
+  )
+  for (const [n, seen] of found) {
     if (!eligible(n) && !n.question && !n.pending) continue
     const state = run(n)
     if (state.interrupted) continue
@@ -333,16 +361,15 @@ export function wakeManagers(
       }
       continue
     }
-    const rows = ownRows(board, n).filter(open)
+    const rows = seen.map(({ row }) => row)
     const ids = new Set(rows.map((row) => row.id))
     for (const id of state.agents.keys()) {
       if (!ids.has(id)) state.agents.delete(id)
     }
     const next = new Map<string, Tracked>()
     const notices: { line: string; tracked: Tracked }[] = []
-    for (const row of rows) {
+    for (const { row, waits } of seen) {
       const old = state.waits.get(row.id)
-      const waits = blockers(board, n, row, now, 0)
       waits.push(
         ...(old?.waits.filter((wait) => wait.key === `program:${row.waits}` && wait.still()) ?? [])
       )

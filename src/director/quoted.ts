@@ -45,3 +45,16 @@ export const quoted = (text: string, size = 600) => {
   const line = untagged(text).replace(/\s+/g, ' ').replace(/[“”]/g, '"').trim()
   return `“${line.length > size ? `${line.slice(0, size)}…` : line}”`
 }
+
+/** A very long line is broken, between two words wherever that goes. */
+const LINE = /.{1,4000}(?:\s|$)|.{1,4000}/gsu
+export const broken = (line: string): string[] => line.match(LINE) ?? ['']
+/**
+ * Every line of what somebody said begins with a mark. The labels and headings without one are ours:
+ * nobody's words can put another speaker into the record.
+ */
+export const quote = (text: string) =>
+  untagged(text)
+    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
+    .flatMap(broken)
+    .map((line) => `> ${line}`)

@@ -3,7 +3,8 @@ import { readBoardFacts, boardIndex } from './board-index'
 // board. The team command and the note a parent gets (team-note.ts) both take it from here.
 import { rowMark, sameName, stepWords, stoppedEarly } from '../shared/agent-map/layers'
 import { beginning, lastAnswer, questions } from './answer'
-import { itemOwner, openItems, under } from './item-state'
+import { under } from './item-state'
+import { item, linkedItems } from './team-item'
 import { healthLine } from './health'
 import { batchWorkingHelpers } from './reload-wait'
 import { handedIn, isHelper } from './task'
@@ -58,20 +59,7 @@ export const children = (board: Board, n: Chat) =>
       (c) => !c.archived && !c.removed && !c.helper && !c.observed
     )
   )
-export const item = (board: Board, n: Chat) =>
-  readBoardFacts(board, () => {
-    // A helper answers for no section of its own: its item is the one it was given.
-    const list = isHelper(n)
-      ? board.areas.flatMap((a) =>
-          a.checks.filter((c) => c.state !== 'done' && itemOwner(board, a, c) === n)
-        )
-      : openItems(board, n)
-    return (
-      list.find((c) => c.id === n.workingItem) ??
-      list.find((c) => c.state === 'doing') ??
-      list[0]
-    )?.text
-  })
+
 /** What it runs by itself while its own turn is over. */
 export const doing = (board: Board, n: Chat) =>
   readBoardFacts(board, () =>
@@ -100,6 +88,7 @@ export function teamList(board: Board, top: Chat) {
       result: n.result && beginning(n.result.text),
       lastStep: n.messages.findLast((m) => m.tool)?.text?.slice(0, 160),
       item: item(board, n),
+      items: linkedItems(board, n),
       task: isHelper(n) ? (n.task?.state ?? 'open') : undefined,
       helpers: children(board, n).length
     }))
@@ -135,6 +124,7 @@ export async function teamOne(board: Board, top: Chat, name: string, folder: str
     health: healthLine(n) || undefined,
     since: iso(n.workingSince ?? n.idleSince ?? n.end ?? n.start),
     item: item(board, n),
+    items: linkedItems(board, n),
     task: isHelper(n) ? (n.task?.state ?? 'open') : undefined,
     result: last && { at: iso(last.at), questions: questions(last.text).length, answer: last.text },
     // Those not read before, oldest first; with --name each can be read in full.

@@ -82,10 +82,10 @@ export function cleanCommand(raw: unknown, phone = false): Command {
 const NODE = new Set(
   `id parent name label agent model context line state start end steps kept closing
 background retired archived question helper attached stopped waitsFor worked workedBefore workingSince pane
-session workspace remote command output item lights folder interactive mapUnavailable terminalIssue
+session workspace remote command output item linkedItems lights folder interactive mapUnavailable terminalIssue
 ready reported result askedAt typedAt exact trouble reopened run history
 idleSince away reloading conversation connectors restored held coming rest cut workingItem messages
-effort heard health progress reloadError observed removed alerts writing completedTurn tasks depth
+effort heard health progress reloadError reloadFailedAt observed removed alerts writing completedTurn tasks depth
 swapped spent pending screen step reloadWhenFree reloadAgain`.split(/\s+/)
 )
 function cleanNode(n: Chat): Chat {

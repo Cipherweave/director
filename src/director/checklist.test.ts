@@ -1,3 +1,4 @@
+import { readChecklistInput } from './checklist-transcript'
 import * as finish from './manager-finish'
 import { describe, expect, it } from 'vitest'
 import { checklist } from './checklist'
@@ -897,6 +898,8 @@ describe('a wait that a manager gives itself is only a question', () => {
     const reason = stop(t)!
     expect(reason).toContain('Shop')
     expect(reason).toContain('You set the wait "Director: go on with the rest" yourself')
+    // Seen in real trials: Codex took the old words as leave to answer the Director's question itself.
+    expect(reason).toContain('never answer for them')
     expect(reason).toContain('--clear-wait')
     expect(stop(t, { stop_hook_active: true })).toBeUndefined()
     // Said again in other words, or taken away and set anew: still the same row, no circle.
@@ -910,6 +913,21 @@ describe('a wait that a manager gives itself is only a question', () => {
     finish.finishActivity(t.m, 'UserPromptSubmit', 'something else')
     expect(stop(t)).toBeDefined()
     expect(stop(t, { stop_hook_active: true })).toBeUndefined()
+  })
+
+  it('does not repeat an unchanged wait on a reload prompt', () => {
+    const t = begun()
+    t.m.agent = 'codex'
+    t.run(t.m, wait)
+    expect(stop(t, { turn_id: 'old' })).toContain('Shop')
+    finish.finishActivity(
+      t.m,
+      'UserPromptSubmit',
+      'The reload is finished. The old chat is closed.'
+    )
+    expect(stop(t, { turn_id: 'new' })).toBeUndefined()
+    finish.finishActivity(t.m, 'UserPromptSubmit', 'Please review the checklist again.')
+    expect(stop(t, { turn_id: 'new' })).toContain('Shop')
   })
 
   it('names its own wait again after 10, 20 and 40 minutes, then takes it as a real one', () => {
@@ -1033,4 +1051,209 @@ describe('a wait that a manager gives itself is only a question', () => {
     row = shown.areas[0].checks[0]
     expect(itemWords(row.mark, row)).toBe('Asks you: Sam: may I go on')
   })
+})
+
+describe('messages to a manager', () => {
+  const prompt = '{"hook_event_name":"UserPromptSubmit"}'
+  const tool = '{"hook_event_name":"PostToolUse"}'
+  const stop = { hook_event_name: 'Stop' }
+  const at = Date.UTC(2026, 11, 30, 12)
+  const received = (m: Chat, d: Chat, text: string, from = 'You', time = at, isMeta = false) =>
+    readChecklistInput(
+      m,
+      d,
+      m.checklistInbox!,
+      'session',
+      JSON.stringify({
+        timestamp: new Date(time).toISOString(),
+        type: 'user',
+        isMeta,
+        origin: { kind: from === 'You' ? 'human' : 'peer' },
+        message: {
+          content:
+            from === 'You'
+              ? text
+              : `<cross-session-message from-name="${from}">${text}</cross-session-message>`
+        }
+      })
+    )
+
+  it('shows new messages promptly, holds each once and keeps the count after saving', async () => {
+    const { board, d, m, run, area } = setup()
+    d.address = 'Director'
+    checklistContext(board, m, prompt, at - 1)
+    received(m, d, 'Old words', 'You', at - 100)
+    received(m, d, 'Fix the latch')
+    expect(checklistContext(board, m, prompt, at)).toContain('Fix the latch')
+    expect(checklistContext(board, m, tool, at)).toBeDefined()
+    received(m, d, 'What colour?', 'Director', at + 1)
+    expect(checklistContext(board, m, tool, at + 1)).toContain('What colour?')
+    expect(finish.finishHook(board, m, stop, at + 1)).toContain('--no-task')
+    expect(finish.finishHook(board, m, stop, at + 1)).toBeUndefined()
+    expect(finish.finishStatus(board, m)).toBe('2 messages without a row')
+    const { saveBoard } = await import('./shared')
+    const reloaded = JSON.parse(JSON.stringify(saveBoard(board))) as Board
+    expect(finish.finishStatus(reloaded, reloaded.nodes[1])).toBe('2 messages without a row')
+    expect(finish.finishHook(reloaded, reloaded.nodes[1], stop, at + 1)).toBeUndefined()
+    expect(checklistContext(board, m, prompt, at + 1)).not.toContain('Old words')
+    run(m, '--add "Latch" --message 1')
+    expect(area.checks[0]).toMatchObject({ text: 'Latch', requests: [{ from: 'You', at }] })
+    run(m, '--no-task --message 2')
+    expect(area.checks).toHaveLength(1)
+    expect(finish.finishStatus(board, m)).toBeUndefined()
+  })
+
+  it('never answers a message that was not named, and lets one message have two rows', () => {
+    const { board, d, m, run, area } = setup()
+    checklistContext(board, m, prompt, at - 1)
+    received(m, d, 'What is 8 plus 9?')
+    checklistContext(board, m, tool, at)
+    expect(() => run(m, '--no-task')).toThrow('--message ID')
+    // It came in while the manager was writing its answer: the manager has not read it.
+    received(m, d, 'Fix the latch and the hinge', 'You', at + 1)
+    checklistContext(board, m, tool, at + 1)
+    run(m, '--add "Own idea"')
+    expect(area.checks[0].requests).toBeUndefined()
+    expect(finish.finishStatus(board, m)).toBe('2 messages without a row')
+    run(m, '--no-task --message 1')
+    run(m, '--add Latch --message 2')
+    run(m, '--add Hinge --message 2')
+    expect(area.checks.slice(1).map((c) => c.requests)).toEqual([
+      [{ from: 'You', at: at + 1 }],
+      [{ from: 'You', at: at + 1 }]
+    ])
+    expect(finish.finishStatus(board, m)).toBeUndefined()
+    expect(() => run(m, '--no-task --message 9')).toThrow('No message has that ID')
+  })
+
+  it('links an existing row and leaves helper and program notices out', () => {
+    const { board, d, m, run, area } = setup({}, [item('Latch')])
+    d.address = 'Director'
+    checklistContext(board, m, prompt, at - 1)
+    received(m, d, 'Check the hinge too', 'Director')
+    received(m, d, 'Helper report', 'Builder')
+    // The name on the map is not proof of who wrote: only the address its program answers to.
+    d.name = 'Boss'
+    received(m, d, 'Written by a stranger', 'Boss')
+    d.name = 'Director'
+    received(m, d, 'Build ended', 'You', at, true)
+    const note = checklistContext(board, m, tool, at)!
+    expect(note).toContain('Check the hinge too')
+    expect(note).not.toMatch(/Helper report|Build ended|stranger/)
+    run(m, '--task-of Latch --message 1')
+    expect(area.checks).toHaveLength(1)
+    expect(finish.finishStatus(board, m)).toBeUndefined()
+  })
+
+  it.each(['area', 'manager', 'assign'])('adds to the named manager through --%s', (flag) => {
+    const { board, d, run, area } = setup()
+    board.nodes.push(node('garden-id', 'Director', { name: 'Garden', kept: true }))
+    board.areas.push({ id: 'garden', name: 'Plants', manager: 'garden-id', checks: [] })
+    run(d, `--add "Water plants" --${flag} Garden`)
+    expect(area.checks).toHaveLength(0)
+    expect(board.areas[1].checks[0]).toMatchObject({
+      text: 'Water plants',
+      assignee: 'garden-id'
+    })
+    expect(() => run(d, `--add Odd --${flag} Nobody`)).toThrow(/No manager.*Garden/)
+  })
+
+  it('lets only that manager or the Director say that it works on a row given to it', () => {
+    const { board, d, m, run, area } = setup()
+    board.nodes.push(node('garden-id', 'Director', { name: 'Garden', kept: true }))
+    board.areas.push({ id: 'garden', name: 'Plants', manager: 'garden-id', checks: [] })
+    const garden = board.nodes.at(-1)!
+    expect(() => run(m, '--add Water --manager Garden --set doing')).toThrow(/Only that manager/)
+    expect(board.areas[1].checks).toHaveLength(0)
+    run(m, '--add Water --manager Garden')
+    expect(board.areas[1].checks[0]).toMatchObject({ requests: [{ from: m.name }], state: 'open' })
+    run(d, '--add Mow --manager Garden --set doing --progress "Begin at the gate"')
+    expect(board.areas[1].checks[1]).toMatchObject({ assignee: 'garden-id', saidBy: d.id })
+    expect([garden.workingItem, m.workingItem, area.checks.length]).toEqual([
+      board.areas[1].checks[1].id,
+      undefined,
+      0
+    ])
+  })
+
+  it('saves a note by itself and leaves the row as it is', () => {
+    const { m, run, area } = setup({}, [item('Latch', { waits: 'You: go', waitsBy: 'm' })])
+    run(m, '--progress "Half done" --item Latch')
+    expect(area.checks[0]).toMatchObject({
+      progress: 'Half done',
+      saidBy: m.id,
+      state: 'open',
+      waits: 'You: go'
+    })
+    expect(() => run(m, '--progress "Half done"')).toThrow()
+  })
+
+  it('refuses an unknown option without adding a row', () => {
+    const { m, run, area } = setup()
+    expect(() => run(m, '--add Latch --odd yes')).toThrow(/Unknown option --odd/)
+    expect(area.checks).toHaveLength(0)
+  })
+})
+
+it('records a Codex person and an app-known Director draft within the hook budget', async () => {
+  const { checklistDraft, noteQueued } = await import('./checklist-transcript')
+  const base = Date.UTC(2026, 11, 30, 12)
+  const { board, d, m, run, area } = setup({ agent: 'codex', conversation: 'session' })
+  const f = { hook_event_name: 'UserPromptSubmit', turn_id: 'turn' }
+  checklistContext(board, m, JSON.stringify(f), base)
+  m.outgoing = { from: d.name, at: base, text: 'Fix the Codex latch' }
+  checklistDraft(m, d, 'session', m.outgoing.text, base, f.turn_id)
+  const record = (text: string, client_id?: string) =>
+    readChecklistInput(
+      m,
+      d,
+      m.checklistInbox!,
+      'session',
+      JSON.stringify({
+        timestamp: new Date(base).toISOString(),
+        type: 'event_msg',
+        payload: {
+          type: 'item_completed',
+          turn_id: f.turn_id,
+          item: { type: 'UserMessage', client_id, content: [{ type: 'text', text }] }
+        }
+      })
+    )
+  record(m.outgoing.text)
+  record('Unknown queue sender', 'queue-client')
+  record('Person types a question')
+  const context = checklistContext(board, m, JSON.stringify(f), base)!
+  expect(context).toContain('“Director”')
+  expect(context).toContain('Person types a question')
+  expect(context).not.toContain('Unknown queue sender')
+  expect(context.match(/Fix the Codex latch/g)).toHaveLength(1)
+  run(m, '--add "Latch" --message 1')
+  expect(mapBoard(board, base).areas[0].checks[0].detail?.meta).toContain('From Director at')
+  run(m, '--task-of Latch --message 2')
+  expect(area.checks[0].requests).toEqual([
+    { from: d.name, at: base },
+    { from: 'You', at: base }
+  ])
+  for (let i = 0; i < 40; i++) record('検'.repeat(1000))
+  const filling = checklistContext(board, m, JSON.stringify(f), base)!
+  expect(Buffer.byteLength(filling)).toBeLessThanOrEqual(2500)
+  expect(filling).toContain('--no-task')
+  expect(filling).toContain('more.')
+  run(m, '--no-task --message 3')
+  expect(m.checklistInbox!.pending.length).toBeGreaterThan(0)
+  // Codex names no sender of a queued message: the Director's own command does.
+  noteQueued(d, `codex queue --thread other --message "Paint the gate"`)
+  record('Paint the gate', 'queue-client')
+  expect(JSON.stringify(m.checklistInbox!.pending)).not.toContain('Paint the gate')
+  noteQueued(
+    d,
+    `cd /tmp && codex queue --thread session --message 'It'\\''s time: paint\nthe gate'`
+  )
+  record("It's time: paint\nthe gate", 'queue-client')
+  expect(m.checklistInbox!.pending.at(-1)).toMatchObject({ from: d.name })
+  const { length } = m.checklistInbox!.pending
+  record("It's time: paint\nthe gate", 'queue-client')
+  noteQueued(d, 'grep -rn "codex" session queue.md "Paint the gate"')
+  record('Paint the gate', 'queue-client')
+  expect(m.checklistInbox!.pending).toHaveLength(length)
 })

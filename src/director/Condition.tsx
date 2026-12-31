@@ -30,13 +30,8 @@ export function Condition({
             <Status />
             {node.interactive && node.question ? node.line : (stepWords(node)?.state ?? node.state)}
           </span>
-          {node.reloadError ? (
-            <span className="reload-error" role="alert" title={node.reloadError}>
-              {node.reloadError}
-            </span>
-          ) : (
-            node.state !== 'Idle' &&
-            !(node.interactive && node.question) && <span>{statusText(node)}</span>
+          {node.state !== 'Idle' && !(node.interactive && node.question) && (
+            <span>{statusText(node)}</span>
           )}
         </>
       )}

@@ -58,8 +58,15 @@ export function store(file) {
   throw new Error('it changes all the time')
 }
 
-/** Why a build may not start now, or undefined. */
-export function noRoom(drive = DRIVE, needed = Number(process.env.DIRECTOR_BUILD_FREE_GB || 60)) {
+/**
+ * Free space a build needs on drive C:, in GB: the one place for this number.
+ * Measured on 1.4.14: a package leaves 2.4 GB (0.9 the build, 1.4 the way back), its rehearsal takes
+ * about 1 GB more for a time. The rest is room for Windows and for programs that write meanwhile.
+ */
+const NEEDED = 40
+
+/** Why a build may not start now, or undefined. Only the tests set DIRECTOR_BUILD_FREE_GB. */
+export function noRoom(drive = DRIVE, needed = Number(process.env.DIRECTOR_BUILD_FREE_GB || NEEDED)) {
   let free
   try {
     const { bavail, bsize } = statfsSync(drive)

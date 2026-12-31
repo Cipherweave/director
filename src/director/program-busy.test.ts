@@ -2,6 +2,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { programScreen } from './program-screen'
 import { busyLine } from './terminal-dialog'
 
+const busyReads = vi.hoisted(() => ({ count: 0 }))
+vi.mock('./terminal-dialog', async (original) => {
+  const real = await original<typeof import('./terminal-dialog')>()
+  return {
+    ...real,
+    busyWatch: (text: () => string) =>
+      real.busyWatch(() => {
+        busyReads.count++
+        return text()
+      })
+  }
+})
+
 const rule = '─'.repeat(40)
 const idle = `> earlier reply\r\n${rule}\r\n❯ \r\n${rule}\r\n  ? for shortcuts`
 const busy = `> earlier reply\r\n✻ Thinking… (12s · ↓ 1.2k tokens · esc to interrupt)\r\n${rule}\r\n❯ \r\n${rule}\r\n  ? for shortcuts`
@@ -51,6 +64,21 @@ describe('a session follows what its program shows', () => {
     await vi.advanceTimersByTimeAsync(2100)
     expect(states.at(-1)).toBe('ready')
     guard.close()
+  })
+  it('reads the busy screen once when a known turn first shows its busy line', async () => {
+    const { guard, states, feed } = open()
+    try {
+      await feed(idle)
+      guard.event('SessionStart')
+      await vi.advanceTimersByTimeAsync(2100)
+      guard.event('UserPromptSubmit')
+      busyReads.count = 0
+      await feed(busy)
+      expect(states.at(-1)).toBe('busy')
+      expect(busyReads.count).toBe(1)
+    } finally {
+      guard.close()
+    }
   })
   it('stays working through three minutes of silence in an open turn, whatever the screen shows', async () => {
     for (const screen of [busy, idle]) {

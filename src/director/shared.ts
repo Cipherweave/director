@@ -1,3 +1,4 @@
+import type { ChecklistInbox } from './checklist-messages'
 import { job } from './job-marks'
 import { isSettled } from './settled'
 import type { Place } from './unread'
@@ -145,6 +146,7 @@ export type Chat = AgentNode & {
   escaped?: boolean
   /** The app closed while it was in the middle of a turn, or while it asked the person something. */
   cut?: boolean | 'question'
+  checklistInbox?: ChecklistInbox
   workingItem?: string
   messages: {
     at?: number
@@ -180,6 +182,7 @@ export type Chat = AgentNode & {
   progress?: import('./progress-note').Progress
   context?: number
   reloadError?: string
+  reloadFailedAt?: number
   /** Reload was asked for while helpers were working: it runs once they have finished. */
   reloadWhenFree?: boolean | 'now'
   /** New work interrupted it: how often it began again since then, and when it first began. */

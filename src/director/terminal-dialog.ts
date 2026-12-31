@@ -156,8 +156,8 @@ export function busyWatch(text: () => string) {
     },
     shown: () => busyLine(text()),
     /** True when a turn nobody announced has begun. */
-    began(working: boolean) {
-      if (!busyLine(text())) {
+    began(working: boolean, visible: boolean) {
+      if (!visible) {
         calm = true
         return false
       }

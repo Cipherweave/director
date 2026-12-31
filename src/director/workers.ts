@@ -1,3 +1,4 @@
+import { startChecklistInbox } from './checklist-messages'
 import { critical } from './signals'
 import { job } from './job-marks'
 import { programOf } from './program-options'
@@ -162,6 +163,7 @@ export function workers(
       view.folder
     worker.interactive = inTerminal(view.settings)
     worker.kept = keep
+    startChecklistInbox(worker)
     const from = manual ? 'You' : actor.name
     const words = manual ? text : plainWords(text, from)
     if (keep) {

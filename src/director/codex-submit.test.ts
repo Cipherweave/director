@@ -236,6 +236,11 @@ it.each([
   expect(t.enters()).toBe(1)
   await vi.advanceTimersByTimeAsync(3000)
   expect(t.states).toEqual(['sending', 'unsent'])
+  // Only while the box still shows exactly our words was the Enter lost: then it is pressed again.
+  if (left) t.retry()
+  else expect(() => t.retry()).toThrow()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(t.enters()).toBe(left ? 2 : 1)
   t.close()
 })
 
@@ -256,21 +261,35 @@ it('a new size does not end the wait for a slow turn, and is taken once our word
   t.close()
 })
 
-it('after Enter other words in the box are said after ten seconds', async () => {
-  const t = entered('a short one and more')
+it('waits for a late receipt on the real Codex hook screen even while typing is vetoed', async () => {
+  // Codex 0.180 shows the submitted draft above the status, and a dim hint in the composer.
+  const hook = [
+    '\x1b[2m› \x1b[0ma short one',
+    '',
+    '\x1b[2m• Working (10s • esc to interrupt) · Running hook (10s)\x1b[0m',
+    '',
+    '› \x1b[2mAsk Codex to do anything\x1b[0m',
+    '',
+    '  GPT-6.2 Sol default · ~/demo'
+  ].join('\r\n')
+  const t = entered('', hook)
   await vi.advanceTimersByTimeAsync(11000)
-  expect(t.states).toEqual(['sending', 'unsent'])
+  expect(t.states).toEqual(['sending'])
+  expect(t.enters()).toBe(1)
+  expect(t.confirm('a short one')).toBe(true)
+  await vi.advanceTimersByTimeAsync(180000)
+  expect(t.states).toEqual(['sending'])
   t.close()
 })
 
 /** A message was typed and Enter pressed: `left` stands in the box from then on. */
-function entered(left: string) {
+function entered(left: string, hook?: string) {
   const parser = usageScreen()
   parser.resize(80, 24)
-  const draw = (box: string) =>
-    parser.feed(Buffer.from(`\x1b[?2004h\x1b[2J\x1b[20;1H› ${box}\r\n\r\n  ~/demo`), () =>
-      submission.inspect()
-    )
+  const draw = (box: string, afterEnter = false) => {
+    const screen = (afterEnter && hook) || `› ${box}\r\n\r\n  ~/demo`
+    parser.feed(Buffer.from(`\x1b[?2004h\x1b[2J\x1b[16;1H${screen}`), () => submission.inspect())
+  }
   const states: string[] = []
   let enters = 0
   const submission = codexSubmission(
@@ -278,9 +297,10 @@ function entered(left: string) {
     (frame) => {
       const { data } = frame as { data: string }
       enters += data === '\r' ? 1 : 0
-      draw(data === '\r' ? left : 'a short one')
+      draw(data === '\r' ? left : 'a short one', data === '\r')
     },
-    () => true,
+    // An unread repaint or a concurrent hook can temporarily veto keystrokes.
+    () => !enters || !hook,
     // Said again at Enter: only a change counts here.
     (state) => state !== states.at(-1) && states.push(state),
     () => undefined,
@@ -292,6 +312,8 @@ function entered(left: string) {
     states,
     enters: () => enters,
     resized: submission.resized,
+    confirm: submission.confirm,
+    retry: submission.retry,
     close() {
       submission.clear()
       parser.dispose()
@@ -487,4 +509,54 @@ it('sends a short message only once Codex shows it, however late, and never in o
   expect(sent).toEqual(['\x1b[200~a short one\x1b[201~', '\r'])
   submission.clear()
   parser.dispose()
+})
+
+it('sends no Enter after a command when something comes up before it', async () => {
+  for (const reason of ['question during submit', 'hook during submit']) {
+    const t = terminal()
+    try {
+      t.draw()
+      await vi.advanceTimersByTimeAsync(50)
+      t.submission.start('/status')
+      await vi.advanceTimersByTimeAsync(200)
+      t.submission.fail(reason, false)
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(t.received).toEqual([])
+      expect(t.states.at(-1)).toBe('unsent')
+      expect(t.submission.failed()).toMatchObject({ sent: false })
+    } finally {
+      t.submission.clear()
+      t.parser.dispose()
+    }
+  }
+})
+
+it('sends no Enter after a command when its program is no longer free', async () => {
+  let free = true
+  const parser = usageScreen()
+  parser.resize(80, 24)
+  const sent: string[] = []
+  const submission = codexSubmission(
+    parser,
+    (frame) => sent.push((frame as { data?: string }).data ?? ''),
+    () => free,
+    () => undefined,
+    () => undefined,
+    () => undefined
+  )
+  try {
+    parser.feed(
+      Buffer.from('\x1b[?2004h\x1b[2J\x1b[H\r\n› \r\n\r\n  GPT-6-Astra default · ~/demo'),
+      () => submission.inspect()
+    )
+    await vi.advanceTimersByTimeAsync(50)
+    submission.start('/status')
+    free = false
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sent).toEqual(['/status'])
+    expect(submission.failed()).toMatchObject({ sent: false })
+  } finally {
+    submission.clear()
+    parser.dispose()
+  }
 })

@@ -104,17 +104,22 @@ export function codexSubmission(
         chip?: string
         snapshot?: string
         entered: boolean
+        /** The Enter itself is written: a command is typed 300 ms before that. */
+        returned?: boolean
         failed: boolean
         invalid: boolean
         /** The person typed into the terminal while it stood there: only they may send it now. */
         touched?: boolean
         bracketed: boolean
         size?: [number, number]
+        /** A step or the end of a turn came after our Enter: its beginning was not heard. */
+        seen?: boolean
         /** Entered, and only the beginning of its turn is waited for. */
         slow?: boolean
       }
     | undefined
   let timeout: ReturnType<typeof setTimeout> | undefined
+  let resizeWait: ReturnType<typeof setTimeout> | undefined
   let settle: ReturnType<typeof setTimeout> | undefined
   /** A new size that came while a message was being typed. */
   let waiting: { take: () => void; timer: ReturnType<typeof setTimeout> } | undefined
@@ -137,6 +142,7 @@ export function codexSubmission(
   function clear() {
     clearTimeout(timeout)
     clearTimeout(settle)
+    clearTimeout(resizeWait)
     restore()
     draft = undefined
     takeSize()
@@ -152,6 +158,7 @@ export function codexSubmission(
     }
     clearTimeout(timeout)
     clearTimeout(settle)
+    clearTimeout(resizeWait)
     draft.failed = true
     if (touched || waiting) {
       restore()
@@ -161,26 +168,17 @@ export function codexSubmission(
   }
   function arm() {
     report('sending', 'awaiting UserPromptSubmit')
-    timeout = setTimeout(() => {
-      // After our Enter its box is empty, or still shows exactly our words: on a busy computer Codex
-      // takes the Enter and begins its turn far later. A second Enter could answer what it asks then.
-      const left = !!promptEcho(parser.solid(), '')
-      if (draft?.entered && allowed() && (left || ours())) {
-        record(`${left ? 'left the box' : 'still in the box'}, its turn has not begun`)
-        timeout = setTimeout(
-          () => fail('no UserPromptSubmit in 3 minutes', false),
-          maxTurnMs - 10000
-        )
-        // The box was read for the last time: a new size takes nothing away any more.
-        draft.slow = true
-        if (waiting) {
-          draft.size = undefined
-          takeSize()
-        }
-      } else {
-        fail('no UserPromptSubmit in 10 seconds', false)
+    // After Enter the composer is no longer evidence of delivery. Codex can keep the draft
+    // visible during startup, redraw it, or open a question before the receipt reaches us.
+    timeout = setTimeout(() => fail('no UserPromptSubmit in 3 minutes', false), maxTurnMs)
+    resizeWait = setTimeout(() => {
+      if (!draft) return
+      draft.slow = true
+      if (waiting) {
+        draft.size = undefined
+        takeSize()
       }
-    }, 10000)
+    }, maxSizeWaitMs)
   }
   /** Our words as the box shows them. */
   const echo = (screen: string) => promptEcho(screen, draft?.chip ?? draft?.typed ?? '')
@@ -293,7 +291,7 @@ export function codexSubmission(
           paste()
           return
         }
-        draft.entered = true
+        draft.entered = draft.returned = true
         clearTimeout(timeout)
         arm()
         record('verified return')
@@ -319,14 +317,22 @@ export function codexSubmission(
         invalid: false,
         bracketed: parser.paste()
       }
-      arm()
+      report('sending', 'awaiting UserPromptSubmit')
       // Only a command: its menu opens around the box, so there is no echo to wait for.
       if (/^\/\S*$/.test(text)) {
         draft.typed = text
         // In one burst Codex reads the Enter as part of a paste and only adds a row.
         draft.entered = true
+        arm()
         write({ data: text })
         settle = setTimeout(() => {
+          if (!draft || draft.failed) return
+          // A question that came up meanwhile would take our Enter as its answer.
+          if (!allowed() || terminalDialog(parser.text(), false)) {
+            fail('no longer free before Enter', false)
+            return
+          }
+          draft.returned = true
           write({ data: '\r' })
           entered()
         }, 300)
@@ -340,8 +346,6 @@ export function codexSubmission(
         return
       }
       if (rowsOf(text, cols) > Math.min(8, rows / 3)) {
-        // Its Enter is far off: the wait for the drawing has its own end.
-        clearTimeout(timeout)
         draft.size = [cols, rows]
         resize(wide, Math.min(MOST_ROWS, Math.max(rows, 100, 4 * text.split('\n').length)))
         drawn(rows, Date.now() + maxDrawMs)
@@ -354,14 +358,14 @@ export function codexSubmission(
       if (!draft?.failed || !allowed() || !ours()) {
         throw new Error('Check the text in Terminal. Nothing was sent.')
       }
-      draft.entered = false
-      draft.failed = false
-      draft.slow = false
+      draft.entered = draft.returned = false
+      draft.failed = draft.slow = false
       draft.invalid = false
       draft.snapshot = undefined
       clearTimeout(timeout)
       clearTimeout(settle)
-      arm()
+      report('sending', 'awaiting UserPromptSubmit')
+      timeout = setTimeout(() => fail('paste echo not seen in 60 seconds', false), maxEchoMs)
       inspect()
     },
     confirm(text?: string) {
@@ -378,7 +382,10 @@ export function codexSubmission(
     },
     inspect,
     clear,
-    fail,
+    fail(reason: string, invalid = true, touched = false) {
+      if (draft?.returned && !touched) return
+      fail(reason, invalid, touched)
+    },
     /**
      * A new size makes the program draw its box anew, and what was typed could not be proven any
      * more: it waits until the message is in or given up, the last one counts. Not for long.
@@ -392,14 +399,19 @@ export function codexSubmission(
         take()
         return
       }
-      // After Enter the size waits for the look at the box (arm), which comes in ten seconds at most.
+      // After Enter the size is released by arm, in ten seconds at most.
       const late = () => draft?.entered || fail('terminal resized')
       const timer = waiting?.timer ?? setTimeout(late, maxSizeWaitMs)
       waiting = { take, timer }
     },
     /** Typed, or meant to be, and not sent. `ours` = the box shows our text and nobody typed. */
-    failed: () => (draft?.failed ? { ours: ours(), sent: draft.entered } : undefined),
+    failed: () => (draft?.failed ? { ours: ours(), sent: !!draft.returned } : undefined),
     active: () => !!draft,
+    /** A turn after our Enter, though no hook told its beginning. */
+    turned() {
+      if (draft?.returned) draft.seen = true
+    },
+    began: () => !!draft?.seen,
     /** Whether these are the words that are on their way. */
     ours: (text: string) => draft?.text === text,
     dialog: () => !!draft && !echo(parser.text()) && !!terminalDialog(parser.text(), false)

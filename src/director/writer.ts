@@ -55,6 +55,12 @@ export function writer(row: Data): 'person' | 'other' {
 export const brought = (prompt = '') =>
   /^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\s/.test(prompt)
 
+/** Only the mark that opens the text names the sender: one further in is part of the message. */
+export const OPENING =
+  /^\s*(?:Another Claude session sent a message:\s*)?<cross-session-message\s([^<>]*)>/
+export const senderOf = (text: string) =>
+  OPENING.exec(text)?.[1].match(/(?:^|\s)from-name="([^"]*)"/)?.[1]
+
 type Message = Chat['messages'][number]
 /** What Chat shows: the person's words, the agent's words and steps, and what the app tells them. */
 export function shown(m: Message, name: string) {

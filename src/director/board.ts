@@ -1,5 +1,6 @@
+import { item as teamItem, linkedItems } from './team-item'
 import { finishStatus } from './manager-finish'
-import { readBoardFacts } from './board-index'
+import { boardIndex, readBoardFacts } from './board-index'
 import { waitsFor } from './waits-for'
 import { asksOnly } from './wait-for'
 import { statusText } from './connectors-data'
@@ -41,6 +42,7 @@ import {
   itemMark,
   itemOwner,
   isCommand,
+  isHelper,
   under,
   waiter,
   workersOf
@@ -60,13 +62,14 @@ function row(board: Board, n: Chat, item?: string) {
   const queued = n.task?.waits && !n.held
   const stopped = n.closing || n.reloading ? undefined : stoppedEarly(n)
   const unfinished = finishStatus(board, n)
+  const unanswered = n.checklistInbox?.pending.length ? unfinished : undefined
   return {
     bg: n.background,
     ...n,
     item,
     stopped,
-    waitsFor: waits?.why ?? unfinished,
-    waits: waits?.short ?? (unfinished && 'Unfinished tasks'),
+    waitsFor: unanswered ?? waits?.why ?? unfinished,
+    waits: unanswered ?? waits?.short ?? (unfinished && 'Unfinished tasks'),
     line: n.reloading
       ? 'Reloading'
       : (stopped ?? unfinished ?? stepWords(n)?.line ?? statusText(n)),
@@ -120,6 +123,10 @@ export function mapBoard(board: Board, now: number) {
         working: areaAtWork(board, a),
         checks: a.checks.map((c) => {
           const agent = itemOwner(board, a, c) ?? director
+          const linked = (c.given ?? [])
+            .map((id) => boardIndex(board).byId.get(id))
+            .filter((n) => n && !n.removed)
+            .map(shownName)
           const at = c.completed ?? c.updated ?? c.created ?? 0
           const age = now - at
           return {
@@ -145,9 +152,15 @@ export function mapBoard(board: Board, now: number) {
             detail: {
               agent: shownName(agent),
               // A manager has its section's name, and an item its own in the card's head: nothing is said twice.
-              meta: [...new Set([areaName(a, board.nodes), shownName(agent)])]
+              meta: [
+                ...new Set([areaName(a, board.nodes), shownName(agent)]),
+                ...(c.requests ?? []).map(
+                  ({ from, at }) => `From ${from} at ${new Date(at).toLocaleString()}`
+                )
+              ]
                 .filter(Boolean)
                 .join(' · '),
+              linked: linked.filter(Boolean).join(', ') || undefined,
               what: c.why && c.why !== c.text ? c.why : '',
               done: c.doneWhen && c.doneWhen !== c.text ? c.doneWhen : '',
               now:
@@ -170,13 +183,18 @@ export function mapBoard(board: Board, now: number) {
           }
         })
       })),
-      nodes: board.nodes.filter(onMap).map((n) => ({
-        ...row(board, n, doing.get(n.id)),
-        // A helper lights its own items, a manager also those of its helpers. The Director only its own.
-        lights: worked
-          .filter((w) => (n === director ? w.by === n : under(board, w.by, n.id)))
-          .map((w) => w.id)
-      })),
+      nodes: board.nodes.filter(onMap).map((n) => {
+        const current = doing.get(n.id) ?? (isHelper(n) ? teamItem(board, n) : undefined)
+        const linked = linkedItems(board, n).filter((c) => c.text !== current)
+        return {
+          ...row(board, n, current),
+          linkedItems: linked.length ? linked : undefined,
+          // A helper lights its own items, a manager also those of its helpers. The Director only its own.
+          lights: worked
+            .filter((w) => (n === director ? w.by === n : under(board, w.by, n.id)))
+            .map((w) => w.id)
+        }
+      }),
       finished: []
     }
     return visible

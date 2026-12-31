@@ -124,6 +124,19 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
         {view.remote && !!director && (
           <RemoteState remote={view.remote} bare={false} id={view.board.run} gap={view.keyGap} />
         )}
+        {!term && node?.reloadError && (
+          <div className="reload-failed" role="alert">
+            {node.reloadError}{' '}
+            {node.reloadFailedAt && (
+              <time dateTime={new Date(node.reloadFailedAt).toISOString()}>
+                {new Date(node.reloadFailedAt).toLocaleTimeString([], {
+                  hour: 'numeric',
+                  minute: '2-digit'
+                })}
+              </time>
+            )}
+          </div>
+        )}
         {notice && (
           <div className="setup-notice" role="status" title={notice}>
             {notice}

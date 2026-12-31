@@ -5,6 +5,7 @@ import { expect, it, vi } from 'vitest'
 import { keepAnswer } from './answer'
 import { reload } from './handover'
 import { duringReload } from './handover-during'
+import { reloadNoticed } from './reload-wait'
 import { duties, notesOf, reloadText } from './readback'
 import { options } from './program-options'
 import { startQuestion } from './terminal-dialog'
@@ -12,7 +13,11 @@ import { rowTime, totalTime } from '../shared/agent-map/layers'
 import { provider, type Event } from './provider'
 import { saveBoard, type Chat, type View } from './shared'
 
+/** The computer may be busy: what is waited for is the thing itself. */
+const PATIENT = { timeout: 20_000 }
 const room = vi.hoisted(() => ({ why: '' }))
+const logged = vi.hoisted(() => vi.fn())
+vi.mock('./signals', async (load) => ({ ...(await load<object>()), critical: logged }))
 vi.mock('./capacity', () => ({ queuedReason: async () => room.why }))
 vi.mock('./provider', () => ({
   provider: vi.fn(() => ({ stop: vi.fn(), identify: vi.fn(), screen: 'new' }))
@@ -234,9 +239,7 @@ it('waits for a quiet chat when new work comes in between, and gives up after th
   }
   during({ woken: true })
   expect([d.reloadWhenFree, d.reloadAgain, d.conversation]).toEqual([undefined, undefined, 'old'])
-  expect(d.reloadError).toMatch(
-    /^Reload stopped\. New work.*began again 3 times\. This chat goes on/
-  )
+  expect(d.reloadError).toMatch(/^Not reloaded\. New work.*began again 3 times\. This chat goes on/)
   expect(old.stop).not.toHaveBeenCalled()
 })
 
@@ -264,7 +267,7 @@ it('says which question of the program stopped it, and keeps the old chat', asyn
   const { d, clients, old, receive } = await start()
   receive({ screenState: 'waiting', asks: startQuestion('workspace trust (accept option)') })
   expect(d.reloadError).toBe(
-    'Reload cancelled. Claude asks whether it may work in this folder. Answer it in a new chat in this folder, or press Reload again later.'
+    'Not reloaded. Claude asks whether it may work in this folder. Answer it in a new chat in this folder, or press Reload again later. This chat goes on as it was.'
   )
   expect(clients.get('d')).toBe(old)
   expect(old.stop).not.toHaveBeenCalled()
@@ -290,7 +293,9 @@ it('cancels when the second notes are unfinished too', () => {
   collect({ say: unfinished, done: true })
   collect({ screenState: 'ready' })
   expect(old.ask).toHaveBeenCalledTimes(2)
-  expect(d.reloadError).toBe('Reload cancelled. The notes of the old chat were not complete.')
+  expect(d.reloadError).toBe(
+    'Not reloaded. The notes of the old chat were not complete. This chat goes on as it was.'
+  )
 })
 
 it('keeps a point that only begins with Nothing, so no words are lost', () => {
@@ -308,7 +313,13 @@ it('a reload that finds no room ends at once, says why and keeps the old chat', 
     const collect = preparing.get('d')!
     collect({ say: `${unfinished}\nEnd of notes.`, done: true })
     collect({ screenState: 'ready' })
-    await vi.waitFor(() => expect(d.reloadError).toBe('Reload cancelled. Not enough free memory.'))
+    await vi.waitFor(
+      () =>
+        expect(d.reloadError).toBe(
+          'Not reloaded. Not enough free memory. This chat goes on as it was.'
+        ),
+      PATIENT
+    )
     expect([d.reloading, swaps.has('d'), d.conversation]).toEqual([undefined, false, 'old'])
     expect(provider).not.toHaveBeenCalled()
   } finally {
@@ -397,10 +408,45 @@ it.each([0, 1, 2])(
     receive({ say: 'Reloaded, ready.', done: true })
     expect(d.queued).toHaveLength(1)
     receive({ screenState: 'ready' })
-    await vi.waitFor(() => expect(host.deliver).toHaveBeenCalled())
+    await vi.waitFor(() => expect(host.deliver).toHaveBeenCalled(), PATIENT)
     expect(d.queued!.map((q) => [q.from, q.text])).toEqual([
       ...(depth < 2 ? [['Director app', 'The reload is finished. The old chat is closed.']] : []),
       ['You', 'Next']
     ])
   }
 )
+
+it('says a failed Reload until the person has an answer, and names the failed step in the log', async () => {
+  const { d, preparing, host } = begin()
+  // The folder for the notes is gone: the computer names a reason of its own.
+  host.root = join(host.root, 'gone')
+  const collect = preparing.get('d')!
+  collect({ say: `${unfinished}\nEnd of notes.`, done: true })
+  collect({ screenState: 'ready' })
+  await vi.waitFor(() => expect(d.reloadError).toBeTruthy(), PATIENT)
+  expect(d.reloadError).toBe(
+    'Not reloaded. Could not save the notes or start the program (ENOENT). This chat goes on as it was.'
+  )
+  expect(logged.mock.calls.at(-1)).toEqual([
+    'reload failed',
+    'handover',
+    expect.objectContaining({ code: 'ENOENT' }),
+    false,
+    undefined,
+    'saving'
+  ])
+  const failed = d.reloadFailedAt!
+  // Another agent's message is answered: the person may not have looked yet.
+  d.messages.push(
+    { from: 'm', text: 'Watered.', at: failed + 1 },
+    { from: 'd', text: 'Good.', at: failed + 2 }
+  )
+  reloadNoticed(d)
+  expect(d.reloadError).toBeTruthy()
+  d.messages.push(
+    { from: 'You', text: 'Did it reload?', at: failed + 3 },
+    { from: 'd', text: 'No.', at: failed + 4 }
+  )
+  reloadNoticed(d)
+  expect([d.reloadError, d.reloadFailedAt]).toEqual([undefined, undefined])
+})

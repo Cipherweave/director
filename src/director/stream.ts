@@ -1,3 +1,4 @@
+import { checklistDraft } from './checklist-transcript'
 import { told } from './fact-line'
 import { typable } from './terminal-dialog'
 import { observeHealth } from './health'
@@ -37,6 +38,7 @@ export function reflect(view: View, n: Chat, e: Event) {
     }
     add(n, text, sent ? draft.from : 'You')
     if (sent) {
+      checklistDraft(n, view.board.nodes[0], n.conversation, e.user)
       told(n, draft)
     }
     if (draft && n.agent === 'codex' && !sent) {
