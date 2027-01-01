@@ -1,4 +1,5 @@
 // What an agent looks up opens and closes no message block, and is still the same, letter by letter.
+import { expectSubquadratic } from './growth.test-support'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -34,12 +35,15 @@ it('keeps every value as it is and leaves other signs readable', () => {
 })
 
 it('reads a long run of signs without a name once', () => {
-  const start = performance.now()
-  for (const sign of [' ', '\n', '\u200b', '\u001b']) {
-    agentJson(`<${sign.repeat(200_000)}`)
-    untagged(`<${sign.repeat(200_000)}`)
-  }
-  expect(performance.now() - start).toBeLessThan(2000)
+  expectSubquadratic(150_000, (size) => {
+    const inputs = [' ', '\n', '\u200b', '\u001b'].map((sign) => `<${sign.repeat(size)}`)
+    return () => {
+      for (const input of inputs) {
+        agentJson(input)
+        untagged(input)
+      }
+    }
+  })
 })
 
 it('goes out so through the socket, and an error too', async () => {

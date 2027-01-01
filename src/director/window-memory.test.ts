@@ -34,21 +34,16 @@ const growing: [own: number, free: number][][] = [
   })
 )
 const GB = 1024
-/** What the app keeps free on computers of 4, 8, 16, 24 and 64 GB (resources.ts, reserve). */
 const keeps = [4, 8, 16, 24, 64].map((gb) => Math.min((gb * GB) / 10, GB))
 
 /** A look every five seconds: `size` says how large a window is so many seconds after it opened. */
-function run(
-  seconds: number,
-  keep: number,
-  size: (since: number, now: number) => [own: number, free: number]
-) {
+function run(seconds: number, size: (since: number, now: number) => [own: number, free: number]) {
   const rule = memoryRule()
   const again: { at: number; own: number }[] = []
   let opened = 0
   for (let now = 0; now < seconds; now += 5) {
     const [own, free] = size(now - opened, now)
-    if (rule.look({ own, free, keep, least: Math.min(keep, GB), now: now * 1000 })) {
+    if (rule.look({ own: own * GB, free: free * GB, now: now * 1000 })) {
       again.push({ at: now, own })
       rule.again(now * 1000)
       rule.opened()
@@ -70,10 +65,10 @@ const HOURS = 3600
 it('leaves a healthy window alone for four hours, on every computer, however little is free', () => {
   for (const keep of keeps) {
     for (const part of [0.05, 0.25, 0.5, 0.75, 0.99]) {
-      expect(run(4 * HOURS, keep, (_, now) => [usual(now), keep * part])).toEqual([])
+      expect(run(4 * HOURS, (_, now) => [usual(now), keep * part])).toEqual([])
       // One that opens small and is large a minute later: once, then it is known to need that.
       for (const opens of [150, 250, 385]) {
-        const small = run(4 * HOURS, keep, (since, now) => [
+        const small = run(4 * HOURS, (since, now) => [
           since <= 60 ? opens : usual(now),
           keep * part
         ])
@@ -86,7 +81,7 @@ it('loads windows that grow a quarter of an hour apart again, whenever the compu
   const rule = memoryRule()
   let now = 0
   const look = (own: number, free: number) =>
-    loads(rule, { own, free, keep: GB, least: GB, now: (now += 5) * 1000 })
+    loads(rule, { own: own * GB, free: free * GB, now: (now += 5) * 1000 })
   for (let round = 0; round < 3; round++) {
     for (const [i, sizes] of growing.entries()) {
       for (let s = 0; s < 15 * 60; s += 5) {
@@ -96,45 +91,34 @@ it('loads windows that grow a quarter of an hour apart again, whenever the compu
       expect(
         sizes.some(([own, free]) => look(own, free) || look(own, free)),
         `window ${i}, round ${round}`
-      ).toBe(sizes.some(([, free]) => free < GB))
+      ).toBe(sizes.some(([, free]) => free < 700))
       rule.opened()
     }
   }
 })
 it('loads a window that grows slowly again and again, at the same size, on every computer', () => {
-  for (const keep of keeps) {
-    // 2 GB an hour, for twelve hours.
-    const again = run(12 * HOURS, keep, (since) => [400 + (since * 2 * GB) / HOURS, keep / 2])
-    expect(again.length).toBeGreaterThan(20)
-    expect(Math.max(...again.map((a) => a.own))).toBeLessThan(1600)
-  }
+  const again = run(12 * HOURS, (since) => [400 + (since * 2 * GB) / HOURS, 300])
+  expect(again.length).toBeGreaterThan(20)
+  expect(Math.max(...again.map((a) => a.own))).toBeLessThan(1600)
 })
 it('does nothing while enough is free, or when loading again gives back less than that', () => {
-  const grown = (free: number) => run(HOURS, 2 * GB, (since) => [since < 120 ? 400 : 1400, free])
+  const grown = (free: number) => run(HOURS, (since) => [since < 120 ? 400 : 1400, free])
   expect(grown(2 * GB)).toEqual([])
   expect(grown(1001)).toEqual([])
-  expect(grown(1000)).toHaveLength(1)
-})
-it('acts also when the person keeps a large share free that no window can give back', () => {
-  for (const keep of [2.4, 4.8, 12, 32].map((gb) => gb * GB)) {
-    const again = run(1500, keep, (since) => [
-      since < 120 ? 500 : Math.min(4300, 500 + since * 3),
-      Math.max(22, 4000 - since * 3)
-    ])
-    expect(again[0]?.own).toBeLessThan(2600)
-  }
+  expect(grown(700)).toEqual([])
+  expect(grown(699)).toHaveLength(1)
 })
 it('is not in a circle: a window that is as large again stays, until it doubles that', () => {
   const size = (since: number, now: number): [number, number] => [
     since < 120 ? 400 : now < 5 * HOURS ? 2000 : 4100,
     500
   ]
-  expect(run(10 * HOURS, GB, size).map((a) => a.own)).toEqual([2000, 4100])
+  expect(run(10 * HOURS, size).map((a) => a.own)).toEqual([2000, 4100])
 })
 it('begins anew after a window that ended by itself: that one did grow', () => {
   const rule = memoryRule()
   const look = (own: number, now: number) =>
-    loads(rule, { own, free: 500, keep: GB, least: GB, now: now * 1000 })
+    loads(rule, { own: own * GB, free: 500 * GB, now: now * 1000 })
   look(400, 0)
   expect(look(2000, 65)).toBe(true)
   rule.opened()
@@ -182,10 +166,10 @@ async function opened() {
 it('asks the window at the last moment: a dialog opened just now holds it, until it is urgent', async () => {
   const { window, short } = await opened()
   window.holds = 1
-  expect(await short(900)).toBe(0)
+  expect(await short(600)).toBe(0)
   await vi.advanceTimersByTimeAsync(5000)
   expect(window.ended).toBe(0)
-  memory.free = 400
+  memory.free = 300
   await vi.advanceTimersByTimeAsync(5000)
   expect(window.ended).toBe(1)
 })
@@ -219,22 +203,21 @@ it('measures again when the answer came late', async () => {
   expect(window.ended).toBe(0)
   // The next question, and that one is still true when it is answered.
   window.slow = 0
-  memory.free = 400
+  memory.free = 300
   await vi.advanceTimersByTimeAsync(5000)
   expect(window.ended).toBe(1)
 })
-it('is not urgent while the person only keeps much free', () => {
+it('uses 700 MB and 350 MB as strict boundaries', () => {
   const look = (free: number) => {
     const rule = memoryRule()
-    const at = { free, keep: 6 * GB, least: GB }
-    rule.look({ ...at, own: 400, now: 0 })
-    return rule.look({ ...at, own: 3000, now: 65_000 })
+    rule.look({ free: free * GB, own: 400 * GB, now: 0 })
+    return rule.look({ free: free * GB, own: 3000 * GB, now: 65_000 })
   }
-  expect([look(2000), look(500)]).toEqual(['short', 'urgent'])
+  expect([look(700), look(699), look(350), look(349)]).toEqual([false, 'short', 'short', 'urgent'])
 })
 it('ends a window nobody is busy in, once', async () => {
   const { window, short } = await opened()
-  expect(await short(900)).toBe(1)
+  expect(await short(600)).toBe(1)
   await vi.advanceTimersByTimeAsync(60_000)
   expect(window.ended).toBe(1)
 })

@@ -63,16 +63,19 @@ function row(board: Board, n: Chat, item?: string) {
   const stopped = n.closing || n.reloading ? undefined : stoppedEarly(n)
   const unfinished = finishStatus(board, n)
   const unanswered = n.checklistInbox?.pending.length ? unfinished : undefined
+  const line =
+    n.startWait ?? n.reloading ?? stopped ?? unfinished ?? stepWords(n)?.line ?? statusText(n)
   return {
     bg: n.background,
     ...n,
     item,
     stopped,
-    waitsFor: unanswered ?? waits?.why ?? unfinished,
-    waits: unanswered ?? waits?.short ?? (unfinished && 'Unfinished tasks'),
-    line: n.reloading
-      ? 'Reloading'
-      : (stopped ?? unfinished ?? stepWords(n)?.line ?? statusText(n)),
+    waitsFor: n.keeper?.state === 'waiting' ? waits?.why : (unanswered ?? waits?.why ?? unfinished),
+    waits:
+      n.keeper?.state === 'waiting'
+        ? waits?.short
+        : (unanswered ?? waits?.short ?? (unfinished && 'Unfinished tasks')),
+    line: n.keeper?.state === 'running' && !n.keeper.checked ? `${line} · not checked` : line,
     state:
       n.closing || n.reloading
         ? 'Working'

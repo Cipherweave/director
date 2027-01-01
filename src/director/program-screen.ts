@@ -17,6 +17,8 @@ const GONE = 5000
 /** After that a command that left no trace is asked about, and so long Claude is given to answer. */
 const SILENT = 20000
 const CALM = 3000
+/** So long after the first doubt a message may still be confirmed before it counts as failed. */
+const UNPROVEN = 30000
 
 export function programScreen(
   initial: string,
@@ -107,6 +109,26 @@ export function programScreen(
   /** Typed in Terminal since the last Enter there, and what was drawn before the last key. */
   let keys = ''
   let keyed: number | undefined
+  /** A message without its hook so far. It counts as failed only if nothing confirms it in time. */
+  let unproven: ReturnType<typeof setTimeout> | undefined
+  function noTurn() {
+    clearTimeout(unproven)
+    unproven = undefined
+    critical('message failed', 'program-screen', undefined, false, { agent, reason: 'no turn' })
+  }
+  function proven() {
+    if (!outbound.active()) {
+      clearTimeout(unproven)
+      unproven = undefined
+    }
+  }
+  /** It is given back or gone, and no hook said that it went in. */
+  function lost(how: 'once' | 'again') {
+    if (unproven) {
+      noTurn()
+    }
+    receive({ lost: how })
+  }
   function told(next: 'sending' | 'unsent', reason: string, touched?: boolean) {
     // Typing changes nothing about a turn at work or an open question.
     if (question || (next === 'sending' && working)) {
@@ -127,7 +149,12 @@ export function programScreen(
         const fixed = Object.hasOwn(category, reason)
           ? category[reason as keyof typeof category]
           : 'box'
-        critical('message failed', 'program-screen', undefined, false, { agent, reason: fixed })
+        if (fixed === 'no turn') {
+          // A slow program takes it a moment later: Enter is tried again all the same.
+          unproven ??= setTimeout(noTurn, UNPROVEN)
+        } else {
+          critical('message failed', 'program-screen', undefined, false, { agent, reason: fixed })
+        }
       }
       still.watch(true)
     }
@@ -313,7 +340,7 @@ export function programScreen(
     } else if (f.gone && !command) {
       // Enter was pressed on it and it left the box, but no hook said so: nobody knows.
       outbound.clear()
-      receive({ lost: f.sent ? 'again' : 'once' })
+      lost(f.sent ? 'again' : 'once')
     }
   }
   function enterAgain() {
@@ -406,13 +433,14 @@ export function programScreen(
       if (found === 'went in' || (found === 'typed text gone' && lit)) {
         lit = false
         outbound.clear()
+        proven()
         receive({ local: true })
       } else if (found === 'typed text gone') {
         // After our Enter it may have gone in, and is only said: typed again it could arrive twice.
         const twice = again || !!outbound.failed()?.sent
         outbound.clear()
         fresh()
-        receive({ lost: twice ? 'again' : 'once' })
+        lost(twice ? 'again' : 'once')
         again = true
       } else if (local) {
         receive({ local: true })
@@ -587,6 +615,7 @@ export function programScreen(
     if (question && name === 'UserPromptSubmit' && 'receipt' in outbound && outbound.active()) {
       // It stood in the box as the question opened: it went in, and the question is still open.
       outbound.receipt(prompt)
+      proven()
       return
     }
     if (name === 'SessionStart' && agent === 'codex' && outbound.active()) {
@@ -613,6 +642,7 @@ export function programScreen(
       } else {
         outbound.clear()
       }
+      proven()
       // A turn that something else began says nothing of a command.
       const line = bare(command?.line ?? '')
       if (prompt === undefined || (line && bare(prompt).includes(line))) {
@@ -714,6 +744,7 @@ export function programScreen(
     },
     check,
     /** The program is made only now: it has its time from here. With `ms`: it is not made yet. */
+    waiting: () => clearTimeout(opening),
     launched(ms?: number) {
       if (!closed) {
         clearTimeout(opening)
@@ -835,6 +866,7 @@ export function programScreen(
       still.stop()
       closed = true
       fresh()
+      clearTimeout(unproven)
       outbound.clear()
       clearTimeout(settle)
       clearTimeout(stale)

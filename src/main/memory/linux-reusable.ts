@@ -31,22 +31,6 @@ export function parseLinuxMemory(raw: string) {
     cache: get('Buffers') + get('Cached') - get('Shmem') + get('SReclaimable')
   })
 }
-export function reusable(ram?: LinuxMemory) {
-  if (!ram || (ram.unused == null && ram.cache == null)) {
-    return
-  }
-  return Math.min(ram.free, (ram.unused ?? 0) + (ram.cache ?? 0))
-}
-let guest: { at: number; ram: LinuxMemory } | undefined
-export function receiveUbuntu(raw: LinuxMemory, at = Date.now()) {
-  const ram = linuxRam(raw)
-  if (ram) {
-    guest = { at, ram }
-  }
-}
-export const ubuntuMemory = (at = Date.now()) =>
-  guest && at - guest.at < 30000 ? guest.ram : undefined
-
 export const heldOf = (ram: { free: number }, unused: unknown) =>
   amount(unused) ? Math.max(0, ram.free - unused) : 0
 

@@ -35,7 +35,8 @@ export type AgentNode = {
   /** Why it ended before its work was finished, in words. */
   stopped?: string
   /** Its own heavy step (a build, a test) that goes on, or waits for memory, without it, and since when it waits. */
-  step?: { name: string; waiting: boolean; since?: number }
+  step?: { name: string; waiting: boolean; since?: number; wait?: string }
+  startWait?: string
   /** Queued, or resting by the app: what it waits for, in words. */
   waitsFor?: string
   /** The same in two or three words, for the row. With it the row's dot is empty: it does not work. */

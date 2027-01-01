@@ -131,15 +131,31 @@ export function stepWords(
   }
   const { name, waiting } = n.step
   return waiting
-    ? { state: 'Queued', line: `Waits for free memory: ${name}`, mark: 'idle' as const }
+    ? {
+        state: 'Queued',
+        line: n.step.wait ? `${name}: ${n.step.wait}` : `Waits for free memory: ${name}`,
+        mark: 'idle' as const
+      }
     : { state: 'Test running', line: `Test running: ${name}`, mark: 'working' as const }
 }
 export const RESUME_CHAT = 'Resume chat?'
 
-/** The mark as it is drawn: a step that runs looks like work, an agent that only waits does not. */
-export const shownMark = (
-  n: Parameters<typeof stepWords>[0] & Pick<AgentNode, 'waits' | 'reloadAgain'>
-) => (n.waits && !n.reloadAgain ? 'idle' : stepWords(n)?.mark) ?? rowMark(n)
+type Shown = Parameters<typeof stepWords>[0] & Pick<AgentNode, 'waits' | 'reloadAgain'>
+/** Its turn is open, a message is on its way in, or its step runs on without it. */
+export const atWorkNow = (n: Parameters<typeof stepWords>[0]) =>
+  (stepWords(n)?.mark ?? rowMark(n)) === 'working'
+
+/**
+ * The mark as it is drawn. Whoever works looks like work, whatever it waits for beside it: an empty
+ * ring reads as an agent that is gone. With a message on its way in, one that waits has no turn yet.
+ */
+export const shownMark = (n: Shown): RowMark =>
+  n.waits && !n.reloadAgain && !atWorkNow({ ...n, outgoing: undefined })
+    ? 'idle'
+    : (stepWords(n)?.mark ?? rowMark(n))
+
+/** What it waits for, on its row: only while it rests. At work the row says for how long. */
+export const waitWords = (n: Shown) => (shownMark(n) === 'working' ? undefined : n.waits)
 
 /** What an item's mark means, in words: for the note that opens on it and for screen readers. */
 export function itemWords(
@@ -168,10 +184,13 @@ export function itemWords(
       doing: item.waits
         ? `${item.asksOnly ? 'Asks' : 'Waiting'}: ${item.waits}`
         : 'Being worked on',
-      confirm: `Installed, ${item.checker ?? 'owner'} confirms with proof`,
+      confirm: `${item.installedIn ? `Version ${item.installedIn} is live` : 'Installed'}, ${item.checker ?? 'its manager'} looks at it next`,
       asks: askWords(item),
       ready: `Built${item.builtIn ? ` in ${item.builtIn}` : ''}, last check missing`,
-      update: `In the next update${item.release && item.release !== 'next' ? ` (${item.release})` : ''}`,
+      update:
+        item.release && item.release !== 'next'
+          ? `Waits for version ${item.release}`
+          : 'Waits for the next version',
       done: 'Done'
     }[mark]
   }
@@ -198,7 +217,7 @@ export function itemCounts(marks: ItemMark[]) {
       ['asks', 'for you'],
       ['ready', 'last check'],
       ['confirm', 'to confirm'],
-      ['update', 'in the next update'],
+      ['update', 'waiting for a version'],
       ['doing', 'working'],
       ['failed', 'failed'],
       ['started', 'nobody on it'],

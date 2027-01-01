@@ -1,8 +1,6 @@
 // Every ten seconds, for all open projects together: what runs and what it uses. It never stops
 // an agent, wakes none, removes no work and decides nothing.
-import { teamOf } from './preferences'
-import { keepMemory } from '../shared/agent-map/resources'
-import { measure, rooms } from './usage'
+import { measure, quotaPreference } from './usage'
 import type { sessions } from './sessions'
 import type { View } from './shared'
 
@@ -15,14 +13,17 @@ export function teamWatch(entries: () => Entry[]) {
   async function look() {
     const list = [...entries()]
     const settings = list[0]?.view.settings
-    rooms.rules = { keep: teamOf(settings).keep }
-    keepMemory(settings?.memoryFree)
+    quotaPreference(settings)
     if (!list.some((e) => e.host.clients.size)) {
       return
     }
-    await measure()
+    const { agents } = await measure()
+    const byId = new Map(
+      agents.filter((agent) => agent.id && agent.measured).map((agent) => [agent.id, agent])
+    )
     for (const n of list.flatMap((e) => e.view.board.nodes)) {
-      n.run = rooms.runs.get(n.id)
+      const reading = byId.get(n.id)
+      n.run = reading && { memory: reading.memory }
     }
   }
 

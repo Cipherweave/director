@@ -16,7 +16,9 @@ vi.mock('./tab-files', async (original) => ({
   observeAgents: () => {},
   executeForTab: () => {}
 }))
-vi.mock('./controller', () => ({ controller: (view: View) => ({ view, stop }) }))
+vi.mock('./controller', () => ({
+  controller: (view: View) => ({ view, stop, host: { steppedBy: () => undefined } })
+}))
 vi.mock('./quota', () => ({ automaticLimits: () => ({ stop: release }) }))
 vi.mock('./setup-tab', () => ({ setupTabs: () => ({}) }))
 vi.mock(import('./setup'), async (original) => ({

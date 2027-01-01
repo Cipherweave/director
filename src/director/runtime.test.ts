@@ -50,3 +50,26 @@ it('passes the two continuation flags through WSLENV only for a Claude resume', 
   }
   expect(spawnProcess).toHaveBeenCalledTimes(4)
 })
+
+it('gives the Ubuntu owner the explicit admission option before the mode', async () => {
+  vi.stubGlobal('process', Object.create(process, { platform: { value: 'win32' } }))
+  vi.stubEnv('DIRECTOR_PACKAGED', '1')
+  vi.stubEnv('LOCALAPPDATA', '/demo/appdata')
+  vi.stubEnv('SystemRoot', '/demo/windows')
+  const { launchProgram } = await import('./runtime')
+  const starts = [
+    ['--manual', 'interactive'],
+    ['--start-anyway', 'session']
+  ] as const
+  for (const [option, mode] of starts) {
+    launchProgram('/demo/project', 'codex', [], mode, undefined, false, false, option)
+    const spec = spawnProcess.mock.lastCall![0]
+    expect(spec.args.slice(spec.args.indexOf('--host'), spec.args.indexOf('--host') + 5)).toEqual([
+      '--host',
+      option,
+      mode,
+      'guest',
+      'codex'
+    ])
+  }
+})

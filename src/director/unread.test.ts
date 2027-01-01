@@ -1,7 +1,7 @@
 import { mkdtempSync, writeFileSync, appendFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it, vi } from 'vitest'
 import { commandIn, lengthOf, rowOf, rowsFrom, stillUnread, unreadIn } from './unread'
 
 const dir = mkdtempSync(join(tmpdir(), 'unread-'))
@@ -102,11 +102,13 @@ describe('a message Claude took in while it worked', () => {
     setTimeout(() => appendFileSync(path, `${user('one')}\n${said('Done.')}\n`), 150)
     expect(await stillUnread(() => rowsFrom(path, 0), taken('one'), 'Done.')).toEqual([])
     writeFileSync(path, `${queued('enqueue', 'one')}\n${said('Done.')}\n`)
-    const start = Date.now()
-    expect(await stillUnread(() => rowsFrom(path, 0), taken('one'), 'Done.')).toHaveLength(1)
+    const read = vi.fn(() => rowsFrom(path, 0))
+    expect(await stillUnread(read, taken('one'), 'Done.')).toHaveLength(1)
+    expect(read).toHaveBeenCalledTimes(1)
     // Queued while the last words were already written.
     writeFileSync(path, `${said('Done.')}\n${queued('enqueue', 'one')}\n`)
-    expect(await stillUnread(() => rowsFrom(path, 0), taken('one'), 'Done.')).toHaveLength(1)
-    expect(Date.now() - start).toBeLessThan(90)
+    read.mockClear()
+    expect(await stillUnread(read, taken('one'), 'Done.')).toHaveLength(1)
+    expect(read).toHaveBeenCalledTimes(1)
   })
 })

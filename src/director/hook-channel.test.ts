@@ -1,6 +1,6 @@
 // The hooks only look. Claude runs them beside its work, so they may arrive in any order.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { register, SETTLES, signal } from './hook-channel'
+import { register, SETTLES, signal, tellsStep } from './hook-channel'
 
 const session = '12345678-1234-1234-1234-123456789012'
 beforeEach(() => void vi.useFakeTimers())
@@ -61,4 +61,18 @@ it('a broken event is left out, and those around it are read', async () => {
   await vi.advanceTimersByTimeAsync(SETTLES)
   expect(seen).toEqual(['a', 'Stop'])
   off()
+})
+
+it('takes a prompt of Claude once, though two hooks of a manager name it', () => {
+  const claude = JSON.stringify({ session_id: session, hook_event_name: 'UserPromptSubmit' })
+  const codex = JSON.stringify({ hook_event_name: 'UserPromptSubmit', turn_id: '1' })
+  expect([undefined, 'display', 'rows', 'finish'].map((mode) => tellsStep(claude, mode))).toEqual([
+    true,
+    true,
+    false,
+    false
+  ])
+  // Codex has the one hook, which asks as well.
+  expect(['rows', 'finish'].map((mode) => tellsStep(codex, mode))).toEqual([true, true])
+  expect(tellsStep('{', 'rows')).toBe(false)
 })

@@ -72,7 +72,7 @@ export function controller(
       }
       case 'attachChat':
         await host.preflight()
-        await attachChat(view, host.launch, c.name, c.text, c.force)
+        await attachChat(view, host.launch, c.name, c.text)
         break
       case 'remove':
         // The map asked already when it was working.
@@ -167,7 +167,6 @@ export function controller(
         if (
           text &&
           c.action === 'start' &&
-          !view.blocked &&
           !view.launchError &&
           view.draft &&
           view.board.nodes.length
@@ -200,6 +199,11 @@ export function controller(
         }
         throw new Error('Image unavailable.')
       }
+      case 'startAnyway':
+        if (n && n.id === view.selected && n.manualStart && n.keeper?.state === 'waiting') {
+          await host.startAnyway(n)
+        }
+        break
       case 'retryTerminal': {
         const stalled = () =>
           n?.screen &&
@@ -240,9 +244,9 @@ export function controller(
         if (n && (text || c.files?.length)) {
           if (!n.parent && view.draft && !host.active(n.id)) {
             await jobs.prepare(c)
-            if (view.blocked || view.launchError) {
+            if (view.launchError) {
               update()
-              throw new Error(view.launchError ?? view.blocked)
+              throw new Error(view.launchError)
             }
           }
           try {
@@ -312,6 +316,7 @@ export function controller(
         return jobs.approve(c)
       case 'continue': {
         if (n && canContinue(n) && (await lookAgain(view, n, host.preflight, update))) {
+          n.manualStart = true
           wake([n], host, update)
         }
         return

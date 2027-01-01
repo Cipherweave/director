@@ -1,5 +1,4 @@
 import { Picker, modelRows } from './Picker'
-import { missingReading } from './shared'
 import { useEffect, useState } from 'react'
 import { learnModels } from '../shared/agent-map/newest-model'
 import { Input } from '@/components/ui/input'
@@ -68,33 +67,6 @@ export function Models({ picker }: { picker: ReturnType<typeof useModels> }) {
         />
       )}
       {picker.error && <small role="alert">{picker.error}</small>}
-    </div>
-  )
-}
-
-export function overrideAllowed(reason: string) {
-  return !!reason && reason !== missingReading && !reason.startsWith('Waiting')
-}
-export function CapacityNotice({
-  reason,
-  allow,
-  approve
-}: {
-  reason: string
-  allow: boolean
-  approve: (x: boolean) => void
-}) {
-  if (!reason) {
-    return null
-  }
-  return (
-    <div className="capacity-warning" role="status">
-      {reason}
-      {overrideAllowed(reason) && (
-        <button type="button" aria-pressed={allow} onClick={() => approve(!allow)}>
-          Start anyway
-        </button>
-      )}
     </div>
   )
 }

@@ -141,8 +141,7 @@ export function splitShares(
     notes.push(
       `${options.missed} ${options.missed === 1 ? 'agent could' : 'agents could'} not be measured.`
     )
-  if (options.missedSteps)
-    notes.push('Some Ubuntu tests or builds could not be measured separately.')
+  if (options.missedSteps) notes.push('Some tests or builds could not be measured separately.')
   if (guestFactor < 1 && vmBudget > 0)
     notes.push(
       'Ubuntu agent shares were reduced in proportion to fit the amount the host measured.'

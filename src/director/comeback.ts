@@ -1,20 +1,16 @@
 // Opening the app brings agents back with their own chats. After a build change Claude can continue
 // interrupted work by itself, and Codex is told that it was cut off (fact-line.ts). What the person paused stays paused except for each tab’s Director.
 import { existsSync } from 'node:fs'
-import { capacityNow } from './capacity'
+import { diskReason } from './capacity'
 import { discover, guest } from './runtime'
 import { critical, recorder } from './signals'
 import { buildStamp, paused, updatedNote, wake, type Host } from './resume'
 import type { Chat, View } from './shared'
 
 export const OPENING = 'Opening'
-export const ROOM = 'Waiting for free'
 /** The next one starts when this one stands at its prompt, or after this long. */
 const EACH = 6000
 const BETWEEN = 700
-const LOOK = 5000
-/** No reading of the computer comes: it is opened all the same. */
-const BLIND = 20000
 /** A cold Ubuntu or a computer that just started answers late. */
 const SLOW = 20000
 
@@ -84,7 +80,7 @@ export async function lookAgain(
   const why =
     obstacle(view, n.agent) ??
     (await preflight().then(
-      () => undefined,
+      () => diskReason(n.folder || view.folder),
       (err: Error) => err.message
     ))
   if (why) {
@@ -108,40 +104,23 @@ export function inOrder(tabs: Tab[], shown?: View): Entry[] {
     .flatMap((tab) =>
       tab.view.board.nodes.filter((n) => n.coming === 'waits').map((n) => ({ tab, n }))
     )
-    .sort((a, b) => rank(a) - rank(b))
+    .sort(
+      (a, b) => Number(b.tab.view === shown) - Number(a.tab.view === shown) || rank(a) - rank(b)
+    )
 }
 
 export function comeback(
   update: () => void,
   shown: () => View | undefined,
   over: () => boolean = () => false,
-  clock = real,
-  room: () => Promise<string> = capacityNow
+  clock = real
 ) {
   let line: Promise<unknown> = Promise.resolve()
-  async function space({ tab, n }: Entry) {
-    const from = clock.now()
-    while (!tab.view.settings?.force && waits(tab.view, n) && !over()) {
-      const why = await room()
-      if (!why || (why === 'reading' && clock.now() - from >= BLIND)) {
-        return
-      }
-      const next = why === 'reading' ? OPENING : `${ROOM} ${why}`
-      if (n.line !== next) {
-        n.line = next
-        update()
-      }
-      await clock.wait(LOOK)
-    }
-  }
   async function bring(tabs: Tab[], updated: boolean) {
     const ready = new Map<Tab, string>()
     let count = 0
     for (const entry of inOrder(tabs, shown())) {
       const { tab, n } = entry
-      if (tab.view !== shown() || n !== tab.view.board.nodes[0]) {
-        await space(entry)
-      }
       if (over()) {
         return count
       }
@@ -158,7 +137,11 @@ export function comeback(
       if (over() || !waits(tab.view, n)) {
         continue
       }
-      const why = obstacle(tab.view, n.agent) ?? ready.get(tab)
+      const why =
+        obstacle(tab.view, n.agent) ||
+        ready.get(tab) ||
+        (await diskReason(n.folder || tab.view.folder))
+      if (over() || !waits(tab.view, n)) continue
       if (why) {
         critical(updated ? 'update recovery failed' : 'chat resume', 'comeback')
         failed(n, why)

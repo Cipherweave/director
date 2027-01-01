@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('director', {
   command: (c: Command) => ipcRenderer.invoke('director', c),
   fault: (kind: 'window error' | 'window rejection') =>
     ipcRenderer.send('director-window-fault', kind),
+  keep: () => ipcRenderer.send('director-window-keep'),
   output: (cb: (id: string, text: string, start?: TerminalStart) => void) => {
     const listener = (_: unknown, id: string, text: string, start?: TerminalStart) =>
       cb(id, text, start)

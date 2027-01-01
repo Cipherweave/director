@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { jobList, jobRows, meminfo, reportJob, ubuntuMemory } from './map-computer'
+import {
+  jobList,
+  jobRows,
+  meminfo,
+  reportJob,
+  ubuntuMemory,
+  withKeeperMemory
+} from './map-computer'
 import { heldInAll } from './linux-reusable'
 import { windowsCounters, windowsReading } from './windows-counters'
 
@@ -133,5 +140,34 @@ describe('counter worker restarts', () => {
     const { retryDelay } = await import('./map-computer')
     expect([0, 1, 2, 3].map(retryDelay)).toEqual([3000, 6000, 12000, 24000])
     expect(retryDelay(50)).toBeLessThanOrEqual(300000)
+  })
+})
+
+it('uses a keeper memory pair as a unit and falls back to the app reading', () => {
+  const c = { at: 1, memory: { free: 80, total: 100 }, agents: [], limits: [] }
+  const list = { at: 2, rows: [], free: { memory: 30 }, total: { memory: 50 } }
+  expect(withKeeperMemory(c, list).memory).toEqual({ free: 30, total: 50 })
+  expect(withKeeperMemory(c, { ...list, total: {} }).memory).toEqual(c.memory)
+  expect(withKeeperMemory(c)).toBe(c)
+})
+
+it('keeps Windows physical and Ubuntu memory separate from Windows commit', () => {
+  const c = {
+    at: 1,
+    memory: { free: 80, total: 100 },
+    windows: { free: 80, total: 100 },
+    wsl: { free: 40, total: 80, cache: 12 },
+    agents: [],
+    limits: []
+  }
+  const list = {
+    at: 2,
+    rows: [],
+    free: { 'windows memory': 40, 'windows promise': 1, memory: 20 },
+    total: { 'windows memory': 100, 'windows promise': 200, memory: 80 }
+  }
+  expect(withKeeperMemory(c, list)).toMatchObject({
+    windows: { free: 40, total: 100 },
+    wsl: { free: 20, total: 80, cache: 12 }
   })
 })

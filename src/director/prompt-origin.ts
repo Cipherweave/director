@@ -38,10 +38,12 @@ export function writerOf(tail: string, prompt: string, since: number) {
   }
 }
 
+export const wordsOf = ({ words, text }: NonNullable<Chat['outgoing']>) => words ?? text
+
 /** What the app typed for this agent, and nothing else. */
-function ours({ outgoing: o }: Chat, { prompt, prompt_omitted: long }: Hook) {
+export function typedByUs({ outgoing: o }: Chat, { prompt, prompt_omitted: long }: Hook) {
   if (o && prompt === undefined) {
-    return !long || (o.words ?? o.text).length > LONG
+    return !long || wordsOf(o).length > LONG
   }
   return !!o && isTyped(prompt!, o)
 }
@@ -108,7 +110,7 @@ export function promptOrigin(
     async heard(f: Hook, entered = () => true, another = false) {
       await settle()
       const { prompt } = f
-      const mine = node.agent !== 'claude' || (entered() && ours(node, f))
+      const mine = node.agent !== 'claude' || (entered() && typedByUs(node, f))
       const o = mine ? node.outgoing : undefined
       // Claude's own queue showed them before this hook came: they stand in Chat already.
       const late = node.unread?.find((u) => u.early && isTyped(prompt ?? '', u))

@@ -105,11 +105,17 @@ export const holdingText = ({ helpers, step }: ReturnType<typeof holding>) =>
     : `${step.name} is still ${step.waiting ? 'waiting for memory' : 'running'}`
 
 export function unsafe(n: Chat) {
+  // Terminal counts include idle servers and hooks. Its active jobs are tracked by workingHelpers.
   return (
-    // Terminal counts include idle servers and hooks. Its active jobs are tracked by workingHelpers.
     (!n.interactive && (n.tasks ?? 0) > 0) ||
     !['Idle', 'Done'].includes(n.state) ||
     (n.interactive && !n.ready) ||
+    onTheWay(n)
+  )
+}
+/** Something is on its way in or out, whether it works or rests: closing the chat now would lose it. */
+export function onTheWay(n: Chat) {
+  return (
     n.pending ||
     n.question ||
     n.first ||

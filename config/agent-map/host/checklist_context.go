@@ -7,7 +7,8 @@ import (
 	"time"
 )
 
-const rowsWait = 100 * time.Millisecond
+// The answer takes a quarter of a second with a long list and Windows on the way; nobody waits longer than this.
+const rowsWait = 1500 * time.Millisecond
 const finishWait = 10 * time.Second
 
 func handFinish() {

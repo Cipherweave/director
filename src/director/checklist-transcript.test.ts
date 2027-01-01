@@ -87,6 +87,9 @@ it('reads new Claude transcript records before the next tool reply and saves the
     const manager = restored.nodes[1]
     restored.nodes[0].address = d.address
     await readChecklistMessages(restored, manager, dir, hook('Stop'), at + 3)
+    manager.state = 'Working'
+    expect(finishStatus(restored, manager)).toBeUndefined()
+    manager.state = 'Idle'
     expect(finishStatus(restored, manager)).toBe('2 messages without a row')
     expect(finishHook(restored, manager, hook('Stop'), at + 3)).toBeUndefined()
     await appendFile(path, fromDirector('Look at the lock', at + 4))

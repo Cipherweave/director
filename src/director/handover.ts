@@ -1,3 +1,4 @@
+import { waitingText } from '../shared/agent-map/keeper'
 import { critical } from './signals'
 import { candidateStart, replacement } from './handover-start'
 import { fact } from './fact-line'
@@ -143,6 +144,16 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         if (!active()) {
           return
         }
+        if (e.keeper) {
+          candidate.keeper = e.keeper
+          clearTimeout(timer)
+          n.reloading = waitingText(e.keeper) || 'Checking the handover'
+          if (e.keeper.state !== 'waiting') {
+            timer = setTimeout(() => cancel('The new chat did not answer.'), ANSWER_MS)
+          }
+          update()
+          return
+        }
         // Its screen may still show the finished turn for a moment: only new words mean new work.
         if (failed(e) || (verified && (e.user || e.woken))) {
           // What the program itself asks before it starts, such as whether it may trust this folder.
@@ -238,6 +249,8 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
           tasks: candidate.tasks,
           callers: callerMark(fresh.token),
           step: undefined,
+          keeper: candidate.keeper,
+          manualStart: undefined,
           swapped: Date.now(),
           reloading: undefined,
           reloadAgain: undefined,

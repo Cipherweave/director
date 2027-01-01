@@ -218,9 +218,7 @@ describe('environment names', () => {
       'guest_paths_linux.go Unsetenv "WSLENV"',
       'guest_paths_linux.go Unsetenv k',
       'guest_paths_linux.go Unsetenv key',
-      'heavy.go Setenv turnMark',
       // Mac: Director's own queue marker, only cleared.
-      'heavy_darwin.go Unsetenv ownerMark',
       'host_windows.go Unsetenv "DIRECTOR_NATIVE_CHECK"',
       'relay_linux.go Setenv "DIRECTOR_RELAY"',
       'relay_linux.go Unsetenv "DIRECTOR_HOOK_RELAY"',
@@ -305,7 +303,7 @@ describe('the Mac part', () => {
 
 it('adds the waited checklist and Stop hooks to Claude managers in both launch modes', () => {
   const expected = {
-    hooks: [{ type: 'command', command: `${RUN} rows`, timeout: 1 }]
+    hooks: [{ type: 'command', command: `${RUN} rows`, timeout: 3 }]
   }
   for (const kept of [true, false]) {
     const node = { ...chat('claude', 1), id: 'manager', parent: 'director', kept }

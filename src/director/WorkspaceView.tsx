@@ -22,7 +22,7 @@ import { Strip } from './Strip'
 import { boardScripts, mapBoard } from './board'
 import { useUnsent } from './unsent'
 import { contextMenu } from './Copy'
-import { missingReading, type View } from './shared'
+import { type View } from './shared'
 import { RemoteState, RemoteDelay, notSeen } from './Remote'
 
 export function Workspace({ view, about }: { view: View; about: () => void }) {
@@ -41,14 +41,7 @@ export function Workspace({ view, about }: { view: View; about: () => void }) {
   const tabs = view.tabs ?? []
   const active = tabs.find((t) => t.id === view.active)
   const term = active?.terminal
-  const [reason, capacity] = useState('Waiting for a memory reading before starting another agent.')
-  useEffect(() => {
-    const timer = setTimeout(
-      () => capacity((reason) => (reason.startsWith('Waiting') ? missingReading : reason)),
-      3000
-    )
-    return () => clearTimeout(timer)
-  }, [])
+  const [reason, capacity] = useState('')
   const { unsent, keep } = useUnsent()
   const [small, toggle] = useState(true)
   const [listing, list] = useState(false)

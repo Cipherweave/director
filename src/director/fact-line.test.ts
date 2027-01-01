@@ -2,7 +2,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
 import { phoneView } from './phone-view'
-import { rooms } from './room-state'
 import type { Chat } from './shared'
 
 const LINE =
@@ -14,14 +13,13 @@ beforeEach(() => {
   Object.assign(fake, { starts: [], asked: [], helper: '', have: ['claude', 'codex'] })
 })
 afterEach(() => {
-  rooms.reading(Date.now() + 3600000, [])
   vi.useRealTimers()
 })
 
 const codex = (extra: Partial<Chat> = {}) => ({ agent: 'codex', ...extra }) as Partial<Chat>
 async function open(nodes: Chat[], before?: string) {
   const view = reopened(nodes)
-  const { done, tabs } = await start([view], undefined, before)
+  const { done, tabs } = await start([view], before)
   await vi.advanceTimersByTimeAsync(90000)
   await done
   for (const n of view.board.nodes) {
@@ -96,7 +94,7 @@ it('says so in the chat when it could not be sent', async () => {
     node('Director', null),
     node('Garden', 'Director', codex({ state: 'Working' }))
   ])
-  const { done } = await start([view], undefined, 'old')
+  const { done } = await start([view], 'old')
   await vi.advanceTimersByTimeAsync(90000)
   await done
   const n = by(view, 'Garden')

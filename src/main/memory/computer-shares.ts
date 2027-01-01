@@ -4,16 +4,10 @@ import os from 'node:os'
 import { performance } from 'node:perf_hooks'
 import type { AgentNode } from '../../shared/agent-map/types'
 import type { Metric } from '../../shared/agent-map/shares'
+import { ownedSteps } from './heavy-steps'
 import { percent } from '../../shared/agent-map/resources'
 import { agentRegistrationMark, listAgentProcessRoots } from './agent-process-registry'
-import {
-  lastComputer,
-  meminfo,
-  readWindowsShares,
-  shareHeavy,
-  shareJob,
-  ubuntuJob
-} from './map-computer'
+import { lastComputer, meminfo, readWindowsShares, shareJob, ubuntuJob } from './map-computer'
 import { readUnixShares } from './unix-shares'
 import {
   add,
@@ -214,17 +208,10 @@ export async function computerShares(
         if ((native && !report) || !reading.rows.some((row) => row.pid === pid)) missed++
       }
     }
-    for (const step of shareHeavy(at)) {
-      const node = board.find((n) => step.owner && n.callers?.includes(step.owner))
-      if (!node || step.waiting) continue
-      const owner = boardOwner(node.id, board)
-      if (!step.ubuntu || !hostWindows) roots.set(step.pid, owner)
-      else if (metric === 'memory' && step.memory && reading.ubuntu) {
-        guestRows.set(step.pid, { owner, value: step.memory })
-      } else {
-        missedSteps++
-      }
-    }
+    // The keeper supplies group totals but no PID for matching process readings.
+    missedSteps = ownedSteps().filter(
+      (step) => !step.waiting && board.some((n) => n.callers?.includes(step.owner))
+    ).length
     for (const [pid, { owner, value }] of guestRows) add(guest, guestRoots.get(pid) ?? owner, value)
   }
   return splitShares(metric, reading, {

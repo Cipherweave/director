@@ -69,10 +69,12 @@ export function phoneView(view: View, open?: string): PhoneView {
       if (above === parent && depth < 16) {
         const waits = waitsFor(board, n)
         const mark = shownMark({ ...n, waits: waits?.short })
-        const line = (waits?.why ?? finishStatus(board, n) ?? stepWords(n)?.line ?? n.line).slice(
-          0,
-          200
-        )
+        const line = (
+          (mark === 'working' ? undefined : waits?.why) ??
+          finishStatus(board, n) ??
+          stepWords(n)?.line ??
+          n.line
+        ).slice(0, 200)
         team.push({ id: n.id, name: called(n), depth, model: modelLabel(n.model), mark, line })
         walk(n.id, depth + 1)
       }

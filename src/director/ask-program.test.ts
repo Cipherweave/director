@@ -34,14 +34,22 @@ beforeEach(() => {
 })
 
 it('a slow question in Ubuntu starts no program and leaves the main thread free', async () => {
-  const open = shell(() => new Promise((r) => setTimeout(() => r(answer(1, 'late')), 300)))
-  let ticks = 0
-  const timer = setInterval(() => ticks++, 10)
-  const r = await askProgram('/home/me', 'claude', ['-p', '/usage'], 1000, 'list', open)
-  clearInterval(timer)
+  let giveAnswer!: (value: ReturnType<typeof answer>) => void
+  const waiting = new Promise<ReturnType<typeof answer>>((resolve) => {
+    giveAnswer = resolve
+  })
+  const open = shell(() => waiting)
+  const received = vi.fn()
+  const asking = askProgram('/home/me', 'claude', ['-p', '/usage'], 1000, 'list', open).then(
+    received
+  )
+  await new Promise<void>((done) => setImmediate(done))
+  expect(received).not.toHaveBeenCalled()
+  expect(own.start).not.toHaveBeenCalled()
+  giveAnswer(answer(1, 'late'))
+  await asking
   // Also an answer with an error is the answer: it is not asked a second time.
-  expect(r.stdout).toBe('late')
-  expect(ticks).toBeGreaterThan(10)
+  expect(received.mock.calls[0]?.[0].stdout).toBe('late')
   expect(own.start).not.toHaveBeenCalled()
   expect(open.run.mock.calls[0]).toEqual([
     expect.stringContaining("'list' 'guest' 'claude' '-p' '/usage'"),
@@ -63,16 +71,30 @@ it('without the open shell, or for a Windows folder, the program is started as b
 })
 
 it('a whole answer is taken at once, however long the program takes to close', async () => {
-  own.start.mockImplementation(() => {
-    const [stdin, stdout, stderr] = [new PassThrough(), new PassThrough(), new PassThrough()]
-    const child = Object.assign(new EventEmitter(), { stdin, stdout, stderr, kill: () => true })
-    setImmediate(() => stdout.emit('data', '{"result":'))
-    setTimeout(() => stdout.emit('data', '"all"}'), 20)
-    return child
-  })
-  const began = Date.now()
-  const whole = (out: string) => out.endsWith('}')
-  const r = await askProgram('C:\\Users\\me', 'claude', [], 5000, 'list', undefined, whole)
-  expect(r.stdout).toBe('{"result":"all"}')
-  expect(Date.now() - began).toBeLessThan(2000)
+  vi.useFakeTimers()
+  try {
+    const stdout = new PassThrough()
+    const kill = vi.fn()
+    const child = Object.assign(new EventEmitter(), {
+      stdin: new PassThrough(),
+      stdout,
+      stderr: new PassThrough(),
+      kill
+    })
+    own.start.mockReturnValue(child)
+    const received = vi.fn()
+    const result = askProgram('C:\\Users\\me', 'claude', [], 5000, 'list', undefined, (out) =>
+      out.endsWith('}')
+    ).then(received)
+    stdout.emit('data', '{"result":')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(received).not.toHaveBeenCalled()
+    stdout.emit('data', '"all"}')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(received.mock.calls[0]?.[0].stdout).toBe('{"result":"all"}')
+    expect(kill).toHaveBeenCalled()
+    await result
+  } finally {
+    vi.useRealTimers()
+  }
 })

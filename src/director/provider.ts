@@ -1,3 +1,4 @@
+import { readKeeperTell } from '../shared/agent-map/keeper'
 import { sessionArgs, sessionHooks } from './session-hooks'
 import { lifetime } from './program-lifetime'
 import { claudeContext } from './claude-context'
@@ -9,7 +10,7 @@ import { claudeFrame } from './claude'
 import type { Frame, Event } from './frame'
 import { randomUUID } from 'node:crypto'
 import { createInterface } from 'node:readline'
-import { launchProgram, providerPath, portable, stopProgram } from './runtime'
+import { launchProgram, providerPath, stopProgram } from './runtime'
 import { jobRows, reportJob } from '../main/memory/map-computer'
 import { chatProcess } from '../main/memory/agent-process-registry'
 import { codexActivity } from './activity'
@@ -29,10 +30,21 @@ export function provider(
   initial: Stored[] = [],
   settings?: () => View['settings'],
   autoReview?: boolean,
-  continueTurn = false
+  continueTurn = false,
+  startAnyway = false
 ) {
   if (node.interactive) {
-    return program(folder, node, prompt, receive, resume, settings, autoReview, continueTurn)
+    return program(
+      folder,
+      node,
+      prompt,
+      receive,
+      resume,
+      settings,
+      autoReview,
+      continueTurn,
+      startAnyway
+    )
   }
   const permissions = codexThreadPermissions(autoReview)
   let seeking = !!resume
@@ -42,18 +54,32 @@ export function provider(
     ...sessionArgs(node, folder, resume, !!settings),
     ...(claude ? claudeMcpConfig(folder) : codexMcpConfig(folder))
   ]
-  const child = launchProgram(folder, node.agent, args, 'session', token, false, continueTurn)
+  const child = launchProgram(
+    folder,
+    node.agent,
+    args,
+    'session',
+    token,
+    false,
+    continueTurn,
+    startAnyway ? '--start-anyway' : node.manualStart ? '--manual' : undefined
+  )
   let thread = ''
   let closed = false
   const off =
     settings && sessionHooks(token, node, folder, settings, () => thread || resume, receive)
-  const status = portable ? child.stderr : child.stdio[3]
+  const status = child.stderr
   if (status && 'read' in status) {
     createInterface({ input: status }).on('line', (line) => {
-      if (closed || !child.pid || relayedHook(line, token, child.stdin, closed)) {
+      if (closed || relayedHook(line, token, child.stdin, closed)) {
         return
       }
-      const tasks = reportJob(child.pid, line)
+      const keeper = readKeeperTell(line)
+      if (keeper) {
+        receive({ keeper })
+        return
+      }
+      const tasks = child.pid && reportJob(child.pid, line)
       if (tasks != null && tasks !== (node.tasks ?? 0)) {
         receive({ tasks })
       }
@@ -252,9 +278,6 @@ export function provider(
   }
   child.on('error', failed).on('close', failed)
   child.stdin.on('error', failed)
-  if (!portable) {
-    child.stderr.resume()
-  }
   createInterface({ input: child.stdout }).on('line', (line) => {
     if (closed) {
       return

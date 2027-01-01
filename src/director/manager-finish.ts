@@ -1,5 +1,5 @@
 import type { MapCheck } from '../shared/agent-map/types'
-import { sameName } from '../shared/agent-map/layers'
+import { atWorkNow, sameName } from '../shared/agent-map/layers'
 import { cutNote } from './checklist-context'
 import { checklistManager, startChecklistInbox, messageNote } from './checklist-messages'
 import { readBoardFacts } from './board-index'
@@ -11,7 +11,7 @@ import { asksOnly, onHold, waitAgent, waitFor, waitsUntil } from './wait-for'
 
 const intro = 'On your checklist and not finished:'
 const instructions =
-  'A row is finished when it is live, was seen working and is marked done; begin the ones not begun yet too. A row waits only when somebody told you to wait with it or to leave it for later, or when something is missing that you cannot get yourself. Then say what: checklist --waits "Name: what" --item "words of the row", or --waits "until 18:30".'
+  'A row is finished when it is live, was seen working and is marked done; begin the ones not begun yet too. A row waits only when somebody told you to wait with it or to leave it for later, or when something is missing that you cannot get yourself. Then say what: checklist --waits "Name: what" --item "words of the row", or --waits "until 18:30". Built, and only a version that is not live yet can show it: checklist --ready "words of the row" --release "version" --proof "how it was checked".'
 const askedLine =
   'Look at the wait you set. Were you told to wait for that answer, or is the choice left to somebody else? Then keep it and rest: never answer for them, also not with a likely answer. Is it only your own wish to report, to ask whether to go on, or to be careful? Then end it and go on: checklist --clear-wait "words of the row".'
 const stopLine = 'Stopped with unfinished tasks'
@@ -95,6 +95,14 @@ function blockers(board: Board, n: Chat, row: MapCheck, now: number, programs: n
     waiter(board, row)
   ) {
     found.push({ key: 'person', still: () => true })
+  }
+  // Built and checked as far as it goes: the last look needs a version that is not live yet.
+  if (row.ready && row.release && row.checked && !row.installedIn) {
+    found.push({
+      key: 'version',
+      fact: `${oneLine(row.release)} is live. Look at it now, then --done with what you saw, or --failed.`,
+      still: () => !row.installedIn
+    })
   }
   if (kind === 'program' && programs > 0) {
     const jobs = board.nodes.filter(
@@ -200,6 +208,8 @@ export function mayWake(n: Chat) {
 
 /** Read by the window, which has only the board: never from this program's own memory. */
 export function finishStatus(board: Board, n: Chat) {
+  // At work its row says what it does; what is still open is said once it rests.
+  if (atWorkNow(n)) return
   const count = n.checklistInbox?.pending.length ?? 0
   if (count) return `${count} message${count === 1 ? '' : 's'} without a row`
   return n.unfinished && eligible(n) && ownRows(board, n).some(open) ? stopLine : undefined
@@ -257,6 +267,7 @@ function leftNow(board: Board, n: Chat, now: number, programs: number) {
       row.started,
       row.state,
       row.ready,
+      row.installedIn,
       row.failed,
       row.text,
       row.waits,
@@ -380,7 +391,8 @@ export function wakeManagers(
         (wait) =>
           wait.fact &&
           !wait.still() &&
-          (wait.key.startsWith('helper:') ||
+          (wait.key === 'version' ||
+            wait.key.startsWith('helper:') ||
             wait.key === `time:${row.waits}` ||
             wait.key === `program:${row.waits}` ||
             wait.key === `agent:${row.waits}` ||

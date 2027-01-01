@@ -1,4 +1,3 @@
-import { checkStart } from './capacity'
 import { untagged } from './quoted'
 import { add, type Chat, type View } from './shared'
 
@@ -26,12 +25,3 @@ export function toTask(n: Chat, text: string, from: string) {
   add(n, text, from)
   return true
 }
-
-export const enter = (view: View, n: Chat, manual: boolean, force?: boolean) =>
-  checkStart(force, manual, {
-    id: n.id,
-    agent: n.agent,
-    project: view.folder,
-    folder: n.folder || view.folder,
-    side: view.wsl ? 'ubuntu' : undefined
-  })

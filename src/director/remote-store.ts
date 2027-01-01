@@ -1,4 +1,4 @@
-import { critical } from './signals'
+import { critical, failure } from './signals'
 import { join } from 'node:path'
 import { readFileSync, writeFileSync, renameSync } from 'node:fs'
 import { generateKeyPairSync, createPrivateKey } from 'node:crypto'
@@ -29,11 +29,6 @@ const newKey = () =>
   generateKeyPairSync('ec', { namedCurve: 'secp384r1' })
     .privateKey.export({ format: 'pem', type: 'pkcs8' })
     .toString()
-function write(name: string, value: unknown) {
-  const path = join(root, name)
-  writeFileSync(`${path}.next`, JSON.stringify(value), { mode: 0o600 })
-  renameSync(`${path}.next`, path)
-}
 /** `key` and `roomKey` are readable only where the system has no safe storage. */
 type HostFile = {
   certificate: string
@@ -69,8 +64,13 @@ export function hostStore(safe?: Safe) {
     roomKey: usableKey(own.roomKey) ? own.roomKey! : newKey()
   }
   const renew = Object.keys(saved.devices ?? {}).length > 0
-  const save = (keys: { key: string; roomKey: string }) =>
-    write(name, { certificate, ...(usable ? { sealed: safe.seal(JSON.stringify(keys)) } : keys) })
+  /** Waited for: nobody may be let in with keys, or by an old room, that are not the saved ones. */
+  const save = (keys: { key: string; roomKey: string }) => {
+    const path = join(root, name)
+    const sealed = usable ? { sealed: safe.seal(JSON.stringify(keys)) } : keys
+    writeFileSync(`${path}.next`, JSON.stringify({ certificate, ...sealed }), { mode: 0o600 })
+    renameSync(`${path}.next`, path)
+  }
   if (made || keys.roomKey !== own.roomKey || saved.devices || (usable && !saved.sealed)) {
     save(keys)
   }
@@ -145,6 +145,9 @@ export function guestStore(safe: Safe) {
   }
   const file = () => ({ sealed, tabs, computers })
   const save = () => writeLatest(join(root, 'remote-guest.json'), JSON.stringify(file()))
+  /** Nobody waits for it: whatever relies on the key saves this file again itself. */
+  const saveAside = () =>
+    void save().catch((error: unknown) => failure('save computers', error, 'remote-store'))
   if (saved.key !== undefined) {
     // A readable key of an older version is moved over once, and then it is gone.
     ask()
@@ -152,7 +155,7 @@ export function guestStore(safe: Safe) {
       text = saved.key!
       seal(text)
     }
-    write('remote-guest.json', file())
+    saveAside()
   }
   return {
     tabs: () => tabs,
@@ -190,7 +193,7 @@ export function guestStore(safe: Safe) {
         text = newKey()
         if (!why) {
           seal(text)
-          write('remote-guest.json', file())
+          saveAside()
         }
       }
       return createPrivateKey(text)

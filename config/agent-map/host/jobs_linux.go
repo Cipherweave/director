@@ -6,13 +6,16 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"director/host/keeper"
 )
 
 func children(pid int) []int {
-	files, _ := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/children", pid))
+	tasks := fmt.Sprintf("/proc/%d/task", pid)
+	threads, _ := os.ReadDir(tasks)
 	var ids []int
-	for _, name := range files {
-		b, _ := os.ReadFile(name)
+	for _, thread := range threads {
+		b, _ := os.ReadFile(filepath.Join(tasks, thread.Name(), "children"))
 		for _, s := range strings.Fields(string(b)) {
 			if n, e := strconv.Atoi(s); e == nil && n > 1 {
 				ids = append(ids, n)
@@ -88,3 +91,6 @@ func stream(pid, fd int) string {
 func piped(to string) bool {
 	return strings.HasPrefix(to, "socket:") || strings.HasPrefix(to, "pipe:")
 }
+
+// orphans are the programs that came to this helper when what had begun them ended.
+func orphans(int) []int { return keeper.Orphans() }

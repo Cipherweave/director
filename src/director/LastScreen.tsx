@@ -76,8 +76,7 @@ function Picture({ id, font, found }: { id: string; font: number; found: (yes: b
 
 /** No live program, and nothing that needs the whole page: then what stood there last stays. */
 export const lasting = (view: View, n: Chat) =>
-  !!n.coming ||
-  (n.state === 'Paused' && !n.screen && !n.terminalIssue && !view.launchError && !view.blocked)
+  !!n.coming || (n.state === 'Paused' && !n.screen && !n.terminalIssue && !view.launchError)
 
 export function LastScreen({ node, font }: { node: Chat; font: number }) {
   const [drawn, found] = useState(false)

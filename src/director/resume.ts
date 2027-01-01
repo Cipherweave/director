@@ -10,7 +10,6 @@ export type Host = {
     text: string,
     returning?: boolean,
     files?: Stored[],
-    force?: boolean,
     continueTurn?: boolean
   ) => void
 }
@@ -47,7 +46,7 @@ export function resume(n: Chat, host: Host, continueTurn = false) {
     return true
   }
   // First: one that cannot start keeps its place.
-  host.launch(n, '', true, undefined, undefined, continueTurn)
+  host.launch(n, '', true, undefined, continueTurn)
   n.held = n.cut = undefined
   n.restored = false
   if (n.coming === 'waits') {

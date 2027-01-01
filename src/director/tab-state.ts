@@ -1,5 +1,4 @@
 import { hiddenLaunch } from './data-root'
-import { windowBoard } from './window-view'
 import { product } from './channel'
 import { root } from './runtime'
 import { currentLimits } from './usage'
@@ -59,12 +58,12 @@ export function renderView(
   active: string,
   recent: string[],
   quotas: View['quotas'],
-  window = false
+  boardOf = (v: View) => v.board
 ) {
   const v = entry.view
   return {
     ...v,
-    board: window ? windowBoard(v) : v.board,
+    board: boardOf(v),
     dataPath: root,
     screens: list.flatMap((e) => e.view.board.nodes.flatMap((n) => (n.screen ? [n.screen] : []))),
     tabs: list.map(describe),

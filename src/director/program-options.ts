@@ -65,7 +65,7 @@ export function claudeHooks(names: string[], node: Chat) {
       manager && event === 'Stop'
         ? [...hookOf(), { hooks: [{ type: 'command', command: `${HOOK} finish`, timeout: 12 }] }]
         : checklistManager(node) && (event === 'UserPromptSubmit' || event === 'PostToolUse')
-          ? [...hookOf(), { hooks: [{ type: 'command', command: `${HOOK} rows`, timeout: 1 }] }]
+          ? [...hookOf(), { hooks: [{ type: 'command', command: `${HOOK} rows`, timeout: 3 }] }]
           : hookOf()
     ])
   )

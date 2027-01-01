@@ -3,6 +3,7 @@ type Start = {
   id: string
   prompt: string
   resume?: string
+  startAnyway?: boolean
   continueTurn?: boolean
   receive: (e: object) => void
   stop: () => void
@@ -35,6 +36,10 @@ vi.mock('./commands', async (original) => ({
     }
   }
 }))
+vi.mock('./capacity', async (original) => ({
+  ...(await original<object>()),
+  diskReason: async () => ''
+}))
 vi.mock('./provider', () => ({
   provider: (
     _folder: string,
@@ -45,17 +50,17 @@ vi.mock('./provider', () => ({
     _files: unknown,
     _settings: unknown,
     _autoReview: unknown,
-    continueTurn?: boolean
+    continueTurn?: boolean,
+    startAnyway?: boolean
   ) => {
-    let closed: (() => void) | undefined
-    const stop = vi.fn(() => closed?.())
-    fake.starts.push({ id: n.id, prompt, resume, continueTurn, receive, stop })
+    const stop = vi.fn()
+    fake.starts.push({ id: n.id, prompt, resume, continueTurn, startAnyway, receive, stop })
     return {
       token: n.id,
       screen: `screen-${fake.starts.length}`,
-      watchStart: (output: () => void, close: () => void) => {
-        closed = close
-        output()
+      stopped: async () => {
+        stop()
+        return true
       },
       stop,
       canWake: () => true,
@@ -102,12 +107,7 @@ export const reopened = (nodes: Chat[], extra: Partial<View> = {}) => {
     ...extra
   } as unknown as View
 }
-export async function start(
-  views: View[],
-  room: () => Promise<string> = async () => '',
-  before?: string,
-  over = () => false
-) {
+export async function start(views: View[], before?: string, over = () => false) {
   const tabs = []
   for (const view of views) {
     rest(view)
@@ -120,9 +120,7 @@ export async function start(
   const back = comeback(
     () => undefined,
     () => views[0],
-    over,
-    undefined,
-    room
+    over
   )
   return { tabs, back, done: back.open(tabs, before) }
 }

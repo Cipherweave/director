@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { bridge } from './client'
 
 // Words not sent yet, by the box they stand in. They are kept outside the window's own memory: a
 // window that runs out of it is loaded again, and an update closes the app. This is the only
@@ -23,12 +24,21 @@ function words() {
   return all
 }
 export const unsent = (box: string) => words()[box] ?? ''
+let soon: ReturnType<typeof setTimeout> | undefined
+/** An app that is killed loses a second of typing at the most. */
+function toDrive() {
+  soon ??= setTimeout(() => {
+    soon = undefined
+    bridge.keep()
+  }, 1000)
+}
 export function keepUnsent(box: string, next: Next) {
   const text = typeof next === 'string' ? next : next(unsent(box))
   const { [box]: _old, ...others } = words()
   all = text ? { ...others, [box]: text } : others
   try {
     localStorage.setItem(key, JSON.stringify(all))
+    toDrive()
   } catch {
     // As above.
   }

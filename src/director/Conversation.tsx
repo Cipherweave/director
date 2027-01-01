@@ -1,3 +1,4 @@
+import { StartWaiting } from './StartWaiting'
 import { ChatLinks } from './ChatLinks'
 import { shown } from './writer'
 import { called, calledBy } from '../shared/agent-map/names'
@@ -193,30 +194,17 @@ export function Conversation({
         <footer>
           <div className="summary" aria-live="polite">
             <WorkingSign key={node.id} node={node} working={working && !node.coming} />
-            <Condition
-              node={node}
-              quiet={working || (mine && !node.question && node.state !== 'Paused')}
-              opening={continuing === 'continue'}
-              open={() => void proceed('continue')}
-            />
+            {node.keeper?.state !== 'waiting' && (
+              <Condition
+                node={node}
+                quiet={working || (mine && !node.question && node.state !== 'Paused')}
+                opening={continuing === 'continue'}
+                open={() => void proceed('continue')}
+              />
+            )}
           </div>
           {error && <div role="alert">{error}</div>}
-          {view.blocked && (
-            <div className="capacity-warning">
-              {view.blocked}
-              <button
-                onClick={() =>
-                  void command({
-                    action: 'warm',
-                    force: true,
-                    run: view.board.run
-                  }).catch((e) => fail(message(e)))
-                }
-              >
-                Start anyway
-              </button>
-            </div>
-          )}
+          <StartWaiting node={node} view={view} />
           <Queued
             key={node.id}
             node={node}

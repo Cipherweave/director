@@ -1,3 +1,4 @@
+import { readKeeperTell } from '../shared/agent-map/keeper'
 import { finishActivity } from './manager-finish'
 import { job } from './job-marks'
 import { lifetime, MAKING } from './program-lifetime'
@@ -49,7 +50,8 @@ export function program(
   resume?: string,
   settings?: () => View['settings'],
   autoReview?: boolean,
-  continueTurn = false
+  continueTurn = false,
+  startAnyway = false
 ) {
   const [token, screen, id] = [randomUUID(), randomUUID(), resume || randomUUID()]
   const claude = node.agent === 'claude'
@@ -77,7 +79,8 @@ export function program(
     'interactive',
     token,
     !!node.nativeCheck,
-    continueTurn
+    continueTurn,
+    startAnyway ? '--start-anyway' : node.manualStart ? '--manual' : undefined
   )
   let began = Date.now()
   child.once('spawn', () => {
@@ -407,7 +410,22 @@ export function program(
       guard.event(reviewed ? 'AutoReview' : name)
     }
   }
+  let waiting = false
   createInterface({ input: child.stderr }).on('line', (line) => {
+    if (closed) return
+    const keeper = readKeeperTell(line)
+    if (keeper) {
+      if (keeper.state === 'waiting') {
+        waiting = true
+        guard.waiting()
+      } else if (waiting) {
+        waiting = false
+        guard.launched()
+        if (node.first) node.first.at = Date.now()
+      }
+      receive({ keeper })
+      return
+    }
     if (!relayedHook(line, token, child.stdin, closed)) {
       seen.lineReceived(line, child.pid ?? 0, report, record)
     }
@@ -439,7 +457,7 @@ export function program(
       })
     }
   }
-  child.on('close', ended)
+  child.on('error', ended).on('close', ended)
   child.stdin.on('error', () => record('terminal input closed'))
   return {
     screen,

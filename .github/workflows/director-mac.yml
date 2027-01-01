@@ -36,7 +36,9 @@ jobs:
       - name: The process helper's own tests
         working-directory: config/agent-map/host
         # Losing a process is a matter of moments: those tests run many times.
-        run: go vet . && go test -v -timeout 200s . && go test -timeout 400s -count 15 -run 'Killed|Detached|Stop|Orphan|Server' .
+        run: |
+          go vet ./... && go test -v -timeout 200s . ./keeper
+          go test -timeout 400s -count 15 -run 'Killed|Detached|Stop|Orphan|Server' . ./keeper
 
   unit:
     strategy:

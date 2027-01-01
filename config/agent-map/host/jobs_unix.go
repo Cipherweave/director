@@ -73,12 +73,12 @@ func lastWords(path string) string {
 
 // Everything below this helper, the program itself left out. Orphans arrive here by subreaping,
 // so a task that detached from the program is still found, with this helper as its parent.
-func scan(program int, seen map[int]uint64, lines map[int]string, read bool) ([]job, map[int]uint64) {
+func scan(program int, orphans []int, seen map[int]uint64, lines map[int]string, read bool) ([]job, map[int]uint64) {
 	self := os.Getpid()
 	next := map[int]uint64{}
 	list := []job{}
 	queue := [][2]int{}
-	for _, c := range children(self) {
+	for _, c := range append([]int{program}, orphans...) {
 		queue = append(queue, [2]int{c, self})
 	}
 	for len(queue) > 0 && len(next) < 512 {

@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { noteHeavy } from '../main/memory/heavy-steps'
+import type { KeeperLine, KeeperList } from '../shared/agent-map/keeper'
 import { shownMark, stepWords } from '../shared/agent-map/layers'
 import { mapBoard } from './board'
 import { callerMark, showSteps } from './heavy-owner'
@@ -9,28 +9,34 @@ import { teamList } from './team'
 import { chat, world } from './team-world'
 
 let now = 5e12
+let list: KeeperList | undefined
 beforeEach(() => {
   now += 60000
+  list = undefined
 })
-const row = (id: string, token: string, more = {}) => ({
+const row = (id: string, token: string, more: Partial<KeeperLine> = {}): KeeperLine => ({
   id,
-  pid: 7,
+  kind: 'build',
+  alive: true,
+  checked: true,
   name: 'npm test',
-  project: '/garden',
-  waiting: false,
+  state: 'running',
   owner: callerMark(token)[0],
   ...more
 })
 const helper = (id: string, more: Partial<Chat> = {}) =>
   chat(id, 'd', { line: 'Ready', callers: callerMark(id), completedTurn: true, end: 1, ...more })
-const look = (nodes: Chat[], at = now) => showSteps(nodes, at)
+const look = (nodes: Chat[], at = now) => showSteps(nodes, at, list)
+const showList = (rows: KeeperLine[]) => {
+  list = { at: now, free: {}, total: {}, rows }
+}
 
 describe('a heavy step nobody waits for', () => {
   it('reads "Test running" everywhere while its agent rests, and goes when it ends', () => {
     const n = helper('Water')
     const { board, d } = world(n)
     const view = { board, roles: {} } as unknown as View
-    noteHeavy([row('1', 'Water')], now, 40)
+    showList([row('1', 'Water')])
     expect(look(board.nodes)).toBe(true)
     expect(look(board.nodes)).toBe(false)
     expect([stepWords(n)?.state, shownMark(n)]).toEqual(['Test running', 'working'])
@@ -38,7 +44,7 @@ describe('a heavy step nobody waits for', () => {
     expect(mapBoard(board, now).nodes.find((x) => x.id === n.id)?.line).toBe(line)
     expect(phoneView(view).team.find((x) => x.id === n.id)).toMatchObject({ line, mark: 'working' })
     expect(teamList(board, d)).toMatchObject([{ state: 'test running', doing: line }])
-    noteHeavy([], now + 2000, 40)
+    showList([])
     expect(look(board.nodes, now + 2000)).toBe(true)
     expect(n.step).toBeUndefined()
     expect(teamList(board, d)).toMatchObject([{ state: 'at prompt', doing: 'Ready' }])
@@ -46,11 +52,14 @@ describe('a heavy step nobody waits for', () => {
   it('is no running test while it waits for memory', () => {
     const n = helper('Water')
     const { board, d } = world(n)
-    noteHeavy([row('2', 'Water', { waiting: true })], now, 40)
+    showList([row('2', 'Water', { state: 'waiting', short: 'memory', since: now })])
     look(board.nodes)
     expect([stepWords(n)?.state, shownMark(n)]).toEqual(['Queued', 'idle'])
     expect(teamList(board, d)).toMatchObject([
-      { state: 'queued', doing: 'Waits for free memory: npm test' }
+      {
+        state: 'queued',
+        doing: expect.stringMatching(/^npm test: Waiting for free memory, since /)
+      }
     ])
   })
   it('changes no word of an agent that works, is paused or asks', () => {
@@ -60,7 +69,7 @@ describe('a heavy step nobody waits for', () => {
       { state: 'Waiting for you' }
     ] as const) {
       const n = helper('Water', more)
-      noteHeavy([row('3', 'Water')], now, 40)
+      showList([row('3', 'Water')])
       look([n])
       expect(n.step).toBeTruthy()
       expect(stepWords(n)).toBeUndefined()
@@ -73,7 +82,7 @@ describe('a heavy step nobody waits for', () => {
     const phone = () =>
       phoneView({ board, roles: {} } as unknown as View).team.find((x) => x.id === n.id)
     const before = phone()
-    noteHeavy([row('10', 'Water')], now, 40)
+    showList([row('10', 'Water')])
     look(board.nodes)
     expect(n.step).toBeTruthy()
     expect(phone()).toEqual(before)
@@ -81,32 +90,21 @@ describe('a heavy step nobody waits for', () => {
   })
   it('belongs to one of two agents in the same folder, and an unknown one to nobody', () => {
     const [a, b] = [helper('Water'), helper('Roses')]
-    noteHeavy([row('4', 'Roses'), row('5', 'gone'), row('6', '')], now, 40)
+    showList([row('4', 'Roses'), row('5', 'gone'), row('6', '')])
     look([a, b])
     expect([a.step, b.step]).toEqual([undefined, { name: 'npm test', waiting: false }])
   })
-  it('stays unknown with a host from before', () => {
+  it('clears a running step as soon as the reader loses its list', () => {
     const n = helper('Water')
-    noteHeavy([{ pid: 7, project: '/garden', waiting: false }], now, 40)
-    expect(look([n])).toBe(false)
-  })
-  it('is not switched off and on by a host with a queue of its own', () => {
-    const n = helper('Water')
-    noteHeavy([row('7', 'Water')], now, 40)
-    noteHeavy([], now + 500, 41)
-    look([n], now + 500)
-    expect(n.step).toBeTruthy()
-  })
-  it('ends with the last word of its host, however that ended', () => {
-    const n = helper('Water')
-    noteHeavy([row('8', 'Water')], now, 40)
+    showList([row('8', 'Water')])
     look([n])
-    look([n], now + 12000)
+    list = undefined
+    look([n])
     expect(n.step).toBeUndefined()
   })
   it('is known again after the app was closed and opened', () => {
     const { board } = world(helper('Water'))
-    noteHeavy([row('9', 'Water')], now, 40)
+    showList([row('9', 'Water')])
     look(board.nodes)
     const [, n] = JSON.parse(JSON.stringify(saveBoard(board))).nodes as Chat[]
     expect(n.step).toBeUndefined()

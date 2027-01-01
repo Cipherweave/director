@@ -3,6 +3,8 @@
 package main
 
 import (
+	"context"
+	"director/host/keeper"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -145,6 +147,9 @@ func run(mode string, args []string) bool {
 		}
 	}
 	begun := bind(cmd, chatting(mode))
+	if chatting(mode) {
+		return keepChat(mode, args, cmd, begun, signals)
+	}
 	var input, output *os.File
 	if mode == "pty" || (mode == "shell" || mode == "interactive") {
 		cols, rows := initialSize(mode)
@@ -175,11 +180,7 @@ func run(mode string, args []string) bool {
 	}
 	pid := cmd.Process.Pid
 	begun(pid)
-	if chatting(mode) {
-		untold = pid
-		start, _ := born(pid)
-		started(pid, start)
-	}
+
 	if mode == "list" || mode == "auth" {
 		// Only against one left behind: the app has its own patience, two minutes at most.
 		time.AfterFunc(130*time.Second, func() { signals <- syscall.SIGTERM })
@@ -187,9 +188,7 @@ func run(mode string, args []string) bool {
 	go io.Copy(os.Stdout, output)
 	done := forward(input, mode, func(rows, cols uint16) error { return pty.Setsize(input, &pty.Winsize{Rows: rows, Cols: cols}) })
 	timer := time.NewTicker(400 * time.Millisecond)
-	last := ""
-	seen, lines, ticks := map[int]uint64{}, map[int]string{}, 0
-	var tell teller
+
 	for {
 		select {
 		case <-signals:
@@ -202,31 +201,61 @@ func run(mode string, args []string) bool {
 				stop()
 				return false
 			}
-			if chatting(mode) {
-				n := len(children(os.Getpid())) - 1 + commands(pid)
-				var jobs []job
-				ticks++
-				// Output files are read every two seconds; the list itself every check.
-				jobs, seen = scan(pid, seen, lines, ticks%5 == 0)
-				list := map[string]any{"tasks": n, "jobs": jobs}
-				b, _ := json.Marshal(list)
-				// Memory and processor every two seconds, also when nothing else changed: the app
-				// forgets a reading after a while.
-				if ticks%5 == 1 {
-					tell.look()
-				} else if string(b) == last {
-					continue
-				}
-				last = string(b)
-				for k, v := range tell.last {
-					list[k] = v
-				}
-				if b, err := json.Marshal(list); err == nil {
-					errLine(b)
-				}
-			}
 		}
 	}
 }
 
 func quiet(*exec.Cmd) {}
+
+func chatTelemetry(ctx context.Context, pid int, _ keeper.Group, _ keeper.Folder) {
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	seen, lines, ticks, last := map[int]uint64{}, map[int]string{}, 0, ""
+	var tell teller
+	var endings []ending
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if ticks%5 == 0 {
+				endings = heavyEnded()
+			}
+			left := orphans(pid)
+			jobs, next := scan(pid, left, seen, lines, ticks%5 == 0)
+			seen = next
+			list := map[string]any{"tasks": len(left) + commands(pid), "jobs": jobs, "heavyEnded": endings}
+			now, _ := json.Marshal(list)
+			// Memory and processor every two seconds, also when nothing else changed: the app forgets
+			// a reading after a while. In between only what changed: each line is work for the app.
+			if ticks%5 == 0 {
+				tell.look()
+			} else if string(now) == last {
+				ticks++
+				continue
+			}
+			ticks++
+			last = string(now)
+			for k, v := range tell.last {
+				list[k] = v
+			}
+			b, _ := json.Marshal(list)
+			errLine(b)
+		}
+	}
+}
+
+// The app hears each end of a program that ended by itself, also a good one.
+func tellsExit(string, uint32) bool { return true }
+
+func hostExitSignal(state *os.ProcessState) string {
+	if state == nil {
+		return ""
+	}
+	if wait, ok := state.Sys().(syscall.WaitStatus); ok && wait.Signaled() {
+		return strings.TrimPrefix(unix.SignalName(wait.Signal()), "SIG")
+	}
+	return ""
+}
+
+func chatCommand(cmd *exec.Cmd) keeper.Launch { return keeper.Command(cmd) }

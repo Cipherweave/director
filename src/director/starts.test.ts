@@ -5,20 +5,12 @@ import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
 const full = vi.hoisted(() => ({ why: '', asked: 0 }))
-vi.mock('./capacity', () => {
-  class CapacityError extends Error {}
-  return {
-    CapacityError,
-    releaseSlot: () => undefined,
-    checkStart: async () => {
-      full.asked++
-      if (full.why) {
-        throw new CapacityError(full.why)
-      }
-      return { memory: 1, slot: 1 }
-    }
+vi.mock('./capacity', () => ({
+  checkDisk: async () => {
+    full.asked++
+    if (full.why) throw new Error(full.why)
   }
-})
+}))
 import { open, toTask } from './starts'
 import { rest } from './setup'
 import { paused, resume } from './resume'
@@ -130,10 +122,10 @@ it('starts a manager on the model of its parent, unchanged, when none is named o
   expect(result).not.toHaveProperty('moved')
 })
 
-it('refuses a full computer once, even with older automatic settings', async () => {
+it('refuses a full disk once, even with older automatic settings', async () => {
   const s = setup({ team: 'automatic', atMost: 1, keep: 50 })
-  full.why = 'Memory is full.'
-  await expect(s.start('One', '--reads', 'yes')).rejects.toThrow('Memory is full.')
+  full.why = 'Disk is full.'
+  await expect(s.start('One', '--reads', 'yes')).rejects.toThrow('Disk is full.')
   expect(saveBoard(s.view.board).nodes.map((n) => n.name)).toEqual(['Director', 'Web'])
   full.why = ''
   s.team.tick()
@@ -204,4 +196,11 @@ it('managers and helpers open in a terminal like the Director', async () => {
     )
     expect(view.board.nodes.at(-1)!.interactive).toBe(terminal)
   }
+})
+
+it('submits all ten workers without consulting memory', async () => {
+  const s = setup()
+  await Promise.all(Array.from({ length: 10 }, (_, i) => s.start(`Worker ${i}`)))
+  expect(s.launched).toHaveLength(10)
+  expect(s.view.board.nodes.slice(2).every((n) => !n.manualStart)).toBe(true)
 })

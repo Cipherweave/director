@@ -6,7 +6,10 @@ import type { View } from './shared'
 
 const gib = 1024 ** 3
 const now = vi.hoisted(() => ({ c: undefined as unknown }))
-vi.mock('../main/memory/map-computer', () => ({ computer: async () => now.c }))
+vi.mock('../main/memory/map-computer', async (original) => ({
+  ...(await original<object>()),
+  computer: async () => now.c
+}))
 vi.mock('./footprint', () => ({ footprint: () => undefined }))
 vi.mock('./start-disk', async (original) => ({
   ...(await original<typeof Disk>()),

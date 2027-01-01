@@ -9,7 +9,6 @@ export type Limit = {
   stale: boolean
 }
 export type Usage = { free: number; total: number }
-export type Free = Partial<Record<'memory' | 'wsl' | 'windows', Usage>>
 /** Which memory a process takes: Ubuntu inside Windows, or the computer's own. */
 export type Side = 'ubuntu' | 'own'
 export type AgentLoad = {
@@ -46,7 +45,6 @@ export type Computer = {
   agents: AgentLoad[]
   limits: Limit[]
 }
-export type Resources = Computer & { room: number; reason: string; summary: string }
 export function percent(usage?: Usage) {
   return usage && usage.total > 0
     ? Math.max(0, Math.min(100, 100 * (1 - usage.free / usage.total)))
@@ -57,162 +55,10 @@ export const possible = (u?: Usage): u is Usage =>
   !!u && u.total > 0 && u.free >= 0 && u.free <= u.total
 const mib = 1024 ** 2
 const gib = 1024 ** 3
-/** Below this even the person's own start is refused first; below the other it is warned about. */
-export const MEMORY_REFUSE = 700 * mib
 export const MEMORY_WARN = 1536 * mib
-/** The first guess for one more agent, until some were seen starting on this computer. */
-export const START_COST = 500 * mib
+const mb = (bytes: number) => Math.max(0, Math.floor(bytes / mib))
 
-/** What always stays free of one memory: a tenth of it, 1 GB at the most. */
-export const share = (u: Usage) => Math.min(u.total / 10, gib)
-/**
- * What stays free of one memory: that, or more if the rest of this computer was seen to take more at
- * once (that and a fifth, a quarter of it at the most), or the share the person set in Settings if that is more. With
- * Ubuntu inside Windows the smaller total counts for that share in both. The first agent is tried
- * with a part of it, but never inside the person's own share.
- */
-export function reserve(c: Computer, k: keyof Free, jump: Jumps = {}, part = 1) {
-  const totals = [c.memory, c.wsl, c.windows].filter((u): u is Usage => !!u).map((u) => u.total)
-  const u = c[k]
-  return Math.max(
-    u ? part * share(u) : 0,
-    part * Math.min((u?.total ?? 0) / 4, (jump[k] ?? 0) * 1.2),
-    totals.length ? (Math.min(...totals) * (memoryKeep ?? 0)) / 100 : 0
-  )
-}
-/** The most each memory lost within three minutes to anything but an agent that opens. */
-export type Jumps = Partial<Record<keyof Free, number>>
-
-/** Percent of memory the person keeps free for their own programs; undefined = only what jumps need. */
-let memoryKeep: number | undefined
-export function keepMemory(percent?: number) {
-  memoryKeep =
-    typeof percent === 'number' && Number.isFinite(percent) && percent >= 2 && percent <= 50
-      ? percent
-      : undefined
-}
-
-/** Disk that stays free after a project was copied for a new agent. */
-export const DISK_KEEP = 5 * gib
-
-/** The agent about to start: its program, and its model when known. */
-export type Who = { agent?: string; model?: string }
-
-/** What the app knows about the next start and about what is running already. */
-export type Need = Who & {
-  /** Bytes one more agent takes, with everything it starts. */
-  size?: number
-  /** The most this start may take while it opens. */
-  peak?: number
-  /** Nothing runs yet: the first one may always be tried. */
-  first?: boolean
-  /** Bytes the running agents and the starts on their way will still take. */
-  growth?: Partial<Record<Side, number>>
-  /** Bytes the running heavy steps will still take. */
-  heavy?: number
-  /** How much the rest of the computer was seen to take at once. */
-  jump?: Jumps
-  /** The reading before the last one: the lower of the two counts. */
-  before?: Free
-  /** Where the new agent runs. */
-  side?: Side
-  /** The start makes a copy of the project of so many bytes. */
-  copy?: number
-}
-const gb = (n: number) => `${(n / gib).toFixed(1).replace('.0', '')} GB`
-
-type Spare = { name: string; keep: number; bytes: number }
-/** Bytes free for new agents in each memory the start touches. Windows and Ubuntu apart. */
-export function spare(now: Computer, need: Need = {}, part = 1): Spare[] {
-  const lower = (k: keyof Free) =>
-    now[k] && { ...now[k], free: Math.min(now[k].free, need.before?.[k]?.free ?? Infinity) }
-  const c = { ...now, memory: lower('memory'), wsl: lower('wsl'), windows: lower('windows') }
-  const keep = (k: keyof Free) => reserve(now, k, need.jump, part)
-  const { ubuntu = 0, own = 0 } = need.growth ?? {}
-  const heavy = need.heavy ?? 0
-  const side = need.side ?? (c.wsl ? 'ubuntu' : 'own')
-  if (!c.wsl) {
-    const k = c.windows && c.memory && c.windows.free < c.memory.free ? 'windows' : 'memory'
-    const ram = c[k]
-    const bytes = ram ? ram.free - keep(k) - ubuntu - own - heavy : 0
-    const out = c.windows && c.windows.free < MEMORY_REFUSE
-    return ram ? [{ name: 'memory', keep: keep(k), bytes: out ? Math.min(0, bytes) : bytes }] : []
-  }
-  const rows: Spare[] = []
-  if (side === 'ubuntu') {
-    const bytes = c.wsl.free - keep('wsl') - ubuntu - heavy
-    rows.push({ name: 'Ubuntu memory', keep: keep('wsl'), bytes })
-  }
-  if (c.windows) {
-    const above = c.windows.free - keep('windows') - own
-    const held = c.wslHeld ?? 0
-    // What Ubuntu holds already costs Windows nothing more, so an Ubuntu start that fits in it
-    // goes ahead even with Windows under its reserve: refusing it gives Windows nothing back. Past
-    // what Ubuntu holds it never opens the reserve, and an agent on Windows itself never does.
-    // Windows nearly out (a freeze is close) stops every start.
-    const bytes =
-      c.windows.free < MEMORY_REFUSE
-        ? Math.min(0, above)
-        : side === 'ubuntu'
-          ? Math.max(0, above) + held - ubuntu - heavy
-          : above <= 0
-            ? above
-            : above - Math.max(0, ubuntu - held) - heavy
-    rows.push({ name: 'Windows memory', keep: keep('windows'), bytes })
-  }
-  return rows
-}
-
-/** How many more agents of this kind fit, what stops the next one, and that in a sentence. */
-export function fit(c: Computer, need: Need = {}) {
-  const size = need.size ?? START_COST
-  const caps: { n: number; reason: string; why: string }[] = []
-  // Numbers that cannot be true are no reading.
-  const wrong = [c.memory, c.wsl, c.windows].some((u) => u && !possible(u))
-  const memory = wrong ? [] : spare(c, need)
-  if (!memory.length) {
-    caps.push({
-      n: 0,
-      reason: 'memory unavailable',
-      why: 'Waiting for a memory reading before starting another agent.'
-    })
-  }
-  const tried = need.first ? spare(c, need, 1 / 2) : []
-  for (const [i, { name, bytes, keep }] of memory.entries()) {
-    const n = 1 + Math.floor((bytes - (need.peak ?? size)) / size)
-    caps.push({
-      n: tried[i]?.bytes > 0 ? Math.max(1, n) : n,
-      reason: name,
-      why: `Not enough free ${name} for another agent: ${gb(keep)} stays free.`
-    })
-  }
-  if (c.disk) {
-    const { free } = c.disk
-    const left = need.copy == null ? gib : DISK_KEEP
-    if (free < left + (need.copy ?? 0)) {
-      caps.push({ n: 0, reason: 'disk', why: 'Free up disk space before starting another agent.' })
-    } else if (need.copy) {
-      caps.push({
-        n: Math.floor((free - left) / need.copy),
-        reason: 'disk',
-        why: ''
-      })
-    }
-  }
-  const least = caps.reduce((a, b) => (b.n < a.n ? b : a))
-  const room = Math.max(0, least.n)
-  return { room, reason: least.reason, why: room ? '' : least.why }
-}
-export function assess(c: Computer, need: Need = {}): Resources {
-  const { room, reason } = fit(c, need)
-  return {
-    ...c,
-    room,
-    reason,
-    summary: `Room for ${room} more ${room === 1 ? 'agent' : 'agents'} · ${reason}`
-  }
-}
-export function alarms(s: Resources) {
+export function alarms(s: Computer) {
   const a = new Map<string, string>()
   for (const [key, v] of Object.entries({
     Memory: percent(s.memory),
@@ -235,34 +81,10 @@ export function alarms(s: Resources) {
   return a
 }
 
-type StartReading = Pick<Computer, 'memory' | 'wsl' | 'windows' | 'disk'>
-
-function availableMemory(data: StartReading, started: number) {
-  const free = [data.memory, data.wsl, data.windows]
-    .filter((u): u is Usage => !!u)
-    .map((u) => u.free)
-  return free.length ? Math.min(...free) - started * START_COST : undefined
-}
-
-const mb = (bytes: number) => Math.max(0, Math.floor(bytes / mib))
-
-/** Why a start must stop, using the same thresholds for everyone. */
-export function capacity(data: StartReading, started = 0) {
-  const memory = availableMemory(data, started)
-  if (memory != null && memory < MEMORY_REFUSE) {
-    return `Not enough free memory. ${mb(memory)} MB available. At least ${mb(MEMORY_REFUSE)} MB needed.`
-  }
+export function diskCapacity(data: Pick<Computer, 'disk'>) {
   if (data.disk && data.disk.free < gib) {
     const folder = data.disk.folder ? ` Check ${data.disk.folder}.` : ''
     return `Not enough disk space. ${mb(data.disk.free)} MB free. At least ${mb(gib)} MB needed.${folder}`
   }
-  return memory == null ? 'Waiting for a memory reading before starting another agent.' : ''
-}
-
-/** A warning (never a refusal) when memory is between 700 MB and 1.5 GB available. */
-export function capacityNote(data: Resources, started = 0) {
-  const memory = availableMemory(data, started)
-  return memory != null && memory >= MEMORY_REFUSE && memory < MEMORY_WARN
-    ? 'Memory is getting low: another agent may slow this computer down.'
-    : ''
+  return ''
 }

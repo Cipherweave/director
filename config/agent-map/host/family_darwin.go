@@ -197,26 +197,7 @@ func commands(program int) int {
 	return len(children(program))
 }
 
-// holdStill stops all below us before any of it is killed. An orphan is ours only when it was seen
-// before its parent ended, and what started since the last look, in a session of its own, was not.
-// A stopped program starts nothing more, so the last look finds nobody new and has them all.
-func holdStill() {
-	kin.Lock()
-	defer kin.Unlock()
-	held := map[int]uint64{}
-	for end := time.Now().Add(time.Second); time.Now().Before(end); {
-		kin.look(true)
-		again := false
-		for pid, born := range kin.known {
-			if held[pid] != born {
-				held[pid], again = born, true
-				unix.Kill(pid, unix.SIGSTOP)
-			}
-		}
-		if !again {
-			return
-		}
-	}
-	// The end goes on as it did before: whoever began in this last moment may be missed.
-	diagnostic("still starting programs", unix.ETIMEDOUT)
+// orphans are the programs below this helper that no longer hang on the chat's own program.
+func orphans(program int) []int {
+	return slices.DeleteFunc(children(os.Getpid()), func(pid int) bool { return pid == program })
 }

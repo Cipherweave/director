@@ -9,7 +9,33 @@ const load = async () => {
   vi.resetModules()
   return import('./unsent')
 }
-beforeEach(() => localStorage.clear())
+const keep = vi.fn()
+beforeEach(() => {
+  localStorage.clear()
+  keep.mockClear()
+  Object.assign(window, { director: { keep } })
+})
+
+it('sends typed words to the drive once a second, also while the typing goes on', async () => {
+  vi.useFakeTimers()
+  try {
+    const { keepUnsent } = await load()
+    for (let i = 0; i < 30; i++) {
+      keepUnsent('one', (now) => `${now}a`)
+      vi.advanceTimersByTime(100)
+    }
+    expect(keep.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(keep.mock.calls.length).toBeLessThanOrEqual(3)
+    keepUnsent('one', 'the last words')
+    vi.advanceTimersByTime(1000)
+    const calls = keep.mock.calls.length
+    vi.advanceTimersByTime(60_000)
+    // Nothing new is typed: the drive is left alone.
+    expect(keep.mock.calls.length).toBe(calls)
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('finds words not sent yet again after the window was loaded anew, and forgets sent ones', async () => {
   const first = await load()

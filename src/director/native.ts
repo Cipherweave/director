@@ -3,7 +3,6 @@ import { sessionHelpers } from './reload-wait'
 import { observedParent, observedWithin } from './observed-parent'
 import type { Frame } from './frame'
 import { makeChat } from './workers'
-import { observedWork } from './usage'
 import { attachManager, resolveModel, sameName } from '../shared/agent-map/layers'
 import { activity, step } from './activity'
 import { joinRow } from './item-given'
@@ -20,7 +19,6 @@ export function retire(view: View, n: Chat, update: () => void) {
   if (n.retired || n.archived) {
     return
   }
-  observedWork.delete(n.id)
   n.retired = true
   n.end = Date.now()
   // The page of a sub agent stays open for who is reading it.
@@ -124,7 +122,6 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       if (x.depth === 1 && kind === 'agent') {
         attachManager(board.areas, board.nodes, x)
       }
-      observedWork.add(x.id)
     }
     if (x.retired || x.archived) {
       if (frame.subtype !== 'task_started' || ended.test(status)) {
@@ -134,7 +131,6 @@ export function nativeEvents(node: Chat, view: View, frame: Frame, update: () =>
       x.retired = x.archived = false
       x.state = 'Working'
       x.end = undefined
-      observedWork.add(x.id)
     }
     observedParent(board.nodes, x, own(under))
     if (

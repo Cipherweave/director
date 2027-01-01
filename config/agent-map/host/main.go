@@ -2,6 +2,8 @@
 package main
 
 import (
+	"context"
+	"director/host/keeper"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,7 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"strconv"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -34,6 +36,23 @@ func main() {
 		}
 		return
 	}
+	if len(args) > 0 && args[0] == keeper.FolderProxyMode {
+		if keeper.RunFolderProxyMode(args[1:], os.Stdin, os.Stdout) != nil {
+			os.Exit(1)
+		}
+		return
+	}
+	if len(args) == 1 && args[0] == "--keepers" {
+		ignoreKeeperPipe()
+		_ = keeperList(context.Background(), os.Stdout)
+		return
+	}
+	if len(args) >= 4 && args[0] == "--host" {
+		hostManual, hostUnchecked = args[1] == "--manual", args[1] == "--start-anyway"
+		if hostManual || hostUnchecked {
+			args = append(args[:1], args[2:]...)
+		}
+	}
 	if len(args) >= 3 && args[0] == "--host" {
 		if run(args[1], args[2:]) {
 			return
@@ -43,14 +62,6 @@ func main() {
 	// Both need no app, and may take hours: before the clock below.
 	if len(args) >= 2 && args[0] == "orchestration" && args[1] == "heavy" {
 		os.Exit(heavy(args[2:]))
-	}
-	if len(args) == 1 && args[0] == "--heavy-room" {
-		tellRoom()
-		return
-	}
-	if len(args) >= 4 && args[0] == "--heavy-run" {
-		limit, _ := strconv.ParseUint(args[1], 10, 64)
-		os.Exit(keep(limit, args[2], args[3:]))
 	}
 	if len(args) > 0 && args[0] == "--director-hook" {
 		if len(args) == 2 && args[1] == "rows" {
@@ -101,23 +112,6 @@ func unreachable(err error) string {
 		return "This shell may not reach Director: the sandbox of its program blocks it. Use the tool \"orchestration\" of director_session, with the same words as arguments."
 	}
 	return "Director is not running or unavailable. Start this copy of Director."
-}
-
-// tellRoom writes the free memory of this computer now, and again twice a second until its input ends: the
-// line to Windows (heavy_linux.go). Without an input that is one number, as an older host wants it.
-func tellRoom() {
-	ended := make(chan struct{})
-	go func() { io.Copy(io.Discard, os.Stdin); close(ended) }()
-	for {
-		if _, err := fmt.Println(readRoom().free); err != nil {
-			return
-		}
-		select {
-		case <-ended:
-			return
-		case <-time.After(tells):
-		}
-	}
 }
 
 // hand passes one event of a program on to the map and ends. It only looks: it never waits for the app,
@@ -175,8 +169,9 @@ func hand(display bool) {
 		}
 		relayFallback("hook", err)
 	}
-	if host := os.Getenv("DIRECTOR_WINDOWS"); host != "" {
-		// In Ubuntu a Windows program carries it over: too slow a start to wait for.
+	if host := os.Getenv("DIRECTOR_WINDOWS"); host != "" && runtime.GOOS != "windows" {
+		// In Ubuntu a Windows program carries it over: too slow a start to wait for. On Windows this is
+		// that program, and it inherits the name: it never hands on, or it would start itself without end.
 		relay(host, raw, display)
 		return
 	}

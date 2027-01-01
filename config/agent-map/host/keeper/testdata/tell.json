@@ -1,0 +1,56 @@
+{
+  "list": {
+    "at": 1798659660000,
+    "free": {
+      "memory": 5242880000,
+      "windows memory": 943718400,
+      "windows promise": 3145728000
+    },
+    "total": {
+      "memory": 12582912000,
+      "windows memory": 16777216000,
+      "windows promise": 25165824000
+    },
+    "rows": [
+      {
+        "id": "a1",
+        "kind": "build",
+        "side": "windows",
+        "name": "vitest",
+        "owner": "o1",
+        "state": "running",
+        "since": 1798659600000,
+        "held": {
+          "windows memory": 209715200,
+          "windows promise": 272629760
+        },
+        "checked": true,
+        "alive": true
+      },
+      {
+        "id": "b2",
+        "kind": "agent",
+        "side": "ubuntu",
+        "name": "Birch",
+        "owner": "o2",
+        "state": "waiting",
+        "since": 1798659659000,
+        "short": "windows memory",
+        "checked": false,
+        "alive": true
+      },
+      {
+        "id": "c3",
+        "checked": false,
+        "alive": false,
+        "unsure": true
+      }
+    ]
+  },
+  "tell": {
+    "state": "waiting",
+    "short": "windows memory",
+    "since": 1798659659000,
+    "checked": false
+  }
+}

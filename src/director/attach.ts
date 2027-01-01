@@ -3,7 +3,7 @@
 import { answersTo } from '../shared/agent-map/names'
 import { randomUUID } from 'node:crypto'
 import { attachManager } from '../shared/agent-map/layers'
-import { checkStart } from './capacity'
+import { checkDisk } from './capacity'
 import { makeChat } from './workers'
 import type { Chat, View } from './shared'
 
@@ -49,21 +49,13 @@ export async function attachChat(
   view: View,
   launch: (n: Chat, text: string, returning?: boolean) => void,
   name?: string,
-  session?: string,
-  force = false,
-  /** The person's own click; an agent's wish needs room like any other start. */
-  manual = true
+  session?: string
 ) {
-  attachable(view, tabs(), name, session)
-  const admitted = await checkStart(view.settings?.force || force, manual, {
-    agent: 'claude',
-    project: view.folder,
-    side: view.wsl ? 'ubuntu' : undefined
-  })
+  const prior = attachable(view, tabs(), name, session)
+  await checkDisk(prior.director.folder || view.folder)
   const { id, title, director } = attachable(view, tabs(), name, session)
   const node = makeChat(title, 'claude', '', director)
-  node.slot = admitted?.slot
-  node.startSide = admitted?.side
+  node.manualStart = true
   node.folder = director.folder || view.folder
   node.interactive = true
   node.kept = true

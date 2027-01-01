@@ -1,19 +1,17 @@
 import { noteMemory } from './stall-watch'
 import { readFile } from 'node:fs/promises'
-import { FRESH } from './room'
-import { rooms } from './room-state'
-export { rooms, observedWork } from './room-state'
+import { teamOf, type Preferences } from './preferences'
+
 import type { Hook } from './program-events'
 import { footprint } from './footprint'
+import { startDisk } from './start-disk'
 import type {
   RateLimitState,
   ProviderRateLimits,
   RateLimitWindow
 } from '../shared/agent-usage/rate-limits/rate-limit-types'
 import { limitsReader } from '../main/memory/map-limits'
-import { heavySteps } from '../main/memory/heavy-steps'
-import { computer } from '../main/memory/map-computer'
-import { assess } from '../shared/agent-map/resources'
+import { computer, withKeeperMemory } from '../main/memory/map-computer'
 import type { Sample } from './shared'
 type WindowData = { windowDurationMins?: number; usedPercent?: number; resetsAt?: number }
 type EventData = {
@@ -207,23 +205,31 @@ export function restoreLimits(agent: 'claude' | 'codex', data?: ProviderRateLimi
   state[agent] = data ?? null
 }
 export function currentLimits() {
-  return quotas(state, Date.now(), rooms.rules.keep, doubted > 0)
+  return quotas(state, Date.now(), teamOf(limitPreference).keep, doubted > 0)
+}
+
+const FRESH = 12000
+let limitPreference: Pick<Preferences, 'keep'> | undefined
+export const quotaPreference = (settings?: Preferences) => {
+  limitPreference = settings
 }
 
 function available(sample: Sample): Sample {
-  const current = { ...sample, limits: currentLimits() }
-  return { ...current, ...assess(current, rooms.need({})) }
+  const display = withKeeperMemory(sample)
+  return {
+    ...sample,
+    ...display,
+    miss:
+      display.memory !== sample.memory && display.memory
+        ? { ...sample.miss, memory: 0 }
+        : sample.miss,
+    limits: currentLimits()
+  }
 }
 const quotas = limitsReader()
 const misses: Record<string, number> = { cpu: 0, disk: 0, memory: 0 }
 let cached: Sample | undefined
 let pending: Promise<Sample> | undefined
-let requestedAt: number | undefined
-export function startReading() {
-  const reading = measure().catch(() => undefined)
-  const left = Math.max(0, 3000 - (Date.now() - (requestedAt ?? Date.now())))
-  return Promise.race([reading, new Promise<undefined>((resolve) => setTimeout(resolve, left))])
-}
 /** A test of the app says itself how full the computer is; nobody else sets this. */
 async function stand(c: Awaited<ReturnType<typeof computer>>) {
   const file = process.env.APP_TEST_COMPUTER
@@ -236,14 +242,9 @@ async function stand(c: Awaited<ReturnType<typeof computer>>) {
 let windowsAt = 0
 async function read() {
   const c: Awaited<ReturnType<typeof computer>> = await stand(await computer())
-  if (c.memory) {
-    requestedAt = undefined
-  }
   for (const k of ['cpu', 'disk', 'memory'] as const) {
     misses[k] = c[k] == null ? misses[k] + 1 : 0
   }
-  rooms.heavy = heavySteps(c.at)
-  rooms.reading(c.at, c.agents, c)
   noteMemory(c.wsl?.free, c.at)
   c.memoryAt = c.memory ? c.at : cached?.memoryAt
   if (c.windows) {
@@ -257,22 +258,25 @@ async function read() {
   }
   cached = {
     diskChange: footprint(c.at),
-    ...assess({ ...c, limits: quotas(state, c.at) }, rooms.need({})),
+    ...c,
+    limits: quotas(state, c.at),
     miss: { ...misses }
   }
   return cached
 }
-export async function measure() {
+async function readSample() {
   if (cached && Date.now() - cached.at < 1450) {
-    return available(cached)
-  }
-  if (!pending) {
-    requestedAt ??= Date.now()
+    return cached
   }
   pending ??= read().finally(() => {
     pending = undefined
   })
-  return pending.then(available)
+  return pending
+}
+export async function measure(folder?: string) {
+  const [sample, disk] = await Promise.all([readSample(), folder ? startDisk(folder) : undefined])
+  const display = available(sample)
+  return disk ? { ...display, disk } : display
 }
 /** How full the conversation is, from Claude's status line. */
 export function statusContext(

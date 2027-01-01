@@ -61,7 +61,8 @@ export function mark(
   item.ready = ready || keepReady || undefined
   if (state !== 'done' && !keepReady) {
     item.builtIn = builtIn
-    item.installedIn = undefined
+    // Said ready once more without another version: the one that is live still counts.
+    item.installedIn = ready && !release ? item.installedIn : undefined
   }
   item.marked = Date.now()
   if (state !== 'open' || ready) {

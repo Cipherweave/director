@@ -3,7 +3,7 @@ import type {
   RateLimitState
 } from '../../shared/agent-usage/rate-limits/rate-limit-types'
 import type { Limit } from '../../shared/agent-map/resources'
-import { KEEP } from '../../director/room'
+import { KEEP_DEFAULT } from '../../director/preferences'
 export function duration(m: number) {
   if (m === 10080) {
     return 'This week'
@@ -31,7 +31,7 @@ type Point = { at: number; left: number }
 export function limitsReader() {
   const series = new Map<string, Point[]>()
   /** `doubted`: a limit message came and no check since: Claude's number is old after 5 minutes. */
-  return (state: Partial<RateLimitState>, now: number, keep = KEEP, doubted = false) => {
+  return (state: Partial<RateLimitState>, now: number, keep = KEEP_DEFAULT, doubted = false) => {
     const result: Limit[] = []
     const used = new Set<string>()
     const active = new Set<string>()

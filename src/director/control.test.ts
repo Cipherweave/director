@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-vi.mock('./capacity', () => ({ checkStart: async () => ({ memory: 1 }), releaseSlot: () => {} }))
+vi.mock('./capacity', () => ({ checkDisk: async () => undefined }))
 const diagnostic = vi.hoisted(() => vi.fn())
 vi.mock('./signals', async (original) => {
   const { criticalLog } = await import('./critical-log')

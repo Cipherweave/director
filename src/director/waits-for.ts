@@ -4,6 +4,7 @@ import { boardIndex, boardNow, readBoardFacts } from './board-index'
 import { atWork, isCommand, itemOwner } from './item-state'
 import { called, taskWord } from '../shared/agent-map/names'
 import { asksOnly, waitFor, waitsUntil } from './wait-for'
+import { waitingForCheck, waitingText } from '../shared/agent-map/keeper'
 import { againText } from './reload-wait'
 import type { Board, Chat } from './shared'
 
@@ -22,9 +23,11 @@ const clock = (at: number) =>
   new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 /** A heavy command that does not fit into the free memory yet. */
-const memory = ({ name, since }: NonNullable<Chat['step']>) => ({
+const memory = ({ name, since, wait }: NonNullable<Chat['step']>) => ({
   short: 'Waits for memory',
-  why: `Waits for free memory: ${name}${since ? `, since ${clock(since)}` : ''}`
+  why: wait
+    ? `${name}. ${wait}`
+    : `Waits for free memory: ${name}${since ? `, since ${clock(since)}` : ''}`
 })
 
 /** A start that has no room yet. */
@@ -105,14 +108,23 @@ export function waitStep(n: Chat): Chat['waitStep'] {
 }
 function waitOf(step: Chat['messages'][number]): Chat['waitStep'] {
   const command = step.command ?? ''
-  const turn = /\bheavy\b/.test(command)
   // Its command alone: a title may well say "once" or "when".
   const waits = taskWord({ name: '', command }) === 'Waiting'
-  return turn || waits ? { text: step.text, at: step.at, turn, waits } : undefined
+  return waits ? { text: step.text, at: step.at, waits } : undefined
 }
 
 /** What this agent waits for now, if it waits. The Director above all others only talks. */
 export function waitsFor(board: Board, n: Chat): Waits | undefined {
+  if (n.keeper?.state === 'waiting') {
+    return {
+      short: waitingForCheck(n.keeper.note)
+        ? 'Waits for memory check'
+        : n.keeper.short
+          ? 'Waits for memory'
+          : 'Waits for its turn',
+      why: waitingText(n.keeper)
+    }
+  }
   const again = !n.reloading && againText(n)
   if (again) {
     return { short: 'Waits to reload', why: again }
@@ -128,10 +140,10 @@ export function waitsFor(board: Board, n: Chat): Waits | undefined {
     const commands = own.filter((c) => isCommand(c) && c.state === 'Working')
     if (n.state === 'Working') {
       // Its turn is open, but all it does is sit in a command that waits.
-      const step = waitStep(n) ?? n.waitStep
-      if (n.step?.waiting && step?.turn) {
+      if (n.step?.waiting) {
         return memory(n.step)
       }
+      const step = waitStep(n) ?? n.waitStep
       const now = boardNow(board)
       if (!step || now - (step.at ?? now) < LONG) {
         return

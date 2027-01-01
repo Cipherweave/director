@@ -4,12 +4,12 @@ import { Gauge as Meter, RefreshCw, Clock3 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Gauge, Limits } from './Meters'
 import { free, gb, type Point } from '@/components/agent-map/ComputerMeters'
-import { capacity, capacityNote, percent } from '../shared/agent-map/resources'
+import { diskCapacity, percent } from '../shared/agent-map/resources'
 import { OptimizePanel } from './OptimizePanel'
 import { command } from './client'
 import { PanelSize } from './PanelSize'
 import { arriving } from './Remote'
-import { missingReading, type Sample, type View } from './shared'
+import type { Sample, View } from './shared'
 /** The last readings of each computer: its tab shows them again at once, and never another one's. */
 const last = new Map<string, { sample: Sample; history: (Point & { diskMBps?: number })[] }>()
 export function Strip({
@@ -67,8 +67,7 @@ export function Strip({
           return
         }
         fail(false)
-        const reason = capacity(v)
-        onCapacity(reason.startsWith('Waiting') ? missingReading : reason)
+        onCapacity(diskCapacity(v))
         show(v)
         kept.current = [
           ...kept.current.filter((p) => v.at - p.at < 600000 && p.at < v.at),
@@ -102,6 +101,10 @@ export function Strip({
   }, [attempt, onCapacity, away, which])
   const plan = view.plan
   const delta = sample?.diskDelta
+  const room = sample?.room
+  const roomText =
+    room == null ? undefined : `Room for ${room} more ${room === 1 ? 'agent' : 'agents'}`
+  const diskWarning = sample && diskCapacity(sample)
   // Not connected, or before the first answer, there is nothing to try again.
   const retry = away || (!sample && !offline) ? undefined : () => refresh((x) => x + 1)
   const chart = (k: keyof Point | 'diskMBps') => history.map((p) => ({ at: p.at, v: p[k] }))
@@ -133,9 +136,11 @@ export function Strip({
                   ? (unseen ?? (coming ? 'Reconnecting…' : 'Not connected'))
                   : offline
                     ? 'Connection lost'
-                    : (sample?.summary.split(' · ')[0] ?? 'Reading…')}
+                    : sample
+                      ? roomText
+                      : 'Reading…'}
               </b>
-              <small>{sample ? capacityNote(sample) || sample.reason : undefined}</small>
+              {diskWarning && <small>{diskWarning}</small>}
               {offline && !away && <Button onClick={retry}>Retry</Button>}
             </div>
             {sample?.diskChange && <div role="status">{sample.diskChange}</div>}
