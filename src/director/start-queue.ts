@@ -1,9 +1,7 @@
-import { rooms } from './room-state'
-import type { lifetime } from './program-lifetime'
 import type { Chat } from './shared'
 
 type Entry = {
-  start: () => Pick<ReturnType<typeof lifetime>, 'watchStart'>
+  start: () => void
   check: () => Promise<string>
   failed: (error: unknown) => void
   update: () => void
@@ -11,29 +9,7 @@ type Entry = {
 
 const checking = new WeakMap<Chat, Entry>()
 
-function begin(n: Chat, entry: Entry) {
-  const { id, agent, startSide: side } = n
-  const slot = (n.slot ??= rooms.start({ id, agent, side }, Date.now()))
-  function leave() {
-    rooms.release(slot)
-    if (n.slot === slot) {
-      n.slot = undefined
-    }
-  }
-  try {
-    const client = entry.start()
-    if (agent === 'codex') {
-      client.watchStart(() => {}, leave)
-    }
-  } catch (error) {
-    leave()
-    throw error
-  }
-}
-
 export function cancelStart(n: Chat) {
-  rooms.release(n.slot)
-  n.slot = undefined
   checking.delete(n)
 }
 
@@ -49,11 +25,11 @@ export function scheduleStart(n: Chat, entry: Entry) {
       }
     })
   } else {
-    begin(n, entry)
+    entry.start()
   }
 }
 
-/** Check once, then start or report the refusal. Closing a chat cancels an unfinished check. */
+/** Check the disk once. Closing a chat cancels an unfinished check. */
 export async function scheduleCheckedStart(n: Chat, entry: Entry) {
   if (checking.has(n)) {
     return
@@ -67,7 +43,7 @@ export async function scheduleCheckedStart(n: Chat, entry: Entry) {
     if (reason) {
       throw new Error(reason)
     }
-    begin(n, entry)
+    entry.start()
   } catch (error) {
     if (checking.get(n) === entry) {
       entry.failed(error)

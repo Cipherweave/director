@@ -54,7 +54,8 @@ function same(old: unknown, now: unknown): boolean {
     )
   }
   for (const key in now) {
-    if (now[key] !== undefined && !(Object.hasOwn(old, key) && same(old[key], now[key]))) {
+    const value = now[key]
+    if (value !== undefined && !(Object.hasOwn(old, key) && same(old[key], value))) {
       return false
     }
   }
@@ -66,11 +67,23 @@ function same(old: unknown, now: unknown): boolean {
   return true
 }
 
+/** What one who compares again and again knows of the entries in a list. */
+export type Known = {
+  skip: (next: unknown, before: unknown) => boolean
+  /** Record what was compared at this key. */
+  equal?: (next: unknown, before: unknown, key: Key) => void
+  /** Of a long list without names: only these places are looked at, and all from `end` on. */
+  parts?: (
+    next: unknown[],
+    before: unknown[],
+    key: Key
+  ) => { places: [number, number][]; end: number } | undefined
+}
 /**
- * Makes `old` equal to `now` and returns the steps that did it. An entry that `pass` takes for
- * settled, before and now, is not looked into: a later comparison without it finds what changed.
+ * Makes `old` equal to `now` and returns the steps that did it. An entry that `known` skips is
+ * not looked into: whoever skips it says how a change in it is found later.
  */
-export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
+export function changes(old: Dict, now: Dict, known?: Known) {
   const steps: Step[] = []
   /** Where it looks now: one list for the whole way, copied only when something is new there. */
   const place: Key[] = []
@@ -79,8 +92,12 @@ export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
     replace(list, at, gone, fresh)
     steps.push([[...place], at, gone, fresh])
   }
-  function inside(list: Dict | unknown[], key: Key, next: unknown) {
-    const before = own(list as Dict, key)
+  function inside(
+    list: Dict | unknown[],
+    key: Key,
+    next: unknown,
+    before = own(list as Dict, key)
+  ) {
     if (before === next) {
       return
     }
@@ -103,8 +120,10 @@ export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
   }
   function inObject(before: Dict, next: Dict) {
     for (const key in next) {
-      if (next[key] !== undefined) {
-        inside(before, key, next[key])
+      const value = next[key]
+      if (value !== undefined) {
+        const prior = own(before, key)
+        if (prior !== value) inside(before, key, value, prior)
       }
     }
     for (const key in before) {
@@ -116,15 +135,24 @@ export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
   }
   const id = (v: unknown) => (isObject(v) ? v.id : undefined)
   function inList(before: unknown[], next: unknown[]) {
+    const key = place.at(-1)!
+    const parts = known?.parts?.(next, before, key)
+    let from = parts?.end ?? 0
     // A list that is kept short loses its oldest entries as new ones come.
-    if (before.length && next.length && !same(before[0], next[0]) && id(before[0]) === undefined) {
+    if (
+      !parts &&
+      before.length &&
+      next.length &&
+      id(before[0]) === undefined &&
+      !same(before[0], next[0])
+    ) {
       const dropped = before.findIndex((v) => same(v, next[0]))
       if (dropped > 0) {
         splice(before, 0, dropped, [])
       }
     }
     const both = Math.min(before.length, next.length)
-    let named = 0
+    let named = from
     while (named < both && id(next[named]) !== undefined && id(before[named]) === id(next[named])) {
       named++
     }
@@ -150,10 +178,17 @@ export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
       }
     }
     // Agents and items have names: each is compared with itself, and new ones come at the end.
-    let from = 0
+    for (const [start, stop] of parts?.places ?? []) {
+      for (let at = start; at < stop; at++) {
+        if (!same(before[at], next[at])) {
+          inside(before, at, next[at])
+        }
+      }
+    }
     for (; from < named; from++) {
-      if (!(pass?.(next[from]) && pass(before[from]))) {
+      if (!known?.skip(next[from], before[from])) {
         inside(before, from, next[from])
+        known?.equal?.(next[from], before[from], from)
       }
     }
     while (from < both && same(before[from], next[from])) {
@@ -173,6 +208,7 @@ export function changes(old: Dict, now: Dict, pass?: (v: unknown) => boolean) {
     } else {
       splice(before, from, before.length - end - from, next.slice(from, next.length - end))
     }
+    known?.equal?.(next, before, key)
   }
   inObject(old, now)
   return steps

@@ -17,6 +17,7 @@ export function Condition({
   opening: boolean
   open: () => void
 }) {
+  const step = stepWords(node)
   const Status = node.question
     ? CircleHelp
     : ['Paused', 'Stopped', 'Failed'].includes(node.state)
@@ -28,15 +29,20 @@ export function Condition({
         <>
           <span className={`status ${node.state.split(' ')[0]}`}>
             <Status />
-            {node.interactive && node.question ? node.line : (stepWords(node)?.state ?? node.state)}
+            {node.interactive && node.question ? node.line : (step?.state ?? node.state)}
           </span>
-          {node.state !== 'Idle' && !(node.interactive && node.question) && (
-            <span>{statusText(node)}</span>
+          {node.step?.waiting && step ? (
+            <span>{step.line}</span>
+          ) : (
+            node.state !== 'Idle' &&
+            !(node.interactive && node.question) && <span>{statusText(node)}</span>
           )}
         </>
       )}
       {node.coming && (
-        <Motion>{node.line && node.coming !== 'opens' ? node.line : 'Opening'}</Motion>
+        <Motion>
+          {node.startWait ?? (node.line && node.coming !== 'opens' ? node.line : 'Opening')}
+        </Motion>
       )}
       {node.state === 'Paused' && (
         <Button size="sm" variant="outline" disabled={opening} onClick={open}>

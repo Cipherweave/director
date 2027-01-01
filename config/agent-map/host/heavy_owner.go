@@ -2,12 +2,13 @@ package main
 
 import (
 	"crypto/sha256"
+	"director/host/keeper"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
-	"sync/atomic"
+
 	"time"
 )
 
@@ -24,15 +25,7 @@ type origin struct {
 	Alone bool `json:"alone,omitempty"`
 }
 
-type ending struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Owner  string `json:"owner"`
-	Passed bool   `json:"passed"`
-	// Unix milliseconds.
-	At  int64  `json:"at"`
-	Log string `json:"log,omitempty"`
-}
+type ending = keeper.Ending
 
 // How long an ending is kept for an app that is closed, and how long a running one hears it.
 const (
@@ -66,77 +59,38 @@ type link struct {
 	birth uint64
 }
 
-type watch struct {
-	links   []link
-	looked  bool
-	gone    time.Time
-	stopped atomic.Bool
+func linksGone(links []link) bool {
+	return slices.ContainsFunc(links, func(l link) bool { at, ok := birth(l.pid); return !ok || at != l.birth })
 }
-
-// stopping: this step was told to stop. When a chat closes, everything of it is told at once and the
-// waiting program may be gone first: from now on that says nothing.
-func (q *queue) stopping() {
-	if q != nil {
-		q.waits.stopped.Store(true)
+func queueFolder() (string, error) {
+	if own := os.Getenv("DIRECTOR_HEAVY_FOLDER"); filepath.IsAbs(own) {
+		return own, nil
 	}
+	cache, err := os.UserCacheDir()
+	return filepath.Join(cache, "director-heavy"), err
 }
-
-// A closing chat ends its programs from the top down, within a second or so. A waiting program that
-// is gone for longer than this was closed by itself.
-const closing = 1500 * time.Millisecond
-
-// heed looks whether somebody still waits for this step. over: the step ended by itself.
-func (q *queue) heed(over bool) {
-	if q.me.Owner == "" || q.me.Alone || q.waits.stopped.Load() {
+func writeEnding(e ending) {
+	dir, err := queueFolder()
+	if err != nil || os.MkdirAll(dir, 0700) != nil {
 		return
 	}
-	if !q.waits.looked {
-		q.waits.looked = true
-		q.waits.links, q.me.Alone = above()
-		return
-	}
-	if q.waits.gone.IsZero() && slices.ContainsFunc(q.waits.links, func(l link) bool {
-		at, ok := birth(l.pid)
-		return !ok || at != l.birth
-	}) {
-		q.waits.gone = time.Now()
-	}
-	q.me.Alone = !q.waits.gone.IsZero() && (over || time.Since(q.waits.gone) > closing)
-}
-
-// ended writes the ending down. To be called before the step's file is let go.
-func (q *queue) ended(passed bool) {
-	q.heed(true)
-	q.leaves(q.me, passed)
-}
-
-// lost does it for a step that was killed: what its file still says is all there is.
-func (q *queue) lost(file []byte) {
-	var s step
-	if json.Unmarshal(file, &s) == nil && s.Began > 0 {
-		q.leaves(s, false)
-	}
-}
-
-func (q *queue) leaves(s step, passed bool) {
-	if s.Owner == "" || !s.Alone {
-		return
-	}
-	name := filepath.Join(q.dir, fmt.Sprintf("%020d.end", s.Place))
+	e.At = time.Now().UnixMilli()
+	name := filepath.Join(dir, e.ID+".end")
 	if _, err := os.Stat(name); err == nil {
 		return
 	}
-	b, err := json.Marshal(ending{fmt.Sprint(s.Place), s.Name, s.Owner, passed, time.Now().UnixMilli(), s.Log})
+	b, err := json.Marshal(e)
 	if err != nil {
 		return
 	}
-	// Written beside it and moved: nobody reads half of it. Two that find it write the same.
-	part := fmt.Sprintf("%s.%d", name, os.Getpid())
-	if err = os.WriteFile(part, b, 0o600); err == nil {
-		err = os.Rename(part, name)
-	}
+	part, err := os.CreateTemp(dir, ".ending-")
 	if err != nil {
-		os.Remove(part)
+		return
+	}
+	defer os.Remove(part.Name())
+	_, err = part.Write(b)
+	if part.Close() == nil && err == nil {
+		_ = os.Rename(part.Name(), name)
 	}
 }
 
@@ -171,4 +125,10 @@ func heavyEnded() []ending {
 		}
 	}
 	return list[max(0, len(list)-endingMost):]
+}
+
+func lostEnding(row keeper.Row) {
+	if row.Kind == keeper.Build && row.Owner != "" {
+		writeEnding(ending{ID: row.ID, Name: row.Name, Owner: row.Owner, Log: row.Log, End: "lost"})
+	}
 }

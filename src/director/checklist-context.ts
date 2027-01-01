@@ -17,8 +17,8 @@ const states: Record<Exclude<ItemMark, 'done'>, string> = {
   doing: 'Being worked on',
   asks: 'Waiting for you',
   ready: 'Built, last check missing',
-  update: 'In the next update',
-  confirm: 'Installed, awaiting confirmation'
+  update: 'Waits for its version',
+  confirm: 'Its version is live, look at it now'
 }
 const lastMessages = new WeakMap<Chat, string>()
 const lastToolReply = new WeakMap<Chat, number>()

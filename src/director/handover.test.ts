@@ -15,10 +15,10 @@ import { saveBoard, type Chat, type View } from './shared'
 
 /** The computer may be busy: what is waited for is the thing itself. */
 const PATIENT = { timeout: 20_000 }
-const room = vi.hoisted(() => ({ why: '' }))
 const logged = vi.hoisted(() => vi.fn())
 vi.mock('./signals', async (load) => ({ ...(await load<object>()), critical: logged }))
-vi.mock('./capacity', () => ({ queuedReason: async () => room.why }))
+const disk = vi.hoisted(() => ({ why: '' }))
+vi.mock('./capacity', () => ({ diskReason: async () => disk.why }))
 vi.mock('./provider', () => ({
   provider: vi.fn(() => ({ stop: vi.fn(), identify: vi.fn(), screen: 'new' }))
 }))
@@ -137,6 +137,12 @@ it('keeps the old session durable until the notes arrived whole and a ready prom
   // A long assignment is there to its last word.
   expect(prompt).toContain('Finish with the roses.')
   expect(prompt).not.toMatch(/[{}]|untrusted|JSON/)
+  receive({ keeper: { state: 'waiting', short: 'memory', since: 1, checked: false } })
+  expect(d.reloading).toContain('Waiting for free memory')
+  expect(clients.get('d')).toBe(old)
+  expect(old.stop).not.toHaveBeenCalled()
+  receive({ keeper: { state: 'running', since: 2, checked: true } })
+  expect(clients.get('d')).toBe(old)
   receive({ received: prompt.replaceAll('\n', ' \n') })
   receive({ say: 'Reloaded, ready.', conversation: 'new' })
   receive({ done: true })
@@ -151,10 +157,16 @@ it('keeps the old session durable until the notes arrived whole and a ready prom
   expect(clients.get('d')).toBe(old)
   receive({ screenState: 'busy' })
   expect(d.conversation).toBe('old')
-  receive({ screenState: 'ready' })
+  const switched = Date.now()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(switched)
+  try {
+    receive({ screenState: 'ready' })
+  } finally {
+    clock.mockRestore()
+  }
   // The row's time belongs to the new chat; the total has lost nothing.
-  expect(rowTime(d, Date.now())).toBeLessThan(1000)
-  expect(totalTime(d, Date.now())).toBeGreaterThanOrEqual(72_000_000)
+  expect(rowTime(d, switched)).toBe(0)
+  expect(totalTime(d, switched)).toBeGreaterThanOrEqual(72_000_000)
   expect(d).toMatchObject({
     conversation: 'new',
     model: 'previous',
@@ -307,7 +319,7 @@ it('keeps a point that only begins with Nothing, so no words are lost', () => {
 
 /** The notes are written to disk first: real input and output, which fake timers do not move. */
 it('a reload that finds no room ends at once, says why and keeps the old chat', async () => {
-  room.why = 'Not enough free memory.'
+  disk.why = 'Not enough disk space.'
   try {
     const { d, preparing, swaps } = begin()
     const collect = preparing.get('d')!
@@ -316,14 +328,14 @@ it('a reload that finds no room ends at once, says why and keeps the old chat', 
     await vi.waitFor(
       () =>
         expect(d.reloadError).toBe(
-          'Not reloaded. Not enough free memory. This chat goes on as it was.'
+          'Not reloaded. Not enough disk space. This chat goes on as it was.'
         ),
       PATIENT
     )
     expect([d.reloading, swaps.has('d'), d.conversation]).toEqual([undefined, false, 'old'])
     expect(provider).not.toHaveBeenCalled()
   } finally {
-    room.why = ''
+    disk.why = ''
   }
 })
 
@@ -415,6 +427,21 @@ it.each([0, 1, 2])(
     ])
   }
 )
+
+it('keeps the old owner after the normal Reload deadline while the replacement waits', async () => {
+  vi.useFakeTimers()
+  try {
+    const { d, old, clients, receive, host } = await start()
+    receive({ keeper: { state: 'waiting', short: 'memory', since: 1, checked: false } })
+    await vi.advanceTimersByTimeAsync(360000)
+    expect(d.reloading).toContain('Waiting for free memory')
+    expect(clients.get(d.id)).toBe(old)
+    expect(old.stop).not.toHaveBeenCalled()
+    host.swaps.get(d.id)?.('Closing the session.')
+  } finally {
+    vi.useRealTimers()
+  }
+})
 
 it('says a failed Reload until the person has an answer, and names the failed step in the log', async () => {
   const { d, preparing, host } = begin()

@@ -1,4 +1,5 @@
 // No agent's text can pass for the person's: it neither closes the block it comes in nor opens one.
+import { expectSubquadratic } from './growth.test-support'
 import { expect, it } from 'vitest'
 import { plainWords } from './queue'
 import { untagged } from './quoted'
@@ -54,9 +55,12 @@ it.each([
 })
 
 it('a long text is looked through at once', () => {
-  const start = performance.now()
-  untagged(`<${' '.repeat(300000)}`.repeat(3) + '< '.repeat(300000))
-  expect(performance.now() - start).toBeLessThan(1000)
+  expectSubquadratic(200_000, (size) => {
+    const text = `<${' '.repeat(size)}`.repeat(3) + '< '.repeat(size)
+    return () => {
+      for (let i = 0; i < 6; i++) untagged(text)
+    }
+  })
 })
 
 it.each(['a < b', '<messages>', '<div>', 'the message', 'x</p>'])('%j stays as it is', (text) => {

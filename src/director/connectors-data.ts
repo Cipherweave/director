@@ -22,6 +22,7 @@ export function servers(data: unknown) {
   return Array.from(rows, ([name, status]) => ({ name, status }))
 }
 export function statusText(node: Chat) {
+  if (node.state === 'Starting' && node.startWait) return node.startWait
   return /^\s*\d+ MCP servers?\b/i.test(node.line ?? '')
     ? 'Ready'
     : node.line

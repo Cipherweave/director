@@ -27,6 +27,18 @@ it('knows when the memory of the app was emptied, and not when it only shrinks a
   expect(fallOf(12 * mb, 250 * mb)).toBe(false)
 })
 
+/** The lines of the standstills that are over. On a busy computer the watcher writes them later. */
+async function standstills(log: string, count: number) {
+  for (let i = 0; ; i++) {
+    const text = existsSync(log) ? readFileSync(log, 'utf8') : ''
+    const lines = text.split('\n').filter((line) => / blocked \d+ ms in /.test(line))
+    if (lines.length >= count || i === 40) {
+      return lines
+    }
+    await wait(100)
+  }
+}
+
 it('writes when a block starts and, when it ends, the function that blocked the main thread', async () => {
   dir = mkdtempSync(join(tmpdir(), 'stall-'))
   const log = join(dir, 'signals.log')
@@ -35,15 +47,15 @@ it('writes when a block starts and, when it ends, the function that blocked the 
   await wait(1500)
   expect(existsSync(log)).toBe(false)
   blockOnPurpose(1500)
-  await wait(600)
+  await standstills(log, 1)
   stop()
   const logLines = readFileSync(log, 'utf8').trim().split('\n')
   // A loaded worker can report progress too. Check the start and end of the deliberate block.
-  const ended = logLines.findIndex((line) => / blocked \d+ ms in blockOnPurpose /.test(line))
+  const last = logLines.findIndex((line) => / blocked \d+ ms in blockOnPurpose /.test(line))
   const started = logLines
-    .slice(0, ended)
+    .slice(0, last)
     .findLast((line) => / ms so far, still blocked /.test(line))
-  const lines = [started ?? '', logLines[ended] ?? '']
+  const lines = [started ?? '', logLines[last] ?? '']
   expect(lines[0], logLines.join('\n')).toMatch(
     / stall: main process blocked for \d+ ms so far, still blocked \| /
   )
@@ -77,15 +89,12 @@ it('says how many memory pages a standstill brought in and how long the drive to
   while (Date.now() < end) {
     if (kept.length < 24) kept.push(Buffer.alloc(4 << 20, 1))
   }
-  await wait(600)
+  const lines = await standstills(log, 2)
   stop()
-  const ended = readFileSync(log, 'utf8')
-    .split('\n')
-    .filter((line) => / blocked \d+ ms in /.test(line))
-  expect(ended).toHaveLength(2)
-  const pages = ended.map((line) => {
-    // The drive is asked once, when the standstill is first seen; by its end the answer is there.
-    expect(line).toMatch(/ \| drive answered in \d+\.\d s \| /)
+  expect(lines).toHaveLength(2)
+  const pages = lines.map((line) => {
+    // The drive is asked once, when the standstill is first seen; a busy one answers after its end.
+    expect(line).toMatch(/ \| drive (?:answered in|has not answered for) \d+\.\d s \| /)
     return Number(
       line.match(/ \| memory pages brought in (\d+), from the drive (\d+|not known) \| /)![1]
     )
@@ -98,9 +107,11 @@ it('says all the jobs a standstill was made of, each with its own time, and what
   const log = join(dir, 'signals.log')
   // By the clock the jobs are measured with: the other one counts whole milliseconds only, and a
   // block by it can be up to one shorter.
-  const block = (ms: number) => {
-    const end = performance.now() + ms
-    while (performance.now() < end) {}
+  const actual: Record<string, number> = {}
+  const block = (ms: number, name?: string) => {
+    const start = performance.now()
+    while (performance.now() - start < ms) {}
+    if (name) actual[name] = performance.now() - start
   }
   const stop = watchStalls(log, { jobs })
   await wait(300)
@@ -109,22 +120,18 @@ it('says all the jobs a standstill was made of, each with its own time, and what
   setTimeout(() => job('short', () => block(700)), 300)
   await wait(1600)
   // One after the other, without a pause for anything else; one job inside another counts once.
-  setTimeout(() => job('saving', () => block(600)), 0)
-  setTimeout(
-    () =>
-      job('tick', () => {
-        block(200)
-        job('index', () => block(300))
-      }),
-    0
-  )
   setTimeout(() => {
+    job('saving', () => block(850, 'saving'))
+    job('tick', () => {
+      block(200, 'tick')
+      job('index', () => block(300, 'index'))
+    })
     expect(() =>
       job('tick', () => {
         throw new Error('as it is')
       })
     ).toThrow('as it is')
-    block(250)
+    block(250, 'other')
   }, 0)
   // The line comes from another thread, on a busy computer late: it is waited for, not a set time.
   const lines = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n') : [])
@@ -142,15 +149,12 @@ it('says all the jobs a standstill was made of, each with its own time, and what
     made.split(', ').map((p) => [p.replace(/ \d+ ms$/, ''), +p.match(/(\d+) ms$/)![1]])
   )
   expect(Object.keys(ms).toSorted()).toEqual(['index', 'other', 'saving', 'tick'])
-  for (const [name, least] of [
-    ['saving', 600],
-    ['index', 300],
-    ['tick', 200],
-    ['other', 100]
-  ] as const) {
-    expect(ms[name], name).toBeGreaterThanOrEqual(least)
-    expect(ms[name], name).toBeLessThan(least + 250)
+  // Allow watcher sampling and rounding, while still detecting a nested job counted twice.
+  for (const name of ['saving', 'index', 'tick']) {
+    expect(ms[name], name).toBeGreaterThanOrEqual(Math.floor(actual[name]))
   }
+  expect(ms.tick - actual.tick).toBeLessThan(actual.index / 2)
+  expect(ms.other).toBeGreaterThanOrEqual(100)
 }, 15000)
 
 it('has the freeze in the log while it lasts, so an app ended from outside during it still left it', async () => {

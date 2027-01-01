@@ -1,3 +1,25 @@
+1.4.17
+
+- A task that is built but can only be seen after an update says so: "Waits for version 1.4". It no longer counts as left unfinished. Once you or an agent says that the version is live, its manager is told exactly which tasks to look at. Director itself ticks none.
+- Words you typed but did not send are kept when Director closes suddenly. At most about a second of typing is lost.
+
+1.4.16
+
+- One place now decides when a build, a test or an agent may start: one list, one lock and one rule for free memory, for Windows and Ubuntu together. The earlier parts that each decided for themselves are gone.
+- A job that waits says what it waits for. When the memory cannot be checked, nothing waits for good: after a minute a build ends with that reason and an agent starts anyway. An agent you open yourself starts after two seconds.
+- A job whose starter died no longer holds up the others.
+- Chats that are open keep no memory back for themselves. A new agent or a job waits only when what it needs itself is not free.
+- When memory is nearly used up, a build ends first. If no build runs, Director closes one helper for a moment: one at rest, otherwise one between two steps. It opens again with its chat as soon as there is room, and its manager is told why. The Director and the managers are never closed.
+- A message that an agent takes a little late no longer counts as failed.
+- An update no longer stops because a small program of Director still runs as the app closes. That program could start itself again and again after the close; it no longer does, and the installer frees its file first.
+- A message that ends with a backslash goes in at once, with the backslash. Before, it was shown as failed although it arrived, and stood in Chat twice.
+- A line from Director to a manager stands in its chat once, no longer a second time as if you had typed it.
+- An agent that works always shows a full circle and its time on the map, also when it waits for something. The wait shows once it rests.
+- Two messages that an agent sends in one command each reach the checklist, with the right sender.
+- A task that arrives during a long turn comes onto the checklist in that turn, also when the app is slow to answer.
+- A very long text that Director itself typed no longer counts as a message from you.
+- Shorter stops with long chats: the window's picture looks only at what can have changed, not at every message each time.
+
 1.4.15
 
 - A Reload no longer fails because an agent has much to do. What the notes have no room for, such as a long list of tasks, a timer or a watch command, comes whole with the same message.

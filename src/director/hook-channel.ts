@@ -71,6 +71,21 @@ export function register(token: string, read: Read) {
 }
 
 /** Hands one event on. It never says anything back. */
+/**
+ * Claude tells every step by a hook of its own: what a manager's hooks for its rows and its end ask
+ * beside it would tell the step twice, a prompt as one more message. Codex has that one hook only.
+ */
+export function tellsStep(raw: string, mode?: string) {
+  if (mode !== 'rows' && mode !== 'finish') {
+    return true
+  }
+  try {
+    return !!JSON.parse(raw)?.turn_id
+  } catch {
+    return false
+  }
+}
+
 export function signal(token: string | undefined, raw: string): undefined {
   void dispatchHook(token, raw)
 }

@@ -16,8 +16,8 @@ const MARKS: Record<Exclude<ItemMark, 'done'>, string> & Record<string, string> 
   paused: 'Paused',
   doing: 'In work',
   ready: 'Finished, being checked',
-  update: 'Goes out with the next update',
-  confirm: 'Installed, please confirm',
+  update: 'Waits for its version',
+  confirm: 'Live, last look missing',
   started: 'Started',
   open: 'Not started'
 }

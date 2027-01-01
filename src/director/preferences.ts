@@ -37,7 +37,6 @@ export type Preferences = {
   codexAutoReview?: boolean
   /** The relay a Director may be shared through (relayName); empty: that way is not offered. */
   relay?: string
-  force: boolean
   size: string
   motion: string
   shell: string
@@ -47,8 +46,6 @@ export type Preferences = {
   minutes: number
   /** A saved share, still used when reading provider limits. */
   keep?: number
-  /** Percent of memory kept free for the person's own programs (2 to 50); unset = default rule. */
-  memoryFree?: number
 }
 export const KEEP_DEFAULT = 15
 export const initial: Preferences = {
@@ -58,7 +55,6 @@ export const initial: Preferences = {
   recordSignals: false,
   claudeContext: false,
   realTerminal: true,
-  force: false,
   size: 'Normal',
   motion: 'System',
   shell: 'Default',
@@ -99,7 +95,7 @@ export function validSettings(p: Preferences) {
     (p.realTerminal === undefined || typeof p.realTerminal === 'boolean') &&
     (p.codexAutoReview === undefined || typeof p.codexAutoReview === 'boolean') &&
     (p.relay === undefined || relayName(p.relay) === p.relay) &&
-    [p.force, p.waiting, p.done].every((v) => typeof v === 'boolean') &&
+    [p.waiting, p.done].every((v) => typeof v === 'boolean') &&
     [p.director, p.manager, p.helper].every(
       (d) =>
         (d.folder === undefined || typeof d.folder === 'string') &&

@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"testing"
+
+	"director/host/keeper"
+)
 
 func TestWindowsToolServersAreNotTasks(t *testing.T) {
 	rows := []process{
@@ -26,5 +30,19 @@ func TestWindowsToolServersAreNotTasks(t *testing.T) {
 	}
 	if got := toolProcesses(codex, 20); got != 3 {
 		t.Fatalf("%d processes left out, want the launcher's two and the code host", got)
+	}
+}
+
+// Beside a build on Windows stands the program that held it back until it was in its job.
+func TestTheGateOfABuildIsNoWork(t *testing.T) {
+	rows := []process{
+		{10, 1, "claude.exe", "claude"},
+		{11, 10, "bash.exe", "bash -c build"},
+		{12, 11, "director.exe", "director orchestration heavy -- build"},
+		{13, 12, "director.exe", "director " + keeper.WindowsGateMode + " 1 2 3 4 5 6"},
+		{14, 13, "build.exe", "build"},
+	}
+	if got := toolProcesses(rows, 10); got != 1 {
+		t.Fatalf("%d of these are no work, not only the gate", got)
 	}
 }

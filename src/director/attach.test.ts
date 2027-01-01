@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-vi.mock('./capacity', () => ({ checkStart: async () => ({ memory: 1 }) }))
+vi.mock('./capacity', () => ({ checkDisk: async () => undefined }))
 vi.mock('./workers', () => ({
   makeChat: (name: string, agent: string, model: string, parent?: { id: string }) => ({
     id: `id-${name}`,

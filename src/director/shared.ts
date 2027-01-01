@@ -12,7 +12,8 @@ import type { Tab } from '../../design/agent-map/Tabs'
 import { defaultRoles as defaults, type Roles } from '../shared/agent-map/roles'
 export { defaults }
 import type { AgentBoard, AgentNode } from '../shared/agent-map/types'
-import type { Resources } from '../shared/agent-map/resources'
+import type { Tell } from '../shared/agent-map/keeper'
+import type { Computer } from '../shared/agent-map/resources'
 export type Program = 'claude' | 'codex'
 export type Stored = { name: string; type: string; key: string }
 import type { Upload } from './uploads'
@@ -21,11 +22,11 @@ export type { Upload } from './uploads'
 export type Chat = AgentNode & {
   messagePreview?: string
   /** In the window only, for an agent that is not open: the command it sits in, when that waits. */
-  waitStep?: { text: string; at?: number; turn: boolean; waits: boolean }
+  waitStep?: { text: string; at?: number; waits: boolean }
   agent: Program
   folder?: string
-  slot?: number
-  startSide?: 'own' | 'ubuntu'
+  keeper?: Tell
+  manualStart?: boolean
   interactive?: boolean
   screen?: string
   mapUnavailable?: boolean
@@ -229,14 +230,13 @@ export type View = {
   setupNotice?: string
   /** Which installed program wrote this state: a different one means it was updated. */
   build?: string
-  blocked?: string
   draft?: boolean
   preference?: { agent: Program; model: string; exact?: boolean; effort?: string }
   closedAt?: number
   board: Board
   selected?: string
   folder: string
-  windowsLeft?: Resources['limits']
+  windowsLeft?: Computer['limits']
   quotas?: Partial<
     Record<Program, { busy?: boolean; error?: string; failed?: boolean; next?: number }>
   >
@@ -258,7 +258,6 @@ export type View = {
   computers?: { id: string; name: string; address: string }[]
   keyGap?: string
 }
-export const missingReading = 'No memory reading yet. You can start without it.'
 export type Command = {
   /** Set by the host for a phone, never taken from it. */
   phone?: boolean
@@ -295,7 +294,7 @@ export type Command = {
   anyway?: boolean
   roles?: Roles
 }
-export type Sample = Resources & { diskChange?: string; miss: Record<string, number> }
+export type Sample = Computer & { diskChange?: string; room?: number; miss: Record<string, number> }
 /** A message on its way in as its program ends is kept for the person to send or drop: never lost. */
 export const backInQueue = (n: Chat) => {
   const o = n.outgoing
@@ -308,8 +307,9 @@ export const backInQueue = (n: Chat) => {
 /** What belongs to a session that runs, and never to the saved state. */
 const LIVE = [
   'pending',
-  'slot',
-  'startSide',
+  'keeper',
+  'startWait',
+  'manualStart',
   'reloadWhenFree',
   'reloadAgain',
   'reloading',
@@ -354,8 +354,8 @@ export function saveBoard(board: Board) {
         ...n,
         deferred,
         pending: undefined,
-        slot: undefined,
-        startSide: undefined,
+        keeper: undefined,
+        manualStart: undefined,
         reloadWhenFree: undefined,
         reloadAgain: undefined,
         reloading: undefined,
@@ -377,6 +377,7 @@ export function saveBoard(board: Board) {
         ready: undefined,
         address: undefined,
         step: undefined,
+        startWait: undefined,
         typedAt: undefined,
         askedAt: undefined,
         reading: undefined,

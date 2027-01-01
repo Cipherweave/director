@@ -1,8 +1,10 @@
+import { memoryStop } from './memory-stop'
 import { operation } from './stall-watch'
 import { keepWorkingAtClose } from './at-close'
 import { job } from './job-marks'
 import { TERMINAL, termAction } from './program-io'
 import { describe, notify, renderView } from './tab-state'
+import { windowBoards } from './window-view'
 import { turns } from './turns'
 import { audit, critical } from './signals'
 import { startup } from './startup'
@@ -74,8 +76,10 @@ export function workspace(
     ended.now(v)
     const e: Entry = controller(v, win, update, preview, limits, () => saver.saved())
     list.push(e)
+    e.host.steppedBy(memory.step)
     return e
   }
+  const memory = memoryStop(() => list.filter((e) => !e.view.terminal), update)
   add(first)
   others.forEach(add)
   list.sort((a, b) => order.indexOf(id(a)) - order.indexOf(id(b)))
@@ -85,8 +89,9 @@ export function workspace(
     () => settings.keepWarm !== false,
     () => [...list.map((e) => e.view.board), saver.held()]
   )
+  const boards = windowBoards(() => picture.request())
   const snapshot = () =>
-    remote.decorate(renderView(current(), list, active, recent, limits.status(), true))
+    remote.decorate(renderView(current(), list, active, recent, limits.status(), boards.board))
   const feed = windowFeed(
     (update) => {
       try {
@@ -96,7 +101,8 @@ export function workspace(
         throw error
       }
     },
-    () => picture.request()
+    undefined,
+    boards
   )
   const picture: ReturnType<typeof oneAtATime> = oneAtATime(
     () => !closed && !win.isDestroyed() && job('window view', () => feed.tell(snapshot()))
@@ -104,6 +110,7 @@ export function workspace(
   function publish() {
     if (!closed && !win.isDestroyed()) {
       refreshNodes(list)
+      boards.changed()
       picture.request()
       remote.publish()
     }
@@ -218,6 +225,7 @@ export function workspace(
       }),
     2000
   )
+  const memoryWatch = setInterval(() => operation('memory watch', memory.look), 1000)
   async function change(c: Command) {
     if (closed) {
       return
@@ -352,7 +360,9 @@ export function workspace(
     if (TERMINAL.includes(c.action)) {
       return termAction(c, win, selected(), find(c.id ?? ''))
     }
-    if (['sample', 'breakdown', 'models', 'limits', 'about', 'account', 'typing'].includes(c.action)) {
+    if (
+      ['sample', 'breakdown', 'models', 'limits', 'about', 'account', 'typing'].includes(c.action)
+    ) {
       return current().act(c)
     }
     const scoped = { ...c, run: c.run ?? id(current()) }
@@ -368,6 +378,7 @@ export function workspace(
       )
       const saved = saveBeforeClose(saver.close)
       clearInterval(interval)
+      clearInterval(memoryWatch)
       ended.stop()
       warm()
       clearTimeout(timer)

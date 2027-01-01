@@ -124,7 +124,7 @@ const cases = {
       await wait(300)
       h.child.stdin.end()
       await h.over
-      assert.deepEqual(h.all('ended'), [ended], script)
+      assert.deepEqual(h.all('ended'), [ended], `${script}\n${h.all('text').join('\n')}`)
     }
   },
   async 'a second program on an open chat is refused in plain words and never runs'() {
@@ -198,7 +198,7 @@ const cases = {
     const child = spawn(
       helper,
       ['--host', 'session', '/bin/bash', '-c', 'exit 5', 'program', '--resume', randomUUID()],
-      { env: { DIRECTOR_DATA: join(dir, 'file') }, stdio: ['pipe', 'ignore', 'pipe'] }
+      { env: { HOME: dir, DIRECTOR_DATA: join(dir, 'file') }, stdio: ['pipe', 'ignore', 'pipe'] }
     )
     let said = ''
     child.stderr.on('data', (d) => (said += d))

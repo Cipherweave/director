@@ -42,7 +42,7 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
   function save(patch: Partial<Preferences>) {
     void command({ action: 'settings', settings: { ...s, ...patch } }).catch(report)
   }
-  const toggle = (k: 'force' | 'done' | 'waiting', label: string) => (
+  const toggle = (k: 'done' | 'waiting', label: string) => (
     <label className="line">
       {label}
       <Switch aria-label={label} checked={s[k]} onCheckedChange={(v) => save({ [k]: v })} />
@@ -133,7 +133,6 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
                   </section>
                 )
               })}
-              {toggle('force', 'Start anyway when the computer is full')}
             </>
           )}
           {page === 'Sharing' && <TrustSettings view={view} relay={s.relay ?? ''} save={save} />}

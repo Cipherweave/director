@@ -222,7 +222,6 @@ export function cleanView(v: View, node = cleanNode): View {
     screens: v.screens,
     terminal: v.terminal,
     draft: v.draft,
-    blocked: v.blocked,
     launchError: v.launchError,
     setupNotice: v.setupNotice,
     error: v.error,

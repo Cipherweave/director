@@ -60,34 +60,9 @@ export function limit({ sample: s }: Reading) {
   if (!s || s.miss.memory || !s.memory) {
     return 'The memory reading is unavailable.'
   }
-  const why = s.reason
-  if (why === 'limits') {
-    const limits = s.limits.filter((l) => !l.stale).sort((a, b) => a.left - b.left)
-    return limits.length
-      ? `The limit is the plan. ${limits.map((l) => `${l.account} ${l.window} ${percent(l.left)} left`).join(', ')}.`
-      : 'Plan readings unavailable.'
-  }
-  if (why === 'your own limit') {
-    return 'The limit is your agent count.'
-  }
-  if (why === 'disk') {
-    return s.miss.disk || !s.disk
-      ? 'Disk reading unavailable.'
-      : `The limit is disk space, ${size(s.disk.free)} free.`
-  }
-  if (why === 'processor' || why === 'CPU') {
-    return s.miss.cpu || s.cpu == null
-      ? 'Processor reading unavailable.'
-      : `The limit is the processor, ${percent(s.cpu)} busy.`
-  }
-  if (!why.includes('memory')) {
-    return s.reason
-  }
-  const guest =
-    why === 'Ubuntu memory' ||
-    (why === 'memory' && s.wsl && s.windows && s.wsl.free < s.windows.free)
+  const guest = s.wsl && s.windows && s.wsl.free < s.windows.free
   const ram = guest ? s.wsl : (s.windows ?? s.memory)
-  return `The limit is ${guest ? 'Ubuntu ' : s.windows ? 'Windows ' : ''}memory, ${size(ram?.free)} available.`
+  return `${guest ? 'Ubuntu ' : s.windows ? 'Windows ' : 'System '}memory has ${size(ram?.free)} available.`
 }
 const available = (s?: Sample) => (!s?.miss.memory ? (s?.windows ?? s?.memory) : undefined)
 const space = (s?: Sample) => (!s?.miss.disk ? s?.disk : undefined)
@@ -182,7 +157,6 @@ export function facts({ sample: s, detail: d }: Reading) {
     )
   }
   const rows: [string, string][] = [
-    ['Room for agents', s && ram && !s.miss.disk && !s.miss.cpu ? String(s.room) : 'Unavailable'],
     [s?.windows ? 'Windows available' : 'Memory available', size(ram?.free)],
     ['Processor busy', percent(!s?.miss.cpu ? s?.cpu : undefined)],
     ['Disk free', size(space(s)?.free)]

@@ -12,6 +12,7 @@ import { macMenu } from './mac-menu'
 import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { signal } from './program-events'
+import { tellsStep } from './hook-channel'
 import { serve } from './commands'
 import { defaults, type View, type Command } from './shared'
 import { root } from './sessions'
@@ -21,9 +22,10 @@ import { keepCrashes, openSaved, watchEnd } from './app-end'
 import { remoteDeck } from './remote-deck'
 
 import { measure } from './usage'
+import { startKeeperReader, stopKeeperReader } from '../main/memory/keeper-reader'
 import { closeCounters } from '../main/memory/map-computer'
 
-import { initialize, openSocketAddress, socket } from './runtime'
+import { bin, cli, initialize, openSocketAddress, portable, socket } from './runtime'
 import { setRelayHandler, type Execute } from './hook-relay'
 
 import { desktop, windowAction } from './window'
@@ -67,6 +69,8 @@ if (leaving) {
   void app.whenReady().then(start)
 }
 async function start() {
+  startKeeperReader(portable ? cli : join(bin, 'shell-host'))
+  app.once('will-quit', stopKeeperReader)
   if (process.platform === 'linux' && !process.env.XDG_CURRENT_DESKTOP && !process.env.GTK_THEME) {
     nativeTheme.themeSource = 'dark'
   }
@@ -117,12 +121,11 @@ async function start() {
         try {
           answer = await desk.execute(args, token)
         } finally {
-          // Claude already sends the observation in its asynchronous hook.
-          if (!answer && JSON.parse(args[1])?.turn_id) signal(token, args[1])
+          if (!answer && tellsStep(args[1], args[2])) signal(token, args[1])
         }
         return answer
       }
-      signal(token, args[1])
+      if (tellsStep(args[1], args[2])) signal(token, args[1])
       if (args[2] !== 'rows') {
         return
       }
@@ -139,6 +142,11 @@ async function start() {
     if (!life.isClosing() && (kind === 'window error' || kind === 'window rejection')) {
       critical(kind, 'main')
     }
+  })
+  // By itself the window's storage reaches the drive up to 40 seconds late: too late when it is killed.
+  ipcMain.on('director-window-keep', (event) => {
+    if (event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) return
+    win.webContents.session.flushStorageData()
   })
   const loadWindow = () =>
     void win.loadFile(join(__dirname, 'ui/index.html')).catch((error: unknown) => {
@@ -164,6 +172,7 @@ async function start() {
   process.once('SIGTERM', () => (life.closing('asked'), win.destroy()))
   process.once('SIGINT', () => (life.closing('asked'), win.destroy()))
   win.on('closed', async () => {
+    stopKeeperReader()
     stalls()
     deck.stop()
     await desk.stop()

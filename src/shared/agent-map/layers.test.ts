@@ -14,18 +14,6 @@ import {
   duration,
   sameName
 } from './layers'
-import { assess, capacity, capacityNote, fit, type Computer } from './resources'
-
-const gib = 1024 ** 3
-const mib = 1024 ** 2
-const host = (free: number): Computer => ({
-  at: 1,
-  memory: { total: 32 * gib, free },
-  cpu: 10,
-  limits: [],
-  agents: []
-})
-
 describe('map row words', () => {
   it('always has exactly one mark, and waiting for the person is not working', () => {
     const marks = {
@@ -160,45 +148,5 @@ describe('layers and checklist sections', () => {
       name: 'Web site'
     })
     expect(areas[0].manager).toBe('m2')
-  })
-})
-
-describe('memory guard', () => {
-  const run = (free: number, started = 0) => {
-    const r = assess(host(free))
-    return { refuse: capacity(r, started), note: capacityNote(r, started) }
-  }
-  it('lets a new agent start with 5 GB free', () => {
-    expect(run(5 * gib)).toEqual({ refuse: '', note: '' })
-  })
-  it('only warns between 700 MB and 1.5 GB', () => {
-    expect(run(1.2 * gib).refuse).toBe('')
-    expect(run(1.2 * gib).note).not.toBe('')
-  })
-  it('refuses below 700 MB', () => {
-    expect(run(600 * mib).refuse).toMatch(/free memory/)
-  })
-  it('counts agents started since the last reading', () => {
-    expect(run(1.2 * gib, 2).refuse).toMatch(/free memory/)
-  })
-  it('estimates room separately from the minimum free memory for a start', () => {
-    // 1 GB stays free in both, and one agent is taken to need 500.
-    const pc = (free: number) =>
-      assess({
-        ...host(free),
-        windows: { total: 32 * gib, free },
-        wsl: { total: 12 * gib, free: 8 * gib }
-      })
-    expect(pc(5 * gib).room).toBe(8)
-    expect(pc(5 * gib).summary).toMatch(/^Room for \d+ more agents/)
-    expect(fit(pc(5 * gib)).why).toBe('')
-    expect(fit(pc(0.9 * gib)).why).toMatch(/free Windows memory/)
-    expect(capacity(pc(0.9 * gib))).toBe('')
-    expect(pc(0.9 * gib).room).toBe(0)
-  })
-  it('counts the tightest of Windows and Ubuntu memory', () => {
-    const r = assess({ ...host(8 * gib), wsl: { total: 12 * gib, free: 500 * mib } })
-    expect(capacity(r)).toMatch(/free memory/)
-    expect(r.room).toBe(0)
   })
 })

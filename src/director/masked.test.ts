@@ -1,3 +1,4 @@
+import { expectSubquadratic } from './growth.test-support'
 import { expect, it } from 'vitest'
 import { title } from './activity'
 import { beforeSecret, masked } from './masked'
@@ -196,9 +197,8 @@ it('a title written by the program itself is covered as well', () => {
     'Log in with --password …'
   )
 })
-it('a very long text takes no time', () => {
-  const from = performance.now()
-  for (const part of [
+it('masking work grows less than quadratically', () => {
+  const parts = [
     'a-',
     '//a:',
     '//a',
@@ -217,8 +217,15 @@ it('a very long text takes no time', () => {
     'token: ',
     '//',
     '\\"'
-  ]) {
-    masked(part.repeat(20_000))
-  }
-  expect(performance.now() - from).toBeLessThan(1500)
+  ]
+  expectSubquadratic(
+    3000,
+    (size) => {
+      const inputs = parts.map((part) => part.repeat(size))
+      return () => {
+        for (const input of inputs) masked(input)
+      }
+    },
+    3.6
+  )
 })

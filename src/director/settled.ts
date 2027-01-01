@@ -38,7 +38,7 @@ export function passOver(again: () => void, wait = SETTLED_WAIT) {
         )
         timer.unref?.()
       }
-      return isSettled
+      return { skip: (now: unknown, before: unknown) => isSettled(now) && isSettled(before) }
     }
   }
 }

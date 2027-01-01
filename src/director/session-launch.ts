@@ -6,7 +6,7 @@ import { cli, roleText } from './runtime'
 import { verify } from './commands'
 import { folderFits } from './preferences'
 import { opens } from './resume'
-import { queuedReason, sideOf } from './capacity'
+import { diskReason } from './capacity'
 import { scheduleStart } from './start-queue'
 import { provider, type Event } from './provider'
 import { callerMark } from './heavy-owner'
@@ -22,12 +22,12 @@ export function launcher(
   receive: (node: Chat, event: Event) => void,
   update: () => void
 ) {
+  const retry = new WeakMap<Chat, () => Promise<void>>()
   function launch(
     n: Chat,
     text: string,
     returning = false,
     files: Stored[] = [],
-    force = false,
     continueTurn = false
   ) {
     verify(cli)
@@ -38,19 +38,16 @@ export function launcher(
     if (n.agent === 'codex') {
       n.deferred = request
     }
-    n.startSide ??= sideOf(view.wsl)
     scheduleStart(n, {
-      check: async () =>
-        force || view.settings?.force ? '' : queuedReason(request.returning, view, n),
+      check: () => diskReason(n.folder || view.folder),
       start: () => {
-        const client = open(n, request, continueTurn)
+        open(n, request, continueTurn, false)
         if (n.interactive || n.agent !== 'codex') {
           n.deferred = undefined
         }
         if (n.first) {
           n.first.at = Date.now()
         }
-        return client
       },
       failed: (error) => {
         receive(n, {
@@ -61,7 +58,12 @@ export function launcher(
       update
     })
   }
-  function open(n: Chat, request: NonNullable<Chat['deferred']>, continueTurn: boolean) {
+  function open(
+    n: Chat,
+    request: NonNullable<Chat['deferred']>,
+    continueTurn: boolean,
+    startAnyway: boolean
+  ) {
     const { text, returning, files } = request
     n.coming = undefined
     const folder = n.folder || view.folder
@@ -96,6 +98,12 @@ export function launcher(
         if (clients.get(n.id) !== client) {
           return
         }
+        if (e.keeper?.state === 'waiting') {
+          const outgoing = n.interactive && !request.text ? n.outgoing : undefined
+          n.deferred = outgoing
+            ? { ...request, text: outgoing.words ?? outgoing.text, files: outgoing.files ?? [] }
+            : request
+        }
         if (e.rejected && resume) {
           receive(n, {
             failureKind: 'chat resume',
@@ -110,6 +118,9 @@ export function launcher(
           n.deferred = undefined
         }
         receive(n, e)
+        if (e.keeper?.state === 'running' && (n.interactive || n.agent === 'claude')) {
+          n.deferred = undefined
+        }
         if (missing && n.ready && n.line === 'Ready') {
           missing = false
           n.line = MISSING_CHAT
@@ -120,7 +131,8 @@ export function launcher(
       files,
       () => view.settings,
       view.settings?.codexAutoReview,
-      continueTurn && !!resume
+      continueTurn && !!resume,
+      startAnyway
     )
     if (continueTurn && resume && n.agent === 'codex') {
       fact(n, UPDATED)
@@ -140,7 +152,31 @@ export function launcher(
     n.state = n.interactive ? 'Starting' : text ? 'Working' : 'Idle'
     n.end = undefined
     opens(n, returning)
-    return client
+    if (startAnyway) n.manualStart = undefined
+    if (n.manualStart) {
+      retry.set(n, async () => {
+        if (clients.get(n.id) !== client || n.keeper?.state !== 'waiting') return
+        retry.delete(n)
+        n.keeper = undefined
+        n.startWait = undefined
+        n.line = 'Opening terminal'
+        update()
+        const stopped = await client.stopped()
+        if (clients.get(n.id) !== client) return
+        if (!stopped) {
+          clients.delete(n.id)
+          receive(n, { failure: 'The previous owner did not stop.' })
+          return
+        }
+        clients.delete(n.id)
+        try {
+          open(n, n.deferred ?? request, continueTurn, true)
+        } catch (error) {
+          receive(n, { failure: error instanceof Error ? error.message : 'Could not start.' })
+        }
+        update()
+      })
+    }
   }
-  return launch
+  return Object.assign(launch, { startAnyway: (n: Chat) => retry.get(n)?.() })
 }

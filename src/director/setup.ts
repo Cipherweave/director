@@ -198,8 +198,8 @@ export function rest(view: View) {
     n.tasks = 0
     n.background = 0
     n.restored = true
-    n.slot = undefined
-    n.startSide = undefined
+    n.keeper = undefined
+    n.manualStart = undefined
     // Saved wait entries are assignments the owner can open explicitly.
     if (!n.archived && n.task?.waits && (n.deferred || n.task.wish)) {
       if (!n.deferred && n.task.wish) {

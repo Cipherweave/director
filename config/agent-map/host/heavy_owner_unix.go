@@ -2,7 +2,12 @@
 
 package main
 
-import "os"
+import (
+	"os"
+	"slices"
+
+	"director/host/keeper"
+)
 
 // above lists the programs between this step and its chat's own. Alone: the chat's program is not
 // among them, so nobody of it waits. An orphan is a child of the host, as the program itself is,
@@ -27,7 +32,8 @@ func firstOf(host int) (first int) {
 	var oldest uint64
 	for _, pid := range children(host) {
 		at, ok := birth(pid)
-		if ok && (first == 0 || at < oldest) && program(pid) != program(os.Getpid()) {
+		// The link to Windows is a program of the host as well.
+		if ok && (first == 0 || at < oldest) && program(pid) != program(os.Getpid()) && !slices.Contains(arguments(pid), keeper.FolderProxyMode) {
 			first, oldest = pid, at
 		}
 	}

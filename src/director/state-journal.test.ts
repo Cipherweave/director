@@ -21,7 +21,7 @@ import { savedState, stateSaver } from './state-saver'
 
 const disk = vi.hoisted(() => ({
   full: 0,
-  slow: 0,
+  hold: undefined as (() => Promise<void>) | undefined,
   before: undefined as (() => void) | undefined,
   /** The code this step fails with. 'renamed' fails although the file took its place. */
   fail: undefined as ((what: 'add' | 'write' | 'rename' | 'renamed' | 'rm') => string) | undefined
@@ -30,9 +30,7 @@ vi.mock('node:fs/promises', async (original) => {
   const real = await original<typeof nodeFs>()
   const step = async () => {
     disk.before?.()
-    if (disk.slow) {
-      await new Promise((r) => setTimeout(r, disk.slow))
-    }
+    await disk.hold?.()
   }
   const fail = (what: Parameters<NonNullable<typeof disk.fail>>[0], code = disk.fail?.(what)) => {
     if (code) {
@@ -89,7 +87,7 @@ function place(name = 'director.json') {
   return join(dir, name)
 }
 afterEach(() => {
-  Object.assign(disk, { full: 0, slow: 0, before: undefined, fail: undefined })
+  Object.assign(disk, { full: 0, hold: undefined, before: undefined, fail: undefined })
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }))
 })
 const json = (v: unknown) => JSON.parse(JSON.stringify(v))
@@ -405,22 +403,32 @@ describe('a disk that is full or slow', () => {
       { wait: 1000, gap: 60000 }
     )
     await saver.saved()
-    disk.slow = 700
+    let entered!: () => void
+    let release!: () => void
+    const waiting = new Promise<void>((resolve) => {
+      entered = resolve
+    })
+    const released = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    disk.hold = () => {
+      entered()
+      return released
+    }
     state.board.nodes[0].line = 'Slow'
-    let longest = 0
-    let last = performance.now()
-    const beat = setInterval(() => {
-      longest = Math.max(longest, performance.now() - last)
-      last = performance.now()
-    }, 5)
-    const start = performance.now()
-    // Not after the minute between two ordinary saves.
-    await saver.saved()
-    clearInterval(beat)
+    const settled = vi.fn()
+    const saving = saver.saved().then(settled)
+    try {
+      await waiting
+      // Yield another turn while the disk is held.
+      await new Promise<void>((done) => setImmediate(done))
+      expect(settled).not.toHaveBeenCalled()
+      expect(savedState(path)).not.toEqual(json(state))
+    } finally {
+      release()
+      await saving
+    }
     expect(savedState(path)).toEqual(json(state))
-    expect(performance.now() - start).toBeGreaterThan(1300)
-    expect(performance.now() - start).toBeLessThan(10000)
-    expect(longest).toBeLessThan(500)
   })
 })
 

@@ -10,7 +10,7 @@ import type * as Capacity from './capacity'
 
 vi.mock('./capacity', async (actual) => ({
   ...(await actual<typeof Capacity>()),
-  checkStart: async () => ({ slot: 1 })
+  checkDisk: async () => undefined
 }))
 
 // This test supplies child lifecycle hooks, without looking for real Codex transcripts.

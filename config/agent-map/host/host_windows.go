@@ -1,12 +1,15 @@
 package main
 
 import (
+	"context"
+	"director/host/keeper"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
+	"os/signal"
 	"path/filepath"
 	"syscall"
 	"time"
@@ -144,14 +147,6 @@ func claim(path string, at int64) bool {
 	}
 }
 
-// exited reports the end once, with the code Windows kept. It has no signals.
-func exited(p w.Handle) {
-	var code uint32
-	if w.GetExitCodeProcess(p, &code) == nil {
-		endedCode(int(int32(code)))
-	}
-}
-
 func run(mode string, args []string) bool {
 	if mode == "updates" {
 		updateCache(args)
@@ -169,7 +164,13 @@ func run(mode string, args []string) bool {
 			fmt.Fprintln(os.Stderr, refused)
 			os.Exit(refusedExit)
 		}
+		signals := make(chan os.Signal, 1)
+		signal.Notify(signals, os.Interrupt)
+		defer signal.Stop(signals)
+		nativeCheck(mode, args)
+		return keepChat(mode, args, keeperCommand(args), func(int) {}, signals)
 	}
+
 	job, err := w.CreateJobObject(nil, nil)
 	if err != nil {
 		return diagnostic("create job", err)
@@ -259,16 +260,6 @@ func run(mode string, args []string) bool {
 	if e != nil {
 		return diagnostic("program path", e)
 	}
-	if mode == "interactive" && os.Getenv("DIRECTOR_NATIVE_CHECK") == "1" {
-		os.Unsetenv("DIRECTOR_NATIVE_CHECK")
-		masked := append([]string(nil), args...)
-		for i := 1; i < len(masked); i++ {
-			if args[i-1] == "--session-id" || args[i-1] == "--resume" || args[i-1] == "resume" {
-				masked[i] = "[redacted]"
-			}
-		}
-		fmt.Fprintln(os.Stderr, "command: "+w.ComposeCommandLine(masked))
-	}
 	line, e := w.UTF16PtrFromString(w.ComposeCommandLine(args))
 	if e != nil {
 		return diagnostic("command line", e)
@@ -281,15 +272,9 @@ func run(mode string, args []string) bool {
 	nul.Close()
 	w.CloseHandle(pi.Thread)
 	defer w.CloseHandle(pi.Process)
-	if chatting(mode) {
-		if _, s, ok := measure(pi.ProcessId, nil); ok {
-			started(int(pi.ProcessId), s.birth)
-		}
-	}
 	stopped := forward(input, mode, func(rows, cols uint16) error {
 		return w.ResizePseudoConsole(pc, w.Coord{X: int16(cols), Y: int16(rows)})
 	})
-	last := map[uint32]sample{}
 	var members membership
 	for {
 		result, err := w.WaitForSingleObject(pi.Process, 400)
@@ -297,10 +282,6 @@ func run(mode string, args []string) bool {
 		case <-stopped:
 			if w.TerminateJobObject(job, 1) != nil {
 				return false
-			}
-			if chatting(mode) {
-				w.WaitForSingleObject(pi.Process, 1000)
-				exited(pi.Process)
 			}
 			for i := 0; i < 100; i++ {
 				if members.refresh(job) && members.Assigned == 0 {
@@ -315,9 +296,6 @@ func run(mode string, args []string) bool {
 			return diagnostic("wait", err)
 		}
 		if result == w.WAIT_OBJECT_0 {
-			if chatting(mode) {
-				exited(pi.Process)
-			}
 			var code uint32
 			if w.GetExitCodeProcess(pi.Process, &code) == nil && tellsExit(mode, code) {
 				diagnostic("program exit", syscall.Errno(code))
@@ -325,26 +303,22 @@ func run(mode string, args []string) bool {
 			w.TerminateJobObject(job, 1)
 			return false
 		}
-		if (mode == "session" || mode == "interactive") && members.refresh(job) {
-			rows := []point{}
-			next := map[uint32]sample{}
-			steps := heavyRows()
-			apart := heavyParts(steps)
-			all := []process{}
-			for _, id := range members.IDs[:members.Count] {
-				all = append(all, describe(uint32(id)))
-				if apart[uint32(id)] {
-					continue
-				}
-				if row, s, ok := measure(uint32(id), last); ok {
-					rows = append(rows, row)
-					next[row.PID] = s
-				}
-			}
-			last = next
-			json.NewEncoder(os.Stderr).Encode(map[string]any{"tasks": max(0, int(members.Assigned)-1-toolProcesses(all, pi.ProcessId)), "processes": rows, "heavy": steps, "heavyEnded": heavyEnded()})
+	}
+}
+
+// nativeCheck says once with which command a chat was started, when the app asked for it.
+func nativeCheck(mode string, args []string) {
+	if mode != "interactive" || os.Getenv("DIRECTOR_NATIVE_CHECK") != "1" {
+		return
+	}
+	os.Unsetenv("DIRECTOR_NATIVE_CHECK")
+	masked := append([]string(nil), args...)
+	for i := 1; i < len(masked); i++ {
+		if args[i-1] == "--session-id" || args[i-1] == "--resume" || args[i-1] == "resume" {
+			masked[i] = "[redacted]"
 		}
 	}
+	fmt.Fprintln(os.Stderr, "command: "+w.ComposeCommandLine(masked))
 }
 
 // tellsExit: this owner ends with 1 whatever the program said, so the app reads the end of a command
@@ -357,3 +331,74 @@ func tellsExit(mode string, code uint32) bool {
 func quiet(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: w.CREATE_NO_WINDOW}
 }
+
+func born(pid int) (uint64, string) { at, _ := birth(pid); return at, "" }
+func chatTelemetry(ctx context.Context, pid int, group keeper.Group, folder keeper.Folder) {
+	native, ok := group.(interface{ Job() w.Handle })
+	if !ok {
+		return
+	}
+	ticker := time.NewTicker(400 * time.Millisecond)
+	defer ticker.Stop()
+	var members membership
+	last := map[uint32]sample{}
+	var builds map[uint32]bool
+	var sampled time.Time
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			handle := native.Job()
+			if handle == 0 || !members.refresh(handle) {
+				continue
+			}
+			if time.Since(sampled) >= 2*time.Second {
+				builds = map[uint32]bool{}
+				seen, _ := folder.Rows()
+				for _, row := range seen {
+					if row.Alive && !row.Unsure && row.Row.Kind == keeper.Build && row.Row.Side == keeper.Windows {
+						birth, ok := birth(row.Row.Keeper.PID)
+						if ok && fmt.Sprintf("%016x", birth) == row.Row.Keeper.Birth {
+							builds[uint32(row.Row.Keeper.PID)] = true
+						}
+					}
+				}
+				sampled = time.Now()
+			}
+			rows := []point{}
+			next := map[uint32]sample{}
+			all := []process{}
+			parents := map[uint32]uint32{}
+			for _, id := range members.IDs[:min(int(members.Count), len(members.IDs))] {
+				p := describe(uint32(id))
+				all = append(all, p)
+				parents[p.pid] = p.parent
+			}
+			for _, p := range all {
+				at, apart := p.pid, false
+				for i := 0; at != 0 && i < 64; i++ {
+					if builds[at] {
+						apart = true
+						break
+					}
+					at = parents[at]
+				}
+				if apart {
+					continue
+				}
+				if row, info, ok := measure(p.pid, last); ok {
+					rows = append(rows, row)
+					next[p.pid] = info
+				}
+			}
+			last = next
+			b, _ := json.Marshal(map[string]any{"tasks": max(0, int(members.Assigned)-1-toolProcesses(all, uint32(pid))), "processes": rows, "heavyEnded": heavyEnded()})
+			errLine(b)
+		}
+	}
+}
+
+func hostExitSignal(*os.ProcessState) string { return "" }
+
+func chatCommand(cmd *exec.Cmd) keeper.Launch { return keeper.WindowsSession(cmd) }

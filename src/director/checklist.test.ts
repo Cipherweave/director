@@ -1256,4 +1256,55 @@ it('records a Codex person and an app-known Director draft within the hook budge
   noteQueued(d, 'grep -rn "codex" session queue.md "Paint the gate"')
   record('Paint the gate', 'queue-client')
   expect(m.checklistInbox!.pending).toHaveLength(length)
+  // Two messages in one command are two.
+  noteQueued(
+    d,
+    `codex queue --thread session --message 'What time is it?' && codex queue --thread session --message 'Oil the hinge'`
+  )
+  record('What time is it?', 'queue-client')
+  record('Oil the hinge', 'queue-client')
+  record('Oil the hinge', 'queue-client')
+  // What is left of a call, or a call to somebody else, is no proof.
+  record('Oil', 'queue-client')
+  noteQueued(
+    d,
+    `codex queue --thread other --message 'Sell the barn' && codex queue --thread session --message 'Hi'`
+  )
+  record('Sell the barn', 'queue-client')
+  expect(m.checklistInbox!.pending).toHaveLength(length + 2)
+  expect(m.checklistInbox!.pending.at(-1)).toMatchObject({ from: d.name })
+})
+
+it('does not take a very long text that the app typed for a message of the person', async () => {
+  const { readChecklistMessages } = await import('./checklist-transcript')
+  const { board, d, m } = setup({ conversation: 'session' })
+  const now = Date.UTC(2026, 11, 30, 12)
+  checklistContext(board, m, '{"hook_event_name":"UserPromptSubmit"}', now)
+  const text = `Handed in. ${'All of it is finished. '.repeat(900)}`
+  const row = () =>
+    readChecklistInput(
+      m,
+      d,
+      m.checklistInbox!,
+      'session',
+      JSON.stringify({
+        type: 'user',
+        timestamp: new Date(now).toISOString(),
+        sessionId: 'session',
+        message: { role: 'user', content: text }
+      })
+    )
+  m.outgoing = { from: 'Helper', at: now, text }
+  await readChecklistMessages(
+    board,
+    m,
+    '/tmp',
+    { hook_event_name: 'UserPromptSubmit', session_id: 'session', prompt_omitted: true },
+    now
+  )
+  row()
+  expect(m.checklistInbox!.pending).toHaveLength(0)
+  m.outgoing = undefined
+  row()
+  expect(m.checklistInbox!.pending).toMatchObject([{ from: 'You' }])
 })

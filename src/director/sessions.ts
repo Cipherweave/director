@@ -1,3 +1,4 @@
+import { waitingText } from '../shared/agent-map/keeper'
 import { reloadNoticed } from './reload-wait'
 import { critical } from './signals'
 import { finishActivity, mayWake, wakeManagers } from './manager-finish'
@@ -48,6 +49,9 @@ export function sessions(
   function close(n: Chat, helpers?: Chat[]) {
     discardWakes(n, true)
     cancelStart(n)
+    n.keeper = undefined
+    n.startWait = undefined
+    n.manualStart = undefined
     n.deferred = unsentStart(n)
     releaseChildren(view, n, update, helpers)
     Object.assign(n, { screen: undefined, ready: false, address: undefined, connectors: undefined })
@@ -71,6 +75,26 @@ export function sessions(
   }
   function heard(n: Chat, e: Event) {
     if (duringReload(n, e, swaps, preparing, view, update)) {
+      return
+    }
+    if (e.keeper) {
+      const wasOpening = n.state === 'Starting'
+      n.keeper = e.keeper
+      if (e.keeper.state === 'waiting') {
+        n.state = 'Starting'
+        n.startWait = n.line = waitingText(e.keeper)
+      } else if (wasOpening) {
+        n.startWait = undefined
+        n.state =
+          n.interactive || e.keeper.state !== 'running'
+            ? 'Starting'
+            : n.outgoing || n.deferred?.text
+              ? 'Working'
+              : 'Idle'
+        n.line =
+          n.state === 'Starting' ? 'Opening terminal' : n.state === 'Working' ? 'Thinking' : 'Ready'
+      }
+      update()
       return
     }
     if (e.interrupted) {
@@ -100,6 +124,9 @@ export function sessions(
     }
     properties(n, e)
     turnAnswer(n, e)
+    if (e.finished) {
+      stepped(n)
+    }
     if (e.question && e.answer) {
       if (replies.has(n.id)) {
         e.answer(false)
@@ -209,6 +236,7 @@ export function sessions(
         files
       )
     } else {
+      n.manualStart = from === 'You' && !view.remote
       launch(n, words, !view.draft || !!n.parent, files)
     }
     Object.assign(n, { end: undefined, restored: false, retired: false, archived: false })
@@ -256,6 +284,7 @@ export function sessions(
   }
   // Reload waits for helpers at work; that rule lives with the window's own actions.
   let reloader: (n: Chat, force?: boolean) => unknown = () => undefined
+  let stepped: (n: Chat) => void = () => undefined
   const team = workers(
     view,
     update,
@@ -292,9 +321,12 @@ export function sessions(
     team,
     reconnect,
     reloadBy: (act: typeof reloader) => void (reloader = act),
+    steppedBy: (act: typeof stepped) => void (stepped = act),
     close,
     limits,
     launch,
+    startAnyway: launch.startAnyway,
+    promptFree,
     say,
     deliver,
     wake,

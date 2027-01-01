@@ -1,3 +1,4 @@
+import type { Tell } from '../shared/agent-map/keeper'
 import type { Chat } from './shared'
 import type { observe } from './usage'
 export type Frame = {
@@ -66,6 +67,7 @@ export type Frame = {
 } & Parameters<typeof observe>[1]
 
 export type Event = {
+  keeper?: Tell
   interrupted?: boolean
   submitted?: boolean
   native?: Frame

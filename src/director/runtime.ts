@@ -143,7 +143,13 @@ export function internalFolder(folder: string) {
   )
 }
 export const guestHome = () => mapped.home
-function ubuntu(folder: string, args: string[], token?: string, extra: NodeJS.ProcessEnv = {}) {
+function ubuntu(
+  folder: string,
+  args: string[],
+  token?: string,
+  extra: NodeJS.ProcessEnv = {},
+  admission?: HostAdmission
+) {
   const guestFolder = linuxFolder(folder)
   return {
     program: join(env.SystemRoot!, 'System32/wsl.exe'),
@@ -153,6 +159,7 @@ function ubuntu(folder: string, args: string[], token?: string, extra: NodeJS.Pr
       'exec "$DIRECTOR_GUEST" "$@"',
       'director',
       '--host',
+      ...(admission ? [admission] : []),
       args[0],
       'guest',
       ...args.slice(1)
@@ -255,6 +262,8 @@ const wholeChat = Object.fromEntries(
     .filter((name) => !process.env[name])
     .map((name) => [name, '1000000000'])
 )
+export type HostAdmission = '--manual' | '--start-anyway'
+
 export function launchProgram(
   folder: string,
   agent: Program,
@@ -262,7 +271,8 @@ export function launchProgram(
   mode: 'session' | 'list' | 'pty' | 'auth' | 'interactive',
   token?: string,
   check = false,
-  continueTurn = false
+  continueTurn = false,
+  admission?: HostAdmission
 ) {
   if (internalFolder(folder)) {
     throw new Error('Choose a project folder outside Director.')
@@ -279,11 +289,11 @@ export function launchProgram(
         }
       : {}
   if (!portable) {
-    return launchStaged(folder, agent, args, mode, token, socket, continuationEnv)
+    return launchStaged(folder, agent, args, mode, token, socket, continuationEnv, admission)
   }
   if (guest(folder)) {
     return spawnProcess({
-      ...ubuntu(folder, [mode, agent, ...args], token, continuationEnv),
+      ...ubuntu(folder, [mode, agent, ...args], token, continuationEnv, admission),
       stdio: 'pipe'
     })
   }
@@ -293,7 +303,14 @@ export function launchProgram(
   }
   return spawnProcess({
     program: cli,
-    args: ['--host', mode, target.program, ...target.prefixArgs, ...args],
+    args: [
+      '--host',
+      ...(admission ? [admission] : []),
+      mode,
+      target.program,
+      ...target.prefixArgs,
+      ...args
+    ],
     cwd: folder,
     env: {
       ...(target.env ?? privateEnv()),
@@ -319,7 +336,7 @@ export function closeTerminal(child: ReturnType<typeof launchProgram>) {
   child.once('exit', () => clearTimeout(timeout))
 }
 export function stopProgram(child: ReturnType<typeof launchProgram>) {
-  if (portable && !child.stdin.writableEnded && !startsStill(child)) {
+  if (!child.stdin.writableEnded && !startsStill(child)) {
     child.stdin.end()
     const timer = setTimeout(() => child.kill(), 3400)
     timer.unref()

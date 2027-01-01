@@ -1,6 +1,6 @@
 // The window has the whole view once; after that only what changed goes to it. The same for a
 // connected computer (remote-view.ts).
-import { apply, changes, type Step } from './state-changes'
+import { apply, changes, type Known, type Step } from './state-changes'
 import { passOver } from './settled'
 import type { View } from './shared'
 
@@ -8,33 +8,120 @@ type Dict = Record<string, unknown>
 /** Steps from the update numbered `from` to this one. From 0: from nothing, so it is whole. */
 export type Update = { from: number; sent: number; steps: Step[] }
 
-/** The main process: it knows what the window has. */
-export function windowFeed(send: (update: Update) => void, later?: () => void) {
-  const pass = later && passOver(later)
+/** What the window shows of an entry that never changes, and the turn that is on (windowBoards). */
+type Kept = { kept: (v: object) => boolean; turn: () => number }
+/** Of a long chat the last messages are always looked at: only there a running step can end. */
+export const LATEST = 300
+/** What hardly ever changes is looked at in so many turns, a few entries at a time. */
+export const TURNS = 20
+/** Old messages that have their turn together. */
+const BLOCK = 128
+
+/**
+ * The main process: it knows what the window has. `later` asks for one more look, as this one passed
+ * over agents that are long over. `boards` instead says which agents are the very same as in the
+ * last picture, and whose turn it is among the old messages.
+ */
+export function windowFeed(send: (update: Update) => void, later?: () => void, boards?: Kept) {
+  const over = later && passOver(later)
+  let known = boards && compared(boards)
   let shown: Dict = {}
   let from = 0
   let sent = 0
   return {
     tell(view: View) {
-      const steps = changes(shown, view, pass?.next(!from))
-      if (steps.length) {
-        try {
+      try {
+        const steps = changes(shown, view, known ?? over?.next(!from))
+        if (steps.length) {
+          if (!from) known?.prime(view, shown as View)
           send({ from, sent: ++sent, steps })
-        } catch (error) {
-          // The window does not have these steps: the next update is whole.
-          this.again()
-          throw error
+          from = sent
         }
-        from = sent
+        return steps.length > 0
+      } catch (error) {
+        // A failed comparison or send leaves the two copies out of step.
+        this.again()
+        throw error
       }
-      return steps.length > 0
     },
     /** Whether the window, which has this number, has everything that went to it. */
     has: (have?: number) => have === sent,
     /** A window that begins anew, or that missed something, gets the whole view next. */
     again() {
       shown = {}
+      known = boards && compared(boards)
       from = 0
+    }
+  }
+}
+
+function compared({ kept, turn }: Kept): Known & { prime: (next: View, before: View) => void } {
+  /** For an agent the window has: which one it was last made equal to. */
+  const agents = new WeakMap<object, unknown>()
+  /** For a long list the window has: what it was made equal to, and in which turn. */
+  type Was = { list: unknown[]; first: unknown; last: unknown; length: number; turn: number }
+  const lists = new WeakMap<object, Was>()
+  const isObject = (v: unknown): v is object => !!v && typeof v === 'object'
+  function remember(next: unknown[], before: object) {
+    const { length } = next
+    if (length > LATEST) {
+      lists.set(before, {
+        list: next,
+        first: next[0],
+        last: next[length - 1],
+        length,
+        turn: turn()
+      })
+    } else {
+      lists.delete(before)
+    }
+  }
+  return {
+    prime(next, before) {
+      // A whole update copied these entries without comparing them one by one.
+      next.board?.nodes?.forEach((node, at) => {
+        const sent = before.board.nodes[at]
+        if (kept(node)) agents.set(sent, node)
+        const messages = node?.messages
+        if (Array.isArray(messages) && messages.length > LATEST) remember(messages, sent.messages)
+      })
+    },
+    skip: (next, before) => isObject(before) && agents.get(before) === next,
+    equal(next, before, key) {
+      if (key === 'messages' && Array.isArray(next) && isObject(before)) {
+        remember(next, before)
+      } else if (typeof key === 'number' && isObject(before)) {
+        if (isObject(next) && kept(next)) {
+          agents.set(before, next)
+        } else {
+          agents.delete(before)
+        }
+      }
+    },
+    parts(next, before, key) {
+      if (key !== 'messages') {
+        return
+      }
+      const was = lists.get(before)
+      const now = turn()
+      // Only one that has grown at its end, or not at all, still has everything at its old place.
+      const grown =
+        was?.list === next &&
+        was.length === before.length &&
+        was.length <= next.length &&
+        was.first === next[0] &&
+        was.last === next[was.length - 1]
+      if (!grown || now - was.turn >= TURNS) {
+        return
+      }
+      const end = Math.max(0, was.length - LATEST)
+      const places: [number, number][] = []
+      for (let missed = was.turn + 1; missed <= now; missed++) {
+        for (let at = (missed % TURNS) * BLOCK; at < end; at += TURNS * BLOCK) {
+          places.push([at, Math.min(end, at + BLOCK)])
+        }
+      }
+      return { places, end }
     }
   }
 }

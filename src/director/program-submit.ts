@@ -14,6 +14,9 @@ const lookAgainMs = 60
 /** Ctrl+S: Claude puts the words in its box aside and brings them back after the next Enter. */
 const ASIDE = '\x13'
 
+/** Enter behind a backslash is a new line for Claude and sends nothing: a space keeps them apart. */
+const sendable = (text: string) => (text.endsWith('\\') ? `${text} ` : text)
+
 const inputBox = (screen: string) => claudeBox(screen)?.text ?? ''
 /**
  * A question of the program, read where Claude draws one: in place of its input box, or under it.
@@ -186,7 +189,7 @@ export function claudeSubmission(
       return
     }
     const image = draft.images[draft.pasted]
-    const text = image || draft.caption
+    const text = image || sendable(draft.caption)
     if (image) {
       draft.pasted++
     }
@@ -268,7 +271,7 @@ export function claudeSubmission(
     }
     report('sending', 'awaiting UserPromptSubmit')
     record('typed with its return')
-    write({ data: `${words ? ASIDE : ''}\x1b[200~${draft.caption}\x1b[201~\r` })
+    write({ data: `${words ? ASIDE : ''}\x1b[200~${sendable(draft.caption)}\x1b[201~\r` })
     sent()
   }
   return {

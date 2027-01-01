@@ -26,6 +26,7 @@ import {
   rowTime,
   shownMark,
   stepWords,
+  waitWords,
   type RowMark
 } from '@/../../shared/agent-map/layers'
 import { Scripts } from './Scripts'
@@ -126,6 +127,7 @@ function Row({
   const [mode, setMode] = useState<Mode>('')
   const mark = rowMark(node),
     step = stepWords(node),
+    waits = waitWords(node),
     facts = rowFacts(node),
     worked = rowTime(node, now)
   const here = !node.closing && !node.retired,
@@ -197,8 +199,8 @@ function Row({
           ? 'Stopped'
           : resume
             ? RESUME_CHAT
-            : node.waits
-              ? node.waits
+            : waits
+              ? waits
               : mark === 'paused'
                 ? 'Paused'
                 : mark === 'asks'
@@ -299,7 +301,7 @@ function Row({
     >
       <Branch cell={cell} />
       <span className="map-indent" />
-      <Mark mark={shownMark(node)} says={node.stopped ?? node.waits ?? step?.state} />
+      <Mark mark={shownMark(node)} says={node.stopped ?? waits ?? step?.state} />
       <span className="map-logo">
         <Logo agent={node.agent} />
       </span>

@@ -1,6 +1,6 @@
 // The laptop's side against a stand-in home computer: a real TLS door that says what a test tells it.
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { generateKeyPairSync } from 'node:crypto'
@@ -412,11 +412,20 @@ describe('what this computer keeps', () => {
     await saved()
     expect(guestStore(safe).computers()).toEqual([])
   })
-  it('moves a readable key of an older version over once and removes it', () => {
+  it('makes its key without waiting for the drive, and it is on disk soon after', async () => {
+    fresh()
+    const store = guestStore(safe)
+    const pem = store.key().export({ format: 'pem', type: 'pkcs8' })
+    expect(existsSync(file())).toBe(false)
+    await saved()
+    expect(guestStore(safe).key().export({ format: 'pem', type: 'pkcs8' })).toBe(pem)
+  })
+  it('moves a readable key of an older version over once and removes it', async () => {
     fresh()
     const pem = deviceKey().export({ format: 'pem', type: 'pkcs8' }).toString()
     writeFileSync(file(), JSON.stringify({ key: pem, tabs: [] }))
     const store = guestStore(safe)
+    await saved()
     expect(written()).not.toContain('PRIVATE KEY')
     expect(JSON.parse(written())).not.toHaveProperty('key')
     const same = store.key().export({ format: 'pem', type: 'pkcs8' }).toString()
@@ -428,6 +437,7 @@ describe('what this computer keeps', () => {
     const pem = deviceKey().export({ format: 'pem', type: 'pkcs8' }).toString()
     writeFileSync(file(), JSON.stringify({ key: pem, tabs: [] }))
     const store = guestStore(none)
+    await saved()
     expect(store.gap()).toBe('No keyring.')
     expect(written()).not.toContain('PRIVATE KEY')
     store.key()

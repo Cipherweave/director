@@ -41,6 +41,7 @@ export function plainWords(text: string, from: string) {
 export function mustWait(n: Chat, reloading: boolean) {
   if (
     reloading ||
+    n.keeper?.state === 'waiting' ||
     !!n.pending ||
     !!n.question ||
     n.state === 'Waiting for you' ||

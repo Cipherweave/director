@@ -1,3 +1,4 @@
+import { StartWaiting } from './StartWaiting'
 import type { ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { TerminalIssue } from './Shell'
@@ -23,7 +24,8 @@ export function ProgramFooter({
       {node.question && node.line.startsWith('Codex asks') && (
         <span role="status">{node.line}</span>
       )}
-      {!node.screen && !lasting(view, node) && (
+      <StartWaiting node={node} view={view} />
+      {!node.screen && node.keeper?.state !== 'waiting' && !lasting(view, node) && (
         <div className="shell-rest">
           {view.launchError ? (
             <>
@@ -37,21 +39,6 @@ export function ProgramFooter({
             </>
           ) : node.state === 'Starting' ? (
             <Motion>{node.agent === 'claude' ? 'Opening Claude…' : 'Opening Codex…'}</Motion>
-          ) : view.blocked ? (
-            <div className="capacity-warning">
-              {view.blocked}
-              <button
-                onClick={() =>
-                  void command({
-                    action: 'warm',
-                    run: view.board.run,
-                    force: true
-                  }).catch(report)
-                }
-              >
-                Start anyway
-              </button>
-            </div>
           ) : (
             <>
               {node.terminalIssue ? (

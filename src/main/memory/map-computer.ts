@@ -13,7 +13,8 @@ import { nvidiaReading, usage, windowsCounters, windowsReading, type Win } from 
 import { listAgentProcessRoots, readAgentProcessChat } from './agent-process-registry'
 import { enumerateHostProcesses } from './host-process-index'
 import { collectHostMemory } from './host-memory'
-import { heavySteps, noteHeavy, type Heavy } from './heavy-steps'
+import { keeperList } from './keeper-reader'
+import type { KeeperList, Limit } from '../../shared/agent-map/keeper'
 import { collectSubtree } from './process-index'
 import type { Metric } from '../../shared/agent-map/shares'
 import type { ShareReading } from './share-parts'
@@ -45,12 +46,6 @@ export function jobList(line: string): Job[] | undefined {
 let ubuntu: { at: number; ram: LinuxMemory; held: number } | undefined
 /** The sessions whose host reports from Ubuntu. Bounded by the sessions of one app run. */
 const inUbuntu = new Set<number>()
-const heavyBoards = new Map<boolean, { at: number; rows: Heavy[] }>()
-export function shareHeavy(now: number) {
-  return [...heavyBoards].flatMap(([ubuntu, { at, rows }]) =>
-    now - at < 12000 ? rows.map((row) => ({ ...row, ubuntu })) : []
-  )
-}
 const amount = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
 export function reportJob(pid: number, line: string): number | undefined {
   try {
@@ -67,11 +62,6 @@ export function reportJob(pid: number, line: string): number | undefined {
     if (ram) {
       ubuntu = { at: Date.now(), ram, held: heldOf(ram, v.ubuntu.unused) }
       inUbuntu.add(pid)
-    }
-    const now = Date.now()
-    noteHeavy(v.heavy, now, pid)
-    if (Array.isArray(v.heavy)) {
-      heavyBoards.set(wsl || !!ram || inUbuntu.has(pid), { at: now, rows: heavySteps(now) })
     }
     const count = typeof v === 'number' ? v : v.tasks
     return Number.isSafeInteger(count) && count >= 0 ? count : undefined
@@ -284,10 +274,6 @@ async function agents(): Promise<AgentLoad[]> {
     : await enumerateHostProcesses({ trackCpu: true, withStartTimes: true })
   recentIndex = index
   const seen = new Set<number>()
-  // A heavy step is counted as that, never as part of the agent that started it.
-  for (const { pid } of index ? heavySteps(now) : []) {
-    collectSubtree(index!, pid, seen, false).forEach((id) => seen.add(id))
-  }
   return roots
     .map(({ pid, agentSessionId }) => {
       const info = agentSessionId && readAgentProcessChat(agentSessionId)
@@ -368,4 +354,29 @@ export async function computer(): Promise<Computer> {
     agents: tree,
     limits: []
   })
+}
+
+/** Use an entire pair from one reading, so free and total always describe the same limit. */
+export function withKeeperMemory(
+  c: Computer,
+  list: KeeperList | undefined = keeperList()
+): Computer {
+  if (!list) return c
+  const read = (limit: Limit) => {
+    const free = list.free[limit]
+    const total = list.total[limit]
+    return free != null && total != null ? usage(free, total) : undefined
+  }
+  const host = read('windows memory')
+  const own = read('memory')
+  if (!host && !own) return c
+  const windows = host ?? c.windows
+  const guest = (wsl || native || host) && own ? { ...c.wsl, ...own } : c.wsl
+  const local = guest ?? own ?? (host ? undefined : c.memory)
+  const memory = native
+    ? (windows ?? local)
+    : (percent(windows) ?? -1) > (percent(local) ?? -1)
+      ? windows
+      : local
+  return { ...c, memory, windows, wsl: guest }
 }

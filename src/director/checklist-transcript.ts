@@ -3,6 +3,7 @@ import { open } from 'node:fs/promises'
 import { backwards, forwards } from './records'
 import { transcriptPath, type Hook } from './program-events'
 import { brought, OPENING, rowText, senderOf, writer } from './writer'
+import { typedByUs, wordsOf } from './prompt-origin'
 import { isTyped, wordsIn } from './unread'
 import { askedNotes, reloadText } from './readback'
 import {
@@ -55,20 +56,20 @@ const plain = (text: string) => text.replace(/[\\'"\s]+/g, '')
 /** Codex keeps no sender of a queued message. The Director's own command says that it wrote it. */
 export function noteQueued(director: Chat, command: unknown) {
   if (typeof command !== 'string' || !/\bcodex\s+queue\s/.test(command)) return
-  sent.set(director, [...(sent.get(director) ?? []), command].slice(-50))
+  // What stands before the first call belongs to it: the text can be set there.
+  const [before, ...calls] = command.split(/\bcodex\s+queue\s/)
+  calls[0] = before + calls[0]
+  sent.set(director, [...(sent.get(director) ?? []), ...calls.map(plain)].slice(-50))
 }
 
-/** Each command counts for one message: the same words once more are somebody else's. */
+/** Each call counts for one message: the same words once more are somebody else's. */
 function queuedBy(director: Chat, n: Chat, text: string) {
   const list = sent.get(director) ?? []
   // The helper cuts a long command: the beginning of the message is what both have.
   const words = plain(text.slice(0, 300))
   const found = list.findIndex(
-    (command) =>
-      !!n.conversation &&
-      command.includes(n.conversation) &&
-      !!words &&
-      plain(command).includes(words)
+    (call) =>
+      !!n.conversation && call.includes(plain(n.conversation)) && !!words && call.includes(words)
   )
   if (found >= 0) list.splice(found, 1)
   return found >= 0
@@ -161,8 +162,11 @@ export async function readChecklistMessages(
   const director = board.nodes[0]
   if (!inbox || n.parent !== director?.id || f.agent_id != null) return
   if (n.conversation && f.session_id !== n.conversation) return
-  if (f.hook_event_name === 'UserPromptSubmit' && f.prompt) {
-    checklistDraft(n, director, f.session_id, f.prompt, now, f.turn_id)
+  // The hook leaves out a very long text: the one on its way is ours then, never the person's.
+  const prompt =
+    f.prompt ?? (f.prompt_omitted && typedByUs(n, f) ? wordsOf(n.outgoing!) : undefined)
+  if (f.hook_event_name === 'UserPromptSubmit' && prompt) {
+    checklistDraft(n, director, f.session_id, prompt, now, f.turn_id)
   }
   const source = f.transcript_path
     ? f

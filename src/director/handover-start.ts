@@ -1,5 +1,4 @@
-import { queuedReason } from './capacity'
-import { rooms } from './room-state'
+import { diskReason } from './capacity'
 import { cancelStart, scheduleCheckedStart } from './start-queue'
 import type { provider } from './provider'
 import type { Chat, View } from './shared'
@@ -12,7 +11,7 @@ export function candidateStart(
   update: () => void
 ) {
   scheduleCheckedStart(candidate, {
-    check: () => queuedReason(false, view, candidate),
+    check: () => diskReason(candidate.folder || view.folder),
     start,
     failed: (e) => fail(e instanceof Error ? e.message : 'Could not start the replacement.'),
     update
@@ -20,7 +19,6 @@ export function candidateStart(
   return {
     cancel: () => cancelStart(candidate),
     commit(id: string, client: ReturnType<typeof provider>) {
-      rooms.transfer(candidate.id, id)
       candidate.id = id
       client.identify(id)
     }
@@ -32,7 +30,8 @@ export function replacement(n: Chat, next: string, options?: View['preference'])
     ...n,
     ...options,
     id: next,
-    slot: undefined,
+    keeper: undefined,
+    manualStart: undefined,
     session: next,
     conversation: undefined,
     transcript: undefined,

@@ -1,19 +1,18 @@
 import { app, type WebContents } from 'electron'
 import { availableMemoryKB } from '../main/memory/system-memory-pressure'
-import { reserve, share } from '../shared/agent-map/resources'
 
 const EVERY = 5000
 /** So long after it opened a window has its usual size. */
 const SETTLES = 60000
 /** A window loaded again is only watched for so long: it shows what it needs. */
 const REST = 10 * 60000
-/** In KB. `keep` is what stays free of this computer's memory, `least` that without the person's own share. */
-type Look = { own: number; free: number; keep: number; least: number; now: number }
+/** Memory is in KB. */
+type Look = { own: number; free: number; now: number }
 
 /**
  * When the window has to be loaded again: the computer is short of memory, the window has more
  * than doubled its size, and giving that back at least doubles what is free. It is urgent when
- * half of the least that stays free is gone too. Its size is the most it had in its
+ * less than 350 MB is free. Its size is the most it had in its
  * first minute, and of all windows since the app started the lowest counts. One that is large
  * again soon after loading needs that much: then its size is the most it had in ten minutes, the
  * lowest since. So nothing goes round in a circle, and the next window is judged anew.
@@ -34,7 +33,7 @@ export function memoryRule() {
       opens = undefined
       first = most = 0
     },
-    look({ own, free, keep, least, now }: Look): false | 'short' | 'urgent' {
+    look({ own, free, now }: Look): false | 'short' | 'urgent' {
       opens ??= now
       most = Math.max(most, own)
       if (now - from >= REST) {
@@ -48,10 +47,10 @@ export function memoryRule() {
       }
       usual = Math.min(usual, first || own)
       const size = Math.max(usual, needs)
-      if (own <= 2 * size || free >= keep || own - size < free) {
+      if (own <= 2 * size || free >= 700 * 1024 || own - size < free) {
         return false
       }
-      return free < least / 2 ? 'urgent' : 'short'
+      return free < 350 * 1024 ? 'urgent' : 'short'
     },
     /** It is loaded again now. */
     again(now: number) {
@@ -109,9 +108,7 @@ export function watchMemory(contents: WebContents, write: (line: string) => void
     }
     const now = Date.now()
     const own = used.privateBytes ?? used.workingSetSize
-    const memory = { free: free * 1024, total: info.total * 1024 }
-    const keep = reserve({ at: now, memory, agents: [], limits: [] }, 'memory') / 1024
-    const state = rule.look({ own, free, keep, least: share(memory) / 1024, now })
+    const state = rule.look({ own, free, now })
     return state && { state, own, free, now }
   }
   async function look() {

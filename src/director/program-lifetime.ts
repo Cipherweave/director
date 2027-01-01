@@ -17,15 +17,14 @@ export function lifetime(
   return {
     /** Its program is still being made: nobody can say yet that it does not answer. */
     unmade: () => startsStill(child) && Date.now() - asked < MAKING,
-    /** True: it is not made yet, `runs` says when. */
-    watchStart(output: () => void, closed: () => void, runs?: () => void) {
-      // Both the terminal and app server forward program output on stdout, host diagnostics on stderr.
-      child.stdout.once('data', output)
-      child.once('close', closed)
-      if (runs) {
-        child.once('spawn', runs)
-      }
-      return startsStill(child)
+    stopped: async () => {
+      stop()
+      return Promise.race([
+        finished.then(() => true),
+        new Promise<false>((r) => {
+          setTimeout(() => r(false), timeout).unref()
+        })
+      ])
     },
     finish: async () => {
       stop()

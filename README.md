@@ -59,13 +59,13 @@ After a Director update interrupts a working chat, Claude continues on its own. 
   <img src="docs/assets/director/meters-light.png" alt="Meters for memory, CPU and disk, and the used part of the Claude and OpenAI limits">
 </picture>
 
-Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. When memory or disk space is short, a start is refused and says why.
+Director measures the memory of your computer and how much the agents take on it. From that it works out how many more agents fit. When memory is short, a start waits until there is room. When the disk is nearly full, a start is refused. Both say why.
 
 Point at a half circle in the Computer panel to see the shares your computer can measure. Select Director in Memory or CPU to see use by manager. GPU can show use by program when reported. Disk shows measured space for Director and Ubuntu when available.
 
 Director records serious faults in its local log, including crashes, chats that fail to start, and failed saves or updates. The fault entries leave out your chat text.
 
-Agents can also run long tests and builds through Director. They run side by side when their estimated memory fits. A build or test that needs more room waits and starts on its own. When the computer runs out of memory, Director stops a test that outgrew its plan, not your agents.
+Agents can also run long tests and builds through Director. They run side by side when their estimated memory fits. A build or test that needs more room waits and starts on its own. When the computer runs out of memory, Director ends the build or test that gives back the most, where memory is short. With none left to end, it closes one helper for a moment and opens it again with its chat as soon as there is room. It never closes the Director or a manager.
 
 The limits show how much of your Claude and OpenAI plan is used and when it resets, when the programs report it. How often Director reads them is set under **Settings → Limits and computer**.
 

@@ -14,8 +14,8 @@ import { CODEX_HAND_IN, HAND_IN } from '../shared/agent-map/checklist-words'
 import { roleText } from './runtime'
 import { inTerminal, presetFolder } from './preferences'
 import { questionsAsked } from './notices'
-import { enter, open } from './starts'
-import { releaseSlot } from './capacity'
+import { open } from './starts'
+import { checkDisk } from './capacity'
 import { add, tell, type Chat, type Command, type Program, type Stored, type View } from './shared'
 import { itemFor, rowLine } from './item-given'
 import { showSteps } from './heavy-owner'
@@ -53,13 +53,7 @@ export function workers(
   view: View,
   update: () => void,
   clients: Map<string, ReturnType<typeof provider>>,
-  launch: (
-    node: Chat,
-    text: string,
-    returning?: boolean,
-    files?: Stored[],
-    force?: boolean
-  ) => void,
+  launch: (node: Chat, text: string, returning?: boolean, files?: Stored[]) => void,
   close: (n: Chat) => void,
   changing: (id: string) => boolean,
   reload: (n: Chat, force?: boolean) => unknown
@@ -76,17 +70,11 @@ export function workers(
   }
   const end = closers(view, clients, update, close, changing)
   open.add(view)
-  function run(
-    n: Chat,
-    data: Awaited<ReturnType<typeof enter>>,
-    said: { text: string; from: string }
-  ) {
+  function run(n: Chat, said: { text: string; from: string }) {
     const task = n.task?.wish?.spec ?? n.first?.text ?? said.text
     // Its first words are its guide and its task, as a person would type them. Nothing follows later.
     const role = n.interactive ? roleText(roleFor(view.roles, n), n.folder || view.folder) : ''
     const spec = [role, task].filter(Boolean).join('\n\n')
-    n.slot = data.slot
-    n.startSide = data.side
     n.start = Date.now()
     if (n.task) {
       n.task.at = n.start
@@ -95,9 +83,6 @@ export function workers(
       n.outgoing = { ...said, words: spec, at: n.start }
     } else {
       add(n, said.text, said.from)
-    }
-    if (!data.memory) {
-      add(n, 'Started without a memory reading.', 'Director app')
     }
     n.first = n.interactive ? { text: spec, at: Date.now() } : undefined
     launch(n, spec)
@@ -172,15 +157,10 @@ export function workers(
       const spec = `${words}\n\nWhen it is finished: ${agent === 'codex' ? CODEX_HAND_IN : HAND_IN}`
       worker.task = { state: 'open', at: worker.start, wish: { spec, text, from } }
     }
-    const force = manual && (request.force || view.settings?.force)
-    const data = await enter(view, worker, manual, force)
-    try {
-      here()
-      run(worker, data, { text, from })
-    } catch (e) {
-      releaseSlot(data.slot)
-      throw e
-    }
+    await checkDisk(worker.folder)
+    here()
+    worker.manualStart = manual
+    run(worker, { text, from })
     view.board.nodes.push(worker)
     give?.(worker)
     // A manager named like a checklist section is that section's manager, never a second one.
@@ -206,8 +186,7 @@ export function workers(
       model: shortModel(worker.model) || `${agent}’s own default`,
       ...(!manual && agent === 'codex' && { note: SILENT_CODEX }),
       ...(worker.effort && { effort: worker.effort }),
-      ...(worker.interactive && { task: UNPROVEN(worker.name) }),
-      resources: data.memory ? data.summary : 'Memory unavailable'
+      ...(worker.interactive && { task: UNPROVEN(worker.name) })
     }
   }
   const remove = remover(view, clients, { update, close, changing, announce, crew, count })
@@ -274,6 +253,7 @@ export function workers(
       if (
         n.first &&
         !n.first.told &&
+        n.keeper?.state !== 'waiting' &&
         !n.deferred &&
         !n.question &&
         Date.now() - n.first.at > SLOW

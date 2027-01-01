@@ -19,7 +19,7 @@ const CLI = 'director orchestration checklist'
 
 type Arg = ReturnType<typeof flags>
 const options = new Set(
-  'add agent after area assign clear-wait doing done done-when drop failed files id in item link manager message no-task progress proof ready release revision set started take task-of unlink waits why'
+  'add agent after area assign clear-wait doing done done-when drop failed files id in item link live manager message no-task progress proof ready release revision set started take task-of unlink waits why'
     .split(' ')
     .map((name) => `--${name}`)
 )
@@ -54,6 +54,16 @@ function changed({
     proof,
     release
   }
+}
+
+/** A built row either gets its last look now, or says which version has to be live for it. */
+function nextLook({ release, checked }: MapCheck) {
+  if (!release) {
+    return 'Look at it now and mark it --done. Can only an update show it? Then add --release "version" --proof "how it was checked": it rests until that version is live.'
+  }
+  return checked
+    ? `It rests until ${release} is live. Once it is: checklist --release "${release}" --live yes.`
+    : 'Say how it was checked with --proof: only then it rests until that version is live.'
 }
 
 export function checklist(board: Board, n: Chat, arg: Arg) {
@@ -248,15 +258,14 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
         throw new Error('Still waiting: finish that before marking it finished.')
       }
       const proof = arg('proof', false)
-      return changed(
-        mark(board, n, item, 'open', {
-          progress: progress || 'Finished',
-          builtIn: readyBuild(board, item, arg('in', false)),
-          proof,
-          release: arg('release', false),
-          ready: true
-        })
-      )
+      const built = mark(board, n, item, 'open', {
+        progress: progress || 'Finished',
+        builtIn: readyBuild(board, item, arg('in', false)),
+        proof,
+        release: arg('release', false),
+        ready: true
+      })
+      return { ...changed(built), ...(n.depth < 2 ? { message: nextLook(built) } : {}) }
     }
     const result = mark(board, n, item, verb, {
       progress,
@@ -323,7 +332,7 @@ export function checklist(board: Board, n: Chat, arg: Arg) {
     return reply(item, 'Wait saved.', waits)
   }
   if (arg('release', false)) {
-    return updates(board, arg)
+    return updates(board, n, arg)
   }
   const to = arg('manager', false)
   if (to && !text) {

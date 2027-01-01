@@ -38,6 +38,42 @@ RequestExecutionLevel user
   ${EndIf}
 !macroend
 
+!define HELPER "$INSTDIR\app\resources\app\bin\director"
+
+; Chats call the small helper for Windows several times a second, and up to 1.4.15 a last signal could
+; keep it starting itself without end. Windows never lets an open program be written, but it may be
+; renamed: under its old name nothing starts any more, and what still runs ends by itself. Only this
+; one file, by its full path; no program is stopped. $6 is 100 when it did not work.
+!macro FreeHelper
+  StrCpy $6 0
+  ${DoWhile} $6 < 100
+    Delete "${HELPER}.old.exe"
+    ${IfNot} ${FileExists} "${HELPER}.exe"
+      ${Break}
+    ${EndIf}
+    ClearErrors
+    Rename "${HELPER}.exe" "${HELPER}.old.exe"
+    ${IfNot} ${Errors}
+      ${Break}
+    ${EndIf}
+    Sleep 100
+    IntOp $6 $6 + 1
+  ${Loop}
+!macroend
+
+; What still stays after five seconds goes with the next update.
+!macro RemoveHelper
+  StrCpy $7 0
+  ${DoWhile} $7 < 50
+    Delete "${HELPER}.old.exe"
+    ${IfNot} ${FileExists} "${HELPER}.old.exe"
+      ${Break}
+    ${EndIf}
+    Sleep 100
+    IntOp $7 $7 + 1
+  ${Loop}
+!macroend
+
 !macro Mark
   FileOpen $0 "$INSTDIR\app\.director-install" w
   FileWrite $0 "${MARKER}"
@@ -123,7 +159,9 @@ Section
   ClearErrors
   ExecWait '"$PLUGINSDIR\close-for-update.exe" "$INSTDIR\app\${PRODUCT}.exe"' $0
   IfErrors busy
-  StrCmp $0 0 update
+  StrCmp $0 0 0 busy
+  !insertmacro FreeHelper
+  IntCmp $6 100 busy update busy
   busy:
   MessageBox MB_OK "${PRODUCT} could not finish closing. Your installation has not changed. Close ${PRODUCT} and try again." /SD IDOK
   Abort
@@ -139,6 +177,7 @@ Section
   IfErrors 0 +3
   MessageBox MB_OK "${PRODUCT} could not finish installing. Run the installer again." /SD IDOK
   Abort
+  !insertmacro RemoveHelper
   ExecWait '"$INSTDIR\app\resources\app\bin\director.exe" --host updates record "${VERSION}" "$EXEPATH"' $0
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   IfFileExists "$SMPROGRAMS\${PRODUCT}.lnk" 0 shortcut
@@ -166,6 +205,8 @@ Section "Uninstall"
   ClearErrors
   Delete "$INSTDIR\app\${PRODUCT}.exe"
   IfErrors busy
+  !insertmacro FreeHelper
+  !insertmacro RemoveHelper
   !insertmacro RemoveOldFiles
   !include "${OUT}\remove-files.nsh"
   Delete "$INSTDIR\app\.director-install"

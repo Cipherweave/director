@@ -1,14 +1,13 @@
 // The way through the app's own session code: what stood in the file is read, marked and opened.
-// Only the programs, the check of the helper, the free memory and the clock are stand-ins.
+// Only the programs, the check of the helper, the disk reading and the clock are stand-ins.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { fake, node, reopened, start, by, prompt } from './comeback-fixture'
 import { expectAll, inOrder, lookAgain } from './comeback'
 import { critical } from './signals'
 import { resume } from './resume'
-import { rooms } from './room-state'
 import { rest } from './setup'
-import type { View } from './shared'
+import { saveBoard, type View } from './shared'
 import { rowTime, totalTime } from '../shared/agent-map/layers'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createElement } from 'react'
@@ -24,8 +23,6 @@ beforeEach(() => {
   Object.assign(fake, { starts: [], asked: [], helper: '', have: ['claude'] })
 })
 afterEach(() => {
-  // The one count is shared by all tabs: nothing of the last test may still be opening.
-  rooms.reading(Date.now() + 3600000, [])
   vi.useRealTimers()
 })
 
@@ -65,7 +62,7 @@ describe('opening the app', () => {
         node('Jardín', 'Luna', { ...held, kept: true }),
         node('花', 'Jardín', { ...held, cut: true })
       ])
-      const { done } = await start([view], async () => 'memory')
+      const { done } = await start([view])
       const director = by(view, 'Luna')
       expect([director.state, director.held]).toEqual(['Starting', undefined])
       await vi.advanceTimersByTimeAsync(60000)
@@ -220,7 +217,7 @@ describe('opening the app', () => {
     async (agent) => {
       fake.have = [agent]
       const view = reopened([node('Director', null, { agent, state: 'Working' })])
-      const { done, tabs } = await start([view], undefined, 'before-update')
+      const { done, tabs } = await start([view], 'before-update')
       await vi.advanceTimersByTimeAsync(10000)
       await done
       fake.starts[0].receive({ failure: 'It exited with code 1.', rejected: true })
@@ -258,43 +255,38 @@ it('one that ended at once says why and opens again at the next try', async () =
 })
 
 describe('the order', () => {
-  it('opens the shown Director without asking for room; the others wait for it', async () => {
-    const view = reopened([
-      node('Director', null),
-      node('Garden', 'Director', { state: 'Working' }),
-      node('Kitchen', 'Director')
-    ])
-    let why = 'memory'
-    const { done, tabs } = await start([view], async () => why)
-    await vi.advanceTimersByTimeAsync(30000)
-    expect(fake.starts.map((s) => s.id)).toEqual(['Director'])
-    expect(by(view, 'Garden').line).toBe('Waiting for free memory')
-    // The person writes to one that waits: it opens at once and is not opened a second time.
-    tabs[0].host.say(by(view, 'Kitchen'), 'Good morning')
-    // And pauses the other.
-    Object.assign(by(view, 'Garden'), { held: true, state: 'Paused' })
-    why = ''
-    await vi.advanceTimersByTimeAsync(30000)
-    await done
-    expect(fake.starts.map((s) => s.id)).toEqual(['Director', 'Kitchen'])
-  })
-  it('goes on without a reading of the computer after a while', async () => {
+  it('submits the next owner even while the Director waits', async () => {
     const view = reopened([node('Director', null), node('Garden', 'Director')])
-    const { done } = await start([view], async () => 'reading')
+    const { done } = await start([view], 'before-update')
+    await vi.advanceTimersByTimeAsync(1)
+    fake.starts[0].receive({
+      keeper: { state: 'waiting', short: 'memory', since: 1, checked: false }
+    })
+    expect(by(view, 'Director')).toMatchObject({
+      state: 'Starting',
+      line: expect.stringContaining('Waiting for free memory')
+    })
     await vi.advanceTimersByTimeAsync(15000)
-    expect(fake.starts).toHaveLength(1)
-    await vi.advanceTimersByTimeAsync(30000)
     expect(await done).toBe(2)
+    expect(fake.starts.map((s) => s.id)).toEqual(['Director', 'Garden'])
   })
-  it('shown tab first, then what is selected there, then by rank over all tabs', () => {
+
+  it('opens the shown Director, selected chat and all other shown chats before hidden tabs', () => {
     const one = reopened([
       node('A', null, { held: true }),
       node('A manager', 'Director'),
       node('A helper', 'A manager')
     ])
-    const two = reopened([node('B', null, { held: true }), node('B manager', 'Director')], {
-      selected: 'B manager'
-    })
+    const two = reopened(
+      [
+        node('B', null, { held: true }),
+        node('B manager', 'Director'),
+        node('B helper', 'B manager')
+      ],
+      {
+        selected: 'B manager'
+      }
+    )
     const tabs = [one, two].map((view) => {
       expectAllPaused(view)
       return { view, host: {} as never }
@@ -302,6 +294,7 @@ describe('the order', () => {
     expect(inOrder(tabs, two).map((x) => x.n.id)).toEqual([
       'B',
       'B manager',
+      'B helper',
       'A',
       'A manager',
       'A helper'
@@ -310,7 +303,7 @@ describe('the order', () => {
   it('opens nothing more once the app closes', async () => {
     const view = reopened([node('Director', null), node('Garden', 'Director')])
     let over = false
-    const { done } = await start([view], undefined, undefined, () => over)
+    const { done } = await start([view], undefined, () => over)
     await vi.advanceTimersByTimeAsync(100)
     over = true
     await vi.advanceTimersByTimeAsync(30000)
@@ -353,7 +346,7 @@ it('reports the failed recovery after a version change', async () => {
   process.env.APP_BUILD_STAMP = 'new'
   fake.helper = 'A private error from the helper.'
   const view = reopened([node('Director', null, { state: 'Working' })])
-  const { done } = await start([view], undefined, 'old')
+  const { done } = await start([view], 'old')
   await vi.advanceTimersByTimeAsync(10000)
   expect(await done).toBe(0)
   expect(critical).toHaveBeenCalledExactlyOnceWith('update recovery failed', 'comeback')
@@ -362,7 +355,7 @@ it('reports the failed recovery after a version change', async () => {
 it('after an update it says how many came back', async () => {
   process.env.APP_BUILD_STAMP = 'new'
   const view = reopened([node('Director', null), node('Garden', 'Director')])
-  const { done } = await start([view], undefined, 'old')
+  const { done } = await start([view], 'old')
   await vi.advanceTimersByTimeAsync(30000)
   await done
   expect([view.setupNotice, view.build]).toEqual(['Updated. 2 agents open again.', 'new'])
@@ -536,7 +529,7 @@ it('the time on a row goes on after a pause and a reopening, and starts at zero 
 
 it('shows the old chat question on the map only when the choice of the app changes nothing', async () => {
   const view = reopened([node('Director', null)])
-  await start([view], undefined, 'before-update')
+  await start([view], 'before-update')
   await vi.advanceTimersByTimeAsync(100)
   const [{ receive, resume, prompt }] = fake.starts
   expect([resume, prompt]).toEqual(['chat-director', ''])
@@ -606,7 +599,7 @@ it.each(['old', 'same', undefined])(
       node('Shed', 'Director'),
       node('Cellar', 'Director', { state: 'Paused', held: true, cut: true })
     ])
-    const { done, tabs } = await start([view], undefined, before)
+    const { done, tabs } = await start([view], before)
     await vi.advanceTimersByTimeAsync(60000)
     expect(await done).toBe(4)
     expect(resume(by(view, 'Cellar'), tabs[0].host)).toBe(true)
@@ -623,8 +616,85 @@ it.each(['old', 'same', undefined])(
 
 it('opens an explicitly paused Director without continuing its turn after an update', async () => {
   const view = reopened([node('Director', null, { state: 'Paused', held: true, cut: true })])
-  const { done } = await start([view], undefined, 'old')
+  const { done } = await start([view], 'old')
   await vi.advanceTimersByTimeAsync(10000)
   expect(await done).toBe(1)
   expect(fake.starts[0].continueTurn).toBeFalsy()
+})
+
+const waiting = { state: 'waiting', short: 'windows memory', since: 1, checked: false }
+
+it('keeps a restored chat Starting until its owner reports running', async () => {
+  const view = reopened([node('Director', null, { interactive: false })])
+  const { tabs } = await start([view])
+  await vi.advanceTimersByTimeAsync(15000)
+  const n = by(view, 'Director')
+  fake.starts[0].receive({ keeper: waiting })
+  expect(n).toMatchObject({
+    state: 'Starting',
+    line: expect.stringContaining('Waiting for free Windows memory')
+  })
+  expect(mapBoard(view.board, Date.now()).nodes[0].line).toBe(n.line)
+  expect(saveBoard(view.board).nodes[0].keeper).toBeUndefined()
+  fake.starts[0].receive({ keeper: { ...waiting, state: 'starting', checked: true } })
+  fake.starts[0].receive({ keeper: { ...waiting, state: 'running', checked: true } })
+  expect(n).toMatchObject({ state: 'Idle', line: 'Ready' })
+  tabs[0].host.close(n)
+})
+
+it('ends the old owner and replaces it once when the person presses Start anyway', async () => {
+  const view = reopened([node('Director', null, { interactive: false })])
+  const { tabs } = await start([view])
+  await vi.advanceTimersByTimeAsync(15000)
+  const { host } = tabs[0]
+  const n = by(view, 'Director')
+  const original = fake.starts[0]
+  original.receive({ keeper: waiting })
+  await host.startAnyway(n)
+  expect(fake.starts).toHaveLength(1)
+  host.close(n)
+  n.manualStart = true
+  n.deferred = undefined
+  host.launch(n, 'Read the draft')
+  const first = fake.starts[1]
+  first.receive({ keeper: waiting })
+  await Promise.all([host.startAnyway(n), host.startAnyway(n)])
+  expect(first.stop).toHaveBeenCalledOnce()
+  expect(fake.starts).toHaveLength(3)
+  expect(fake.starts[2]).toMatchObject({
+    startAnyway: true,
+    prompt: expect.stringContaining('Read the draft')
+  })
+  fake.starts[2].receive({ keeper: { ...waiting, state: 'running' } })
+  expect(mapBoard(view.board, Date.now()).nodes[0].line).toContain('not checked')
+  host.close(n)
+})
+
+it('clears a waiting chat when its owner exits before starting the program', async () => {
+  const view = reopened([node('Director', null)])
+  const { tabs } = await start([view])
+  await vi.advanceTimersByTimeAsync(15000)
+  const n = by(view, 'Director')
+  fake.starts[0].receive({ keeper: waiting })
+  fake.starts[0].receive({ failure: 'Owner exited' })
+  expect(tabs[0].host.clients.has(n.id)).toBe(false)
+  expect(n).toMatchObject({ state: 'Paused', line: expect.stringContaining('Owner exited') })
+  expect(n.keeper).toBeUndefined()
+})
+
+it.each(['pause', 'close'] as const)('%s stops an owner while it waits', async (action) => {
+  const view = reopened([node('Director', null), node('Garden', 'Director')])
+  const { tabs } = await start([view])
+  await vi.advanceTimersByTimeAsync(15000)
+  const { host } = tabs[0]
+  const n = by(view, 'Garden')
+  const owner = fake.starts[1]
+  owner.receive({ keeper: waiting })
+  if (action === 'pause') await host.team.control.person(n, 'pause')
+  else host.close(n)
+  expect(owner.stop).toHaveBeenCalledOnce()
+  expect(host.clients.has(n.id)).toBe(false)
+  expect(n.keeper).toBeUndefined()
+  owner.receive({ keeper: waiting })
+  expect(n.keeper).toBeUndefined()
 })

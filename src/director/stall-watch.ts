@@ -12,6 +12,7 @@ const operations = [
   'WebSocket setup',
   'relay timer',
   'workspace timer',
+  'memory watch',
   'clipboard',
   'window call'
 ] as const

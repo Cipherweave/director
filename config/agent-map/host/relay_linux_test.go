@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -23,6 +24,14 @@ var built struct {
 	err  error
 }
 
+func init() {
+	cleanupHostTest = func() {
+		if built.path != "" {
+			_ = os.RemoveAll(filepath.Dir(built.path))
+		}
+	}
+}
+
 // helper builds this program once, named as the hooks call it.
 func helper(t *testing.T) string {
 	built.once.Do(func() {
@@ -41,6 +50,29 @@ func helper(t *testing.T) string {
 		t.Fatal(built.err)
 	}
 	return built.path
+}
+
+// Use the test owner so admission has an isolated folder and fixed readings.
+// Hooks still invoke the same host code through the executable named director.
+func relayTestOwner(t *testing.T, dir string) string {
+	t.Helper()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(exe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(dir, "bin")
+	if err := os.Mkdir(bin, 0700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(bin, "director")
+	if err := os.WriteFile(path, b, 0700); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // shortDir: the address of a socket holds 107 characters, and t.TempDir spends 60 on the test's name.
@@ -77,8 +109,8 @@ const session = "0f0f0f0f-0000-4000-8000-000000000000"
 // fires many hooks, and an app that reads the owner's error output and answers on its input.
 func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 	const n = 40
-	exe := helper(t)
 	dir := shortDir(t)
+	exe := relayTestOwner(t, dir)
 	host, count := windowsStandIn(t, dir)
 	programs := filepath.Join(dir, "programs")
 	os.Mkdir(programs, 0o755)
@@ -92,8 +124,12 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 		"  i=$((i+1))\ndone\necho ALLDONE\nsleep 0.5\n", "secret-token", n, hook, show)
 	os.WriteFile(filepath.Join(programs, "claude"), []byte(claude), 0o755)
 
-	cmd := exec.Command(exe, "--host", "interactive", "guest", "claude")
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, exe, "--host", "interactive", "guest", "claude")
 	cmd.Env = []string{
+		"HOST_TEST=1", "HOST_TEST_KEEPERS=" + filepath.Join(dir, "keepers"), "DIRECTOR_HEAVY_FOLDER=" + filepath.Join(dir, "receipts"),
+		"GORACE=atexit_sleep_ms=0",
 		"PATH=" + programs + ":/usr/bin:/bin",
 		"HOME=" + dir,
 		"XDG_RUNTIME_DIR=" + dir,
@@ -187,8 +223,8 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 // A chat on the program's own app interface: its input carries messages, and the app's answers to
 // commands beside them. The program must get every message whole and nothing of an answer.
 func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
-	exe := helper(t)
 	dir := shortDir(t)
+	exe := relayTestOwner(t, dir)
 	host, count := windowsStandIn(t, dir)
 	programs := filepath.Join(dir, "programs")
 	os.Mkdir(programs, 0o755)
@@ -197,6 +233,8 @@ func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 	os.WriteFile(filepath.Join(programs, "claude"), []byte(claude), 0o755)
 	cmd := exec.Command(exe, "--host", "session", "guest", "claude")
 	cmd.Env = []string{
+		"HOST_TEST=1", "HOST_TEST_KEEPERS=" + filepath.Join(dir, "keepers"), "DIRECTOR_HEAVY_FOLDER=" + filepath.Join(dir, "receipts"),
+		"GORACE=atexit_sleep_ms=0",
 		"PATH=" + programs + ":/usr/bin:/bin", "HOME=" + dir, "XDG_RUNTIME_DIR=" + dir, "DIRECTOR_FOLDER=" + dir,
 		"DIRECTOR_SOCKET=" + filepath.Join(dir, "no-app.sock"), "DIRECTOR_CALLER=secret-token",
 		"DIRECTOR_WINDOWS=" + host, "DIRECTOR_HOOK_RELAY=1",
@@ -373,6 +411,39 @@ func TestAHookOnlyLooks(t *testing.T) {
 					t.Errorf("%s %v %v: %v, %q, %v", name, args, env, err, out, time.Since(began))
 				}
 			}
+		}
+	}
+}
+
+// With a long list and Windows on the way the app needs a quarter of a second; a frozen one holds nobody up for long.
+func TestTheRowsWaitForASlowApp(t *testing.T) {
+	exe, dir := helper(t), shortDir(t)
+	t.Setenv("XDG_RUNTIME_DIR", dir)
+	var r *hookRelay
+	r, err := startRelay("t", func(line []byte) {
+		var ask struct{ Call struct{ ID uint64 } }
+		json.Unmarshal(line, &ask)
+		time.AfterFunc(600*time.Millisecond, func() {
+			r.deliver(relayReply{ID: ask.Call.ID, Ok: true, Result: json.RawMessage(`"Answer each message"`)})
+		})
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.end()
+	silent, err := net.Listen("unix", filepath.Join(dir, "silent.sock"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	for socket, want := range map[string]string{r.path: "Answer each message", filepath.Join(dir, "silent.sock"): ""} {
+		c := exec.Command(exe, "--director-hook", "rows")
+		c.Env = []string{"XDG_RUNTIME_DIR=" + dir, "DIRECTOR_CALLER=t", "DIRECTOR_RELAY=" + socket}
+		c.Stdin = strings.NewReader(`{"session_id":"s","hook_event_name":"PostToolUse"}`)
+		began := time.Now()
+		out, err := c.CombinedOutput()
+		if err != nil || !strings.Contains(string(out), want) || (want == "" && len(out) != 0) || time.Since(began) > 2500*time.Millisecond {
+			t.Errorf("want %q: %v, %q, %v", want, err, out, time.Since(began))
 		}
 	}
 }

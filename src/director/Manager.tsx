@@ -5,8 +5,8 @@ import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover'
 import { command, message } from './client'
-import { modelLabel, missingReading, type View, type Program } from './shared'
-import { Models, useModels, CapacityNotice, overrideAllowed } from './Models'
+import { modelLabel, type View, type Program } from './shared'
+import { Models, useModels } from './Models'
 import { Logo } from './Conversation'
 import { Effort } from './Controls'
 import { Motion } from './Motion'
@@ -39,7 +39,6 @@ export function Manager({
   const [agent, choose] = useState<Program>(director.agent)
   const [more, expand] = useState(false)
   const picker = useModels(agent, open)
-  const [approved, approve] = useState('')
   const other =
     view.available.find((a) => a !== director.agent) ??
     (director.model ? director.agent : undefined)
@@ -49,16 +48,12 @@ export function Manager({
   const [effort, setEffort] = useState(preset?.effort ?? '')
   const [error, fail] = useState('')
   const [busy, setBusy] = useState(false)
-  const force = !!view.settings?.force || (overrideAllowed(reason) && approved === reason)
-  const blocked =
-    (!!reason && reason !== missingReading && !force) ||
-    (more && (picker.loading || !!picker.error))
+  const blocked = !!reason || (more && (picker.loading || !!picker.error))
   return (
     <Popover
       open={open}
       onOpenChange={(v) => {
         toggle(v)
-        approve('')
         fail('')
       }}
     >
@@ -96,8 +91,7 @@ export function Manager({
                   action: 'attachChat',
                   run: view.board.run,
                   name: name.trim(),
-                  text: session.trim(),
-                  force
+                  text: session.trim()
                 })
                 toggle(false)
                 setExisting(false)
@@ -112,8 +106,7 @@ export function Manager({
                 text: job.trim(),
                 agent,
                 model,
-                effort,
-                force
+                effort
               })
               pick(r.dispatchId)
               toggle(false)
@@ -121,7 +114,6 @@ export function Manager({
               setQuick(0)
               choose(director.agent)
               setEffort(preset?.effort ?? '')
-              approve('')
               setName('')
               setJob('')
               fail('')
@@ -225,7 +217,11 @@ export function Manager({
               <Effort model={model} agent={agent} value={effort} set={setEffort} />
             </>
           )}
-          <CapacityNotice reason={reason} allow={force} approve={(v) => approve(v ? reason : '')} />
+          {reason && (
+            <div className="capacity-warning" role="status">
+              {reason}
+            </div>
+          )}
           {error && <p role="alert">{error}</p>}
           <footer className="line">
             <button type="button" className="am-existing" onClick={() => setExisting(!existing)}>

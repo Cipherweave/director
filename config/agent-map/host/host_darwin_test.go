@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"director/host/keeper"
 	"encoding/json"
 	"io"
 	"net"
@@ -278,8 +279,8 @@ while time.time()<end:
 }
 
 func TestTheComputerIsRead(t *testing.T) {
-	now := readRoom()
-	if now.total < 2*gib || now.free == 0 || now.free > now.total {
+	now, err := keeper.NewReader(nil).Read()
+	if err != nil || now.Total[keeper.Local] < 2<<30 || now.Free[keeper.Local] == 0 || now.Free[keeper.Local] > now.Total[keeper.Local] {
 		t.Errorf("%+v", now)
 	}
 }

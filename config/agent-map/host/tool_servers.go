@@ -1,6 +1,10 @@
 package main
 
-import "strings"
+import (
+	"strings"
+
+	"director/host/keeper"
+)
 
 // Which processes of a session on Windows are no work of the agent: the program's own launchers, a
 // tool server it keeps for itself (Director's own among them) with what that server starts, its code
@@ -42,7 +46,7 @@ func toolProcesses(rows []process, program uint32) int {
 		if p.pid == program {
 			continue
 		}
-		if strings.EqualFold(p.image, "conhost.exe") {
+		if strings.EqualFold(p.image, "conhost.exe") || strings.Contains(p.line, keeper.WindowsGateMode) {
 			found++
 			continue
 		}

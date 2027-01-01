@@ -13,6 +13,7 @@ import {
   shownMark,
   rowMark,
   stepWords,
+  waitWords,
   type RowMark
 } from '../shared/agent-map/layers'
 import { command, report, send } from './client'
@@ -26,7 +27,14 @@ const NAMES: Record<RowMark | 'all', string> = { all: 'All', ...MEANS }
 
 const memory = (n: Chat) => (n.run?.memory ? `${(n.run.memory / 1024 ** 3).toFixed(1)} GB` : '–')
 const lastStep = (n: Chat) =>
-  (n.waitsFor || stepWords(n)?.line || n.line || n.steps?.at(-1) || n.output || '').trim()
+  (
+    (waitWords(n) && n.waitsFor) ||
+    stepWords(n)?.line ||
+    n.line ||
+    n.steps?.at(-1) ||
+    n.output ||
+    ''
+  ).trim()
 
 export function Agents({
   view,
@@ -123,8 +131,8 @@ export function Agents({
                 {n.remote ? <small> · {n.remote}</small> : null}
               </span>
               <span role="cell">
-                {n.stopped ? 'Stopped' : (n.waits ?? step?.state ?? MEANS[mark])}
-                {rowMark(n) === 'working' && !n.waits && (
+                {n.stopped ? 'Stopped' : (waitWords(n) ?? step?.state ?? MEANS[mark])}
+                {rowMark(n) === 'working' && !waitWords(n) && (
                   <small title={timeWords(n, now)}> · {duration(rowTime(n, now))}</small>
                 )}
               </span>

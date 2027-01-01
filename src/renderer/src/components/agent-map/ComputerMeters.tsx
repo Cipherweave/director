@@ -1,7 +1,7 @@
 import { ClaudeIcon, OpenAIIcon } from '@/components/status-bar/accounts/provider-icons'
 import { useState, useRef, useLayoutEffect } from 'react'
 import { Button } from '@/components/ui/button'
-import type { Resources, Usage, Limit } from '../../../../shared/agent-map/resources'
+import type { Usage, Limit } from '../../../../shared/agent-map/resources'
 export { gb, free, countText, Tile, Limits, type Point }
 function gb(bytes: number) {
   return `${(bytes / 1024 ** 3).toFixed(1)} GB`
@@ -199,20 +199,4 @@ function Limits({ limits, now }: { limits: Limit[]; now: number }) {
       ))}
     </div>
   )
-}
-
-export function gain(a: Resources, b: Resources) {
-  const values: string[] = []
-  for (const k of ['memory', 'disk'] as const) {
-    const x = a[k],
-      y = b[k]
-    if (x && y && x.total === y.total) {
-      const delta = y.free - x.free
-      values.push(`${gb(Math.abs(delta)) + (delta < 0 ? ' less' : ' more')} ${k} free`)
-    }
-  }
-  if (a.cpu != null && b.cpu != null) {
-    values.push(`CPU ${countText(a.cpu)} to ${countText(b.cpu)}`)
-  }
-  return values.join(' · ') || 'No comparable readings'
 }

@@ -64,7 +64,7 @@ func initialSize(mode string) (uint16, uint16) {
 	return 80, 24
 }
 
-func forward(input *os.File, mode string, resize func(uint16, uint16) error) <-chan struct{} {
+func forward(input io.WriteCloser, mode string, resize func(uint16, uint16) error) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
 		if mode == "shell" || mode == "interactive" {

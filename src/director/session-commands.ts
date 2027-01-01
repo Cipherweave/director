@@ -1,6 +1,5 @@
 // The `director` command a session may run: who is asking, and what each operation does.
 import { models } from './catalog'
-import { projectRoom } from './capacity'
 import { measure } from './usage'
 import { flags, help } from './commands'
 import { finishHook } from './manager-finish'
@@ -83,7 +82,7 @@ export function executor(
       return models(view)
     }
     if (op === 'resources' || op === 'help') {
-      return op === 'help' ? help : projectRoom(view, await measure())
+      return op === 'help' ? help : measure(view.folder)
     }
     const arg = flags(rest)
     if (op === 'checklist') {

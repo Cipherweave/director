@@ -5,6 +5,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { programScreen } from './program-screen'
 import type { Event } from './provider'
+import { critical } from './signals'
+
+vi.mock('./signals', async (original) => ({
+  ...(await original<typeof import('./signals')>()),
+  critical: vi.fn()
+}))
 
 const rule = '─'.repeat(40)
 const page = (box = '', above = 'Done.') =>
@@ -12,8 +18,10 @@ const page = (box = '', above = 'Done.') =>
 
 describe('a typed message the program did not take', () => {
   afterEach(() => vi.useRealTimers())
+  const counted = () => vi.mocked(critical).mock.calls.filter(([what]) => what === 'message failed')
   async function open() {
     vi.useFakeTimers()
+    vi.mocked(critical).mockClear()
     const events: Event[] = []
     const keys: string[] = []
     const guard = programScreen(
@@ -57,6 +65,42 @@ describe('a typed message the program did not take', () => {
     await vi.advanceTimersByTimeAsync(2500)
     expect(state()).toBe('ready')
     expect(() => guard.ask('And the next one')).not.toThrow()
+    guard.close()
+  })
+
+  it('is no failed message when the program takes it a little later', async () => {
+    // Production: a chat at rest for ten minutes took a message after more than ten seconds.
+    const { guard, show, state } = await open()
+    guard.ask('Check the footer')
+    await show('Check the footer')
+    await vi.advanceTimersByTimeAsync(10500)
+    expect(state()).toBe('unsent')
+    guard.event('UserPromptSubmit', 'Check the footer')
+    await show('', '✻ Thinking… (1s · esc to interrupt)')
+    await vi.advanceTimersByTimeAsync(5 * 60000)
+    expect(counted()).toEqual([])
+    guard.close()
+  })
+
+  it('is a failed message while the program never takes it', async () => {
+    const { guard, show } = await open()
+    guard.ask('Check the footer')
+    await show('Check the footer')
+    await vi.advanceTimersByTimeAsync(60000)
+    expect(counted().length).toBeGreaterThan(0)
+    expect(counted()[0]?.[4]).toEqual({ agent: 'claude', reason: 'no turn' })
+    guard.close()
+  })
+
+  it('is a failed message when it left the box and nobody knows where to', async () => {
+    const { guard, show } = await open()
+    guard.ask('Check the footer')
+    await show('Check the footer')
+    await vi.advanceTimersByTimeAsync(10500)
+    await show('')
+    await vi.advanceTimersByTimeAsync(8000)
+    expect(counted()).toHaveLength(1)
+    // The next one goes in at once: that says nothing of the first.
     guard.close()
   })
 

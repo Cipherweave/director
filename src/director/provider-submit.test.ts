@@ -186,3 +186,15 @@ it.each(['completed', 'closed'])(
     client.stop()
   }
 )
+
+it('reads the keeper on stderr and reports an exit before the provider starts', () => {
+  const { child, client, events } = open()
+  const keeper = { state: 'waiting', short: 'memory', since: 1, checked: false }
+  child.stderr.write(JSON.stringify({ keeper }) + '\n')
+  expect(events).toEqual([{ keeper }])
+  child.emit('close', 1)
+  expect(events.at(-1)?.failure).toMatch(/Provider stopped/)
+  child.stderr.write(JSON.stringify({ keeper: { ...keeper, state: 'running' } }) + '\n')
+  expect(events).toHaveLength(2)
+  client.stop()
+})
