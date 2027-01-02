@@ -89,3 +89,20 @@ it('a later version on the same row lets it rest again', () => {
   expect(cake.installedIn).toBeUndefined()
   expect(stop(s)).toBeUndefined()
 })
+
+// Seen on 1 January 2027: the version was live, the row waited for the person's yes, and the list
+// said "Waits for its version". Nobody saw that an answer was missing.
+it.each([{}, { installedIn: '1.4' }])(
+  'shows a wait for the person before the version %j',
+  (live) => {
+    for (const state of ['open', 'doing'] as const) {
+      const built = { state, ready: true, release: '1.4', checked: 'Tests green', ...live }
+      const asks = item('Mail', { ...built, waits: 'Sam: yes to switching it on' })
+      const other = item('Shop', { ...built, waits: 'Wedding: check the build' })
+      const { board, mark } = setup([asks, other])
+      Object.assign(board, { person: 'Sam' })
+      expect(mark(asks)).toBe('asks')
+      expect(mark(other)).toBe('installedIn' in live ? 'confirm' : 'update')
+    }
+  }
+)

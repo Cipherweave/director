@@ -188,6 +188,8 @@ export type Chat = AgentNode & {
   reloadWhenFree?: boolean | 'now'
   /** New work interrupted it: how often it began again since then, and when it first began. */
   reloadAgain?: { times: number; since: number }
+  /** The model or level a Reload by command is to open it with, also while that Reload waits. */
+  choice?: { model?: string; exact?: boolean; effort?: string }
   observed?: string
   deferred?: { text: string; returning: boolean; files: Stored[] }
   notes?: string[]
@@ -312,6 +314,7 @@ const LIVE = [
   'manualStart',
   'reloadWhenFree',
   'reloadAgain',
+  'choice',
   'reloading',
   'phone',
   'workingSince',
@@ -358,6 +361,7 @@ export function saveBoard(board: Board) {
         manualStart: undefined,
         reloadWhenFree: undefined,
         reloadAgain: undefined,
+        choice: undefined,
         reloading: undefined,
         phone: undefined,
         // The stretch it is working on now counts as worked time when the app closes.

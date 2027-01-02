@@ -61,7 +61,8 @@ jobs:
       # Two tests load Electron. Fetched here: a failed download is repeated and is not a red test.
       - run: for i in 1 2 3 4; do node node_modules/electron/install.js && exit 0; sleep $((i * 15)); done; exit 1
       - name: Director's own unit tests
-        run: pnpm exec vitest run --config config/agent-map/vitest.config.mjs
+        # Leave five minutes of the job budget for setup and saving the failure log.
+        run: node config/agent-map/unit-watchdog.mjs 600
 
   mac:
     strategy:

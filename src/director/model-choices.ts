@@ -15,6 +15,18 @@ export function efforts(id = '', agent?: Program) {
 export function effortFor(id: string, agent: Program, value?: string) {
   return value && efforts(id, agent).includes(value) ? value : undefined
 }
+/** A level somebody named in a command: one that does not exist is said, not left out. */
+export function namedEffort(id: string, agent: Program, value: string) {
+  const all = efforts(id, agent)
+  if (value && !all.includes(value)) {
+    throw new Error(
+      all.length
+        ? `"${value}" is no --effort of this model. Choose ${all.join(', ')}.`
+        : 'This model has no --effort to choose.'
+    )
+  }
+  return value || undefined
+}
 export const known: Record<Program, Choice[]> = {
   claude: [
     'claude-haiku-5-5',

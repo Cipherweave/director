@@ -9,6 +9,7 @@ import { Switch } from '@/components/ui/switch'
 import { SettingsSegmentedControl } from '@/components/settings/form-controls/SettingsSegmentedControl'
 import { FolderChoice } from '../../design/agent-map/Tabs'
 import type { View } from './shared'
+import type { Release } from './setup'
 import { called } from '../shared/agent-map/names'
 import { RoleSettings } from './RoleSettings'
 import { folderFits, presetFolder, initial, type Preferences, type Preset } from './preferences'
@@ -37,7 +38,7 @@ const sections = [
 export function SettingsPage({ view, close }: { view: View; close: () => void }) {
   useShown('settings', '')
   const [page, select] = useState('Accounts')
-  const [release, set] = useState('')
+  const [release, set] = useState<Release>({ text: '' })
   const s = view.settings ?? initial
   function save(patch: Partial<Preferences>) {
     void command({ action: 'settings', settings: { ...s, ...patch } }).catch(report)
@@ -278,13 +279,18 @@ export function SettingsPage({ view, close }: { view: View; close: () => void })
               <Button
                 variant="outline"
                 onClick={() => {
-                  set('Checking…')
-                  void command<string>({ action: 'about' }).then(set).catch(report)
+                  set({ text: 'Checking…' })
+                  void command<Release>({ action: 'about' }).then(set).catch(report)
                 }}
               >
                 Check for a new version
               </Button>
-              <p>{release}</p>
+              <p>{release.text}</p>
+              {release.page && (
+                <Button variant="outline" onClick={() => send('web', undefined, release.page)}>
+                  Open download page
+                </Button>
+              )}
             </>
           )}
         </article>

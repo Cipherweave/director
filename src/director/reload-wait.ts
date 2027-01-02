@@ -135,6 +135,7 @@ export function onTheWay(n: Chat) {
 export function notReloaded(n: Chat, why: string) {
   n.reloadError = `Not reloaded. ${why}${why.includes(SAME) ? '' : ` ${SAME}`}`
   n.reloadFailedAt = Date.now()
+  n.choice = undefined
 }
 /** At the end of a turn: did the person write after the Reload failed? Then they have seen it. */
 export function reloadNoticed(n: Chat) {
@@ -193,6 +194,7 @@ export function reloadGate(
       if (mode === 'cancel') {
         n.reloadWhenFree = undefined
         n.reloadAgain = undefined
+        n.choice = undefined
         update()
         return { waiting: false, helpers: holding(view.board.nodes, n).helpers.length }
       }

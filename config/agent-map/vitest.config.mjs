@@ -1,11 +1,17 @@
 // Director's own unit tests, from source: no package has to be built first.
+import { appendFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { configDefaults } from 'vitest/config'
 import { goEnv } from './go.mjs'
 import { runFolder } from './test-folder.mjs'
 
 const root = resolve(import.meta.dirname, '../..')
 // All the tests make is in here, and goes at the end of the run, whatever came of it.
 const made = runFolder()
+const journal = process.env.VITEST_UNIT_JOURNAL
+function record(event, module) {
+  appendFileSync(journal, JSON.stringify([event, module.relativeModuleId]) + '\n')
+}
 // Some of them compile the Go helper.
 Object.assign(process.env, goEnv())
 export default {
@@ -14,6 +20,16 @@ export default {
   ssr: { resolve: { conditions: ['director-source', 'node', 'import', 'module', 'default'] } },
   test: {
     environment: 'node',
+    ...(journal && {
+      reporters: [
+        ...configDefaults.reporters,
+        {
+          // Vitest queues the file from its worker before importing it.
+          onTestModuleQueued: (module) => record('start', module),
+          onTestModuleEnd: (module) => record('end', module)
+        }
+      ]
+    }),
     include: [
       'src/director/**/*.test.ts',
       'src/shared/agent-map/*.test.ts',

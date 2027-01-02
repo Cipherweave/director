@@ -455,7 +455,8 @@ func runEnd(group Group) (bool, error) {
 		endErr = nil
 	}
 	empty, emptyErr := group.Empty()
-	if errors.Is(emptyErr, ErrGone) {
+	// End has seen it empty: a doubt of one more look takes nothing back.
+	if errors.Is(emptyErr, ErrGone) || (endErr == nil && errors.Is(emptyErr, errGroupUncertain)) {
 		empty, emptyErr = true, nil
 	}
 	err := errors.Join(endErr, emptyErr, group.Close())

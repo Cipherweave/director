@@ -1,7 +1,7 @@
 import { readBoardFacts, boardIndex } from './board-index'
 // What every agent of a team really does, in one word each, read from the one record on the
 // board. The team command and the note a parent gets (team-note.ts) both take it from here.
-import { rowMark, sameName, stepWords, stoppedEarly } from '../shared/agent-map/layers'
+import { rowMark, sameName, shortModel, stepWords, stoppedEarly } from '../shared/agent-map/layers'
 import { beginning, lastAnswer, questions } from './answer'
 import { under } from './item-state'
 import { item, linkedItems } from './team-item'
@@ -73,6 +73,11 @@ export const doing = (board: Board, n: Chat) =>
 const iso = (t?: number) => (t ? new Date(t).toISOString() : undefined)
 
 /** The whole team of one agent, from the record as it is now: `director orchestration team`. */
+/** What the program itself said it runs with; until then, what it was started with. */
+const runsWith = (n: Chat) => ({
+  model: shortModel(n.reported?.model || n.model) || undefined,
+  effort: n.reported?.effort || n.effort || undefined
+})
 export function teamList(board: Board, top: Chat) {
   return readBoardFacts(board, () => {
     const below = (n: Chat): Chat[] => children(board, n).flatMap((c) => [c, ...below(c)])
@@ -90,7 +95,8 @@ export function teamList(board: Board, top: Chat) {
       item: item(board, n),
       items: linkedItems(board, n),
       task: isHelper(n) ? (n.task?.state ?? 'open') : undefined,
-      helpers: children(board, n).length
+      helpers: children(board, n).length,
+      ...runsWith(n)
     }))
   })
 }
@@ -123,6 +129,7 @@ export async function teamOne(board: Board, top: Chat, name: string, folder: str
     doing: n.archived ? undefined : doing(board, n),
     health: healthLine(n) || undefined,
     since: iso(n.workingSince ?? n.idleSince ?? n.end ?? n.start),
+    ...runsWith(n),
     item: item(board, n),
     items: linkedItems(board, n),
     task: isHelper(n) ? (n.task?.state ?? 'open') : undefined,

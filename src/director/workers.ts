@@ -22,7 +22,7 @@ import { showSteps } from './heavy-owner'
 import { remover } from './worker-remove'
 import { plainWords } from './queue'
 import type { provider } from './provider'
-import type { flags } from './commands'
+import { knownOptions, type flags } from './commands'
 
 /** A program that has not taken its first task by then shows so. */
 const SLOW = 180000
@@ -201,6 +201,7 @@ export function workers(
     reload
   })
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
+    knownOptions(op, arg.names())
     if (op === 'worker-start' || op === 'manager-start') {
       if (arg('under', false) && (actor.parent || op === 'manager-start')) {
         throw new Error(

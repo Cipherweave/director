@@ -54,6 +54,10 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     throw new Error('Wait for a quiet prompt before reloading.')
   }
   host.verify()
+  // By command only what was named changes, and the person's own choice for new chats stays.
+  const chosen =
+    options ??
+    (n.choice && { agent: n.agent, model: n.model, exact: n.exact, effort: n.effort, ...n.choice })
   const next = randomUUID()
   const original = n.conversation
   const began = Date.now()
@@ -113,7 +117,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
     n.reloading = 'Checking the handover'
     try {
       update()
-      const check = await record(view, n, host.root, next, notes, role, options?.model)
+      const check = await record(view, n, host.root, next, notes, role, chosen?.model)
       if (!active()) {
         // Cancelled while they were written.
         return void dropEarlier(host.root, next)
@@ -123,7 +127,7 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
       }
       clearTimeout(timer)
       timer = setTimeout(() => cancel('The new chat did not answer.', 'no answer'), ANSWER_MS)
-      const candidate = replacement(n, next, options)
+      const candidate = replacement(n, next, chosen)
       // Terminal callbacks keep their node reference for the life of the process.
       const target = new Proxy(candidate, {
         get: (obj, key) => Reflect.get(committed ? n : obj, key),
@@ -232,7 +236,8 @@ export function reload(n: Chat, host: Host, options?: View['preference'], stop =
         const before = { ...n }
         const left = n.session
         const preference = view.preference
-        Object.assign(n, options, newChat(n), {
+        Object.assign(n, chosen, newChat(n), {
+          choice: undefined,
           session: next,
           screen: fresh.screen,
           address: candidate.address,
