@@ -37,10 +37,11 @@ export function programObserver(
   // The model that wrote the newest reply of this run, read from the session's own transcript.
   // A session opened by id often starts without saying which model it runs.
   async function readModel(f: Hook) {
-    const model = await lastModel(node, folder, f, born).catch(() => undefined)
-    if (model && model !== spoken && !closed()) {
-      spoken = model
-      receive({ reported: { model } })
+    const reported = await lastModel(node, folder, f, born).catch(() => undefined)
+    const now = `${reported?.model} ${reported?.effort}`
+    if (reported && now !== spoken && !closed()) {
+      spoken = now
+      receive({ reported })
     }
   }
   const show = (list?: ReturnType<typeof jobList>) => {

@@ -6,7 +6,7 @@ import { attachManager, shortModel } from '../shared/agent-map/layers'
 import { answersTo } from '../shared/agent-map/names'
 import { closers } from './worker-close'
 import { controls, managerNamed } from './control'
-import { effortFor, namedModel, startModel } from './model-choices'
+import { effortFor, namedEffort, namedModel, startModel } from './model-choices'
 import { randomUUID } from 'node:crypto'
 import { closeFinished } from './task'
 import { roleFor } from '../shared/agent-map/roles'
@@ -22,7 +22,7 @@ import { showSteps } from './heavy-owner'
 import { remover } from './worker-remove'
 import { plainWords } from './queue'
 import type { provider } from './provider'
-import type { flags } from './commands'
+import { knownOptions, type flags } from './commands'
 
 /** A program that has not taken its first task by then shows so. */
 const SLOW = 180000
@@ -201,6 +201,7 @@ export function workers(
     reload
   })
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {
+    knownOptions(op, arg.names())
     if (op === 'worker-start' || op === 'manager-start') {
       if (arg('under', false) && (actor.parent || op === 'manager-start')) {
         throw new Error(
@@ -221,7 +222,8 @@ export function workers(
           text: arg('spec'),
           agent,
           ...namedModel(arg, agent, preset),
-          effort: arg('effort', false) || preset?.effort,
+          effort:
+            namedEffort(arg('model', false) || '', agent, arg('effort', false)) || preset?.effort,
           items: arg.all('item'),
           add: arg('add', false),
           // The person chose this program in Settings: with no model there, its own default.

@@ -5,7 +5,9 @@ import { answersTo } from '../shared/agent-map/names'
 import { readBoardFacts } from './board-index'
 import { under } from './item-state'
 import { retire } from './native'
-import { resume } from './resume'
+import { canContinue, resume } from './resume'
+import { effortFor, modelError, namedEffort } from './model-choices'
+import { programOf } from './program-options'
 import type { flags } from './commands'
 import type { closers } from './worker-close'
 import type { provider } from './provider'
@@ -163,6 +165,34 @@ export function controls(
     update()
     return { moved: n.name, under: to.name }
   }
+  /** Another model or level for its next session, as a command names it. */
+  function choice(n: Chat, arg: ReturnType<typeof flags>) {
+    const model = arg('model', false)
+    const level = arg('effort', false)
+    if (!model && !level) {
+      if (arg('exact', false)) {
+        throw new Error('--exact goes with --model.')
+      }
+      return
+    }
+    const wrong =
+      model && (programOf(model) ?? n.agent) !== n.agent
+        ? `It runs in ${n.agent}. For a model of another program start a new agent.`
+        : modelError(n.agent, model, [])
+    if (wrong) {
+      throw new Error(wrong)
+    }
+    const effort = namedEffort(model || n.reported?.model || n.model, n.agent, level)
+    return {
+      ...(model && {
+        model,
+        exact: arg('exact', false) === 'yes' || undefined,
+        // A level the new model does not have would keep it from opening.
+        effort: effortFor(model, n.agent, n.effort)
+      }),
+      ...(effort && { effort })
+    }
+  }
   function act(verb: Verb, n: Chat, force: boolean, arg: ReturnType<typeof flags>): unknown {
     const busy = rowMark(n) === 'working'
     if (['remove', 'stop'].includes(verb) && busy && !force) {
@@ -189,13 +219,39 @@ export function controls(
         update()
         return { paused: n.name, stopped: n.name }
       case 'resume':
-      case 'continue':
+      case 'continue': {
+        const next = choice(n, arg)
+        if (next) {
+          if (!canContinue(n) && !n.first?.told) {
+            throw new Error(
+              `It is open. Use manager-reload --name "${n.name}" to change its model or level.`
+            )
+          }
+          Object.assign(n, next)
+          // The model it last ran with would win over the new one (session-launch.ts).
+          n.reported = next.model ? undefined : n.reported
+        }
         return { agent: n.name, resumed: again(n) || resume(n, { launch }) }
-      case 'reload':
+      }
+      case 'reload': {
+        const next = choice(n, arg)
+        if (next && n.reloading) {
+          throw new Error('It is reloading now. Give the new model or level when that is over.')
+        }
+        if (next) {
+          n.choice = next
+        }
         if (n.state === 'Paused' && !n.held) {
           resume(n, { launch })
         }
-        return reload(n, force)
+        try {
+          const done = reload(n, force)
+          return next && done && typeof done === 'object' ? { ...done, with: next } : done
+        } catch (error) {
+          n.choice = undefined
+          throw error
+        }
+      }
     }
   }
   function route(actor: Chat, op: string, arg: ReturnType<typeof flags>) {

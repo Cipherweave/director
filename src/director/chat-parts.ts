@@ -69,3 +69,73 @@ export function later(act: () => void) {
   run()
   return () => void waiting.delete(act)
 }
+
+/** So many parts stay drawn, about 1,300 messages. A chat of 20,000 took a gigabyte when all did. */
+export const MOST_DRAWN = 80
+/** Asked with `all`, only what is in sight, marked or typed in says no: opened steps close then. */
+type Leave = (all: boolean) => boolean
+const drawnParts = new Map<HTMLElement, Leave>()
+/**
+ * A part that is drawn, or near the screen once more: it counts as the last one seen. Of more than
+ * `most` the one seen longest ago is asked to become an empty place again; one that is in use says
+ * no and stays.
+ */
+export function keepDrawn(part: HTMLElement, away: Leave) {
+  drawnParts.delete(part)
+  drawnParts.set(part, away)
+  letGo()
+}
+function letGo() {
+  for (const [most, all] of [
+    [MOST_DRAWN, false],
+    [2 * MOST_DRAWN, true]
+  ] as const) {
+    for (const [old, leave] of drawnParts) {
+      if (drawnParts.size <= most) {
+        break
+      }
+      if (leave(all)) {
+        drawnParts.delete(old)
+      }
+    }
+  }
+}
+/** What was kept only because it was marked goes as soon as the marks are gone. */
+export function letGoOfMarks() {
+  if (drawnParts.size > MOST_DRAWN && (getSelection()?.isCollapsed ?? true)) {
+    letGo()
+  }
+}
+export const forgetDrawn = (part: HTMLElement) => void drawnParts.delete(part)
+
+type Near = { seen: IntersectionObserver; parts: Map<Element, (near: boolean) => void> }
+const pages = new WeakMap<Element, Near>()
+/**
+ * Says when a part comes near the screen and when it leaves. The browser's own sign for what it
+ * leaves out does not do: it takes in every part that is marked, and with the whole chat marked
+ * all of it was drawn.
+ */
+export function watchNear(part: Element, tell: (near: boolean) => void) {
+  const page = part.closest('.messages')
+  if (!page) {
+    return () => {}
+  }
+  let near = pages.get(page)
+  if (!near) {
+    const parts: Near['parts'] = new Map()
+    const told = (entries: IntersectionObserverEntry[]) => {
+      for (const e of entries) {
+        parts.get(e.target)?.(e.isIntersecting)
+      }
+    }
+    near = { parts, seen: new IntersectionObserver(told, { root: page, rootMargin: '1000px 0px' }) }
+    pages.set(page, near)
+  }
+  const { parts, seen } = near
+  parts.set(part, tell)
+  seen.observe(part)
+  return () => {
+    parts.delete(part)
+    seen.unobserve(part)
+  }
+}

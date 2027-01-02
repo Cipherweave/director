@@ -209,12 +209,12 @@ export function itemMark(board: Board, area: MapArea, item: MapCheck): ItemMark 
   if (item.failed) {
     return 'failed'
   }
-  if (!item.ready && item.state === 'doing' && item.waits) {
+  if (item.waits && (item.ready || item.state === 'doing')) {
     const who = waitFor(board, item.waits)
     if (who === 'person') {
       return 'asks'
     }
-    if (who === 'agent' || who === 'time') {
+    if (!item.ready && (who === 'agent' || who === 'time')) {
       return atRest(item)
     }
     // Any other words are no status: the spinner comes only from an agent at work (below).

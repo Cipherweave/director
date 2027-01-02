@@ -90,24 +90,19 @@ const shown = (job: Job) => parse(beforeSecret(job.cmd))
 /** `codex exec` and `claude -p`: another AI program doing a job by itself. */
 export function worker(job: Job): Described | undefined {
   const { prog, rest } = parse(job.cmd)
-  const { rest: seen } = shown(job)
-  if (prog === 'codex' && rest.includes('exec')) {
-    return {
-      name: 'GPT worker',
-      kind: 'worker',
-      agent: 'codex',
-      model: modelArg(seen),
-      about: prompt(seen)
-    }
+  const codex = prog === 'codex' && rest.includes('exec')
+  const claude = prog === 'claude' && (rest.includes('-p') || rest.includes('--print'))
+  if (!codex && !claude) {
+    return
   }
-  if (prog === 'claude' && (rest.includes('-p') || rest.includes('--print'))) {
-    return {
-      name: 'Claude worker',
-      kind: 'worker',
-      agent: 'claude',
-      model: modelArg(seen),
-      about: prompt(seen)
-    }
+  // Only now: it is asked several times for every command of the computer, every two seconds.
+  const { rest: seen } = shown(job)
+  return {
+    name: codex ? 'GPT worker' : 'Claude worker',
+    kind: 'worker',
+    agent: codex ? 'codex' : 'claude',
+    model: modelArg(seen),
+    about: prompt(seen)
   }
 }
 /** Any other long lived command: named by what it runs. Servers the program keeps are not jobs. */

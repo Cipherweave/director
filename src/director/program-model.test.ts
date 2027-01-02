@@ -22,7 +22,13 @@ describe('the model of a session opened by id', () => {
       reply('2026-12-18T18:01:05Z', 'claude-fable-5-2'),
       row('user', '2026-12-18T18:01:09Z')
     ].join('\n')
-    expect(replyModel(tail, since)).toBe('claude-fable-5-2')
+    expect(replyModel(tail, since)).toEqual({ model: 'claude-fable-5-2' })
+  })
+  it('comes with the thinking level, also where it is only Claude’s own setting', () => {
+    const at = '2026-12-18T18:01:05Z'
+    const tail = (effort: unknown) => `x\n${reply(at, 'claude-opus-5-6', { effort })}`
+    expect(replyModel(tail('xhigh'), since)).toEqual({ model: 'claude-opus-5-6', effort: 'xhigh' })
+    expect(replyModel(tail('<b>'), since)).toEqual({ model: 'claude-opus-5-6' })
   })
   it('reads a transcript whatever its spacing', () => {
     const spaced = JSON.stringify(
@@ -34,7 +40,7 @@ describe('the model of a session opened by id', () => {
       null,
       1
     ).replaceAll('\n', '')
-    expect(replyModel(`x\n${spaced}`, since)).toBe('claude-opus-5-5')
+    expect(replyModel(`x\n${spaced}`, since)).toEqual({ model: 'claude-opus-5-5' })
   })
   it('never guesses from a reply written before this run', () => {
     const tail = ['x', reply('2026-12-18T17:00:00Z', 'claude-opus-5-5')].join('\n')
@@ -48,6 +54,6 @@ describe('the model of a session opened by id', () => {
       reply('2026-12-18T18:04:00Z', '<synthetic>'),
       '{"type":"assistant", broken'
     ].join('\n')
-    expect(replyModel(tail, since)).toBe('claude-sonnet-5-5')
+    expect(replyModel(tail, since)).toEqual({ model: 'claude-sonnet-5-5' })
   })
 })

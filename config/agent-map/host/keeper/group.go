@@ -134,15 +134,15 @@ func (g *processGroup) Empty() (bool, error) {
 func (g *processGroup) End(ctx context.Context) error {
 	tick := time.NewTicker(20 * time.Millisecond)
 	defer tick.Stop()
-	// A look that fails is done again: a process can end at that very moment, and the caller kills
-	// the program at once when this gives up.
+	// A look that fails or leaves a doubt is done again: a process can begin or end at that very
+	// moment, and the caller kills the program at once when this gives up.
 	var failed error
 	for {
 		if err := ctx.Err(); err != nil {
 			return errors.Join(err, failed)
 		}
 		empty, err := g.endStep()
-		if empty || errors.Is(err, ErrGone) || errors.Is(err, errGroupUncertain) {
+		if empty || errors.Is(err, ErrGone) {
 			return err
 		}
 		failed = err

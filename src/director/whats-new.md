@@ -1,3 +1,11 @@
+1.4.19
+
+- The check for a new version names it beside the one you have, and a button opens the download page.
+- A task that waits for your answer always says "Waiting for you". One that was built for a version said "Waits for its version" instead, and the question went unseen.
+- A very long chat no longer fills the memory. All of it was kept drawn, up to a gigabyte, and the window then had to load again. Now only the newest part and what you last looked at stay drawn; the rest comes as you scroll to it. Copying the whole chat still gives all of it, older parts as plain text.
+- An agent can be reloaded or resumed with another model or thinking level by command: manager-reload --name "Review" --effort xhigh. A command about an agent that gets an option it does not know says so and does nothing. The team list shows the model and level each agent runs with.
+- Mac: one more case in which the end of a chat or build counted as a fault although everything in it had ended.
+
 1.4.18
 
 - A message to a Codex agent is sent whatever it holds. One with an emoji, or with a line exactly as wide as the input box, was typed and then stayed there.

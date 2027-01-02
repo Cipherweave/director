@@ -12,14 +12,57 @@ export function copyRequest(data: string) {
   }
 }
 
+/** Parts of a long chat that are not drawn now (Messages.tsx), each with its own words. */
+const undrawn = new Map<Element, () => string>()
+export function notDrawn(part: Element, words: () => string) {
+  undrawn.set(part, words)
+  return () => void undrawn.delete(part)
+}
+
+/** What the person marked, with the words of each part in between that is not drawn. */
+export function marked() {
+  const selection = getSelection()
+  const whole =
+    selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : undefined
+  const gaps = whole ? [...undrawn.keys()].filter((part) => whole.intersectsNode(part)) : []
+  if (!selection || !whole || !gaps.length) {
+    return { words: selection?.toString() ?? '', added: false }
+  }
+  gaps.sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection
+  const out: string[] = []
+  // Only the browser writes what stands on the screen as it looks there, and only for what is marked.
+  const drawn = (range: Range) => {
+    selection.removeAllRanges()
+    selection.addRange(range)
+    out.push(selection.toString().trim())
+  }
+  const rest = whole.cloneRange()
+  for (const part of gaps) {
+    const before = rest.cloneRange()
+    before.setEndBefore(part)
+    if (!before.collapsed) {
+      drawn(before)
+    }
+    out.push(undrawn.get(part)!())
+    rest.setStartAfter(part)
+  }
+  drawn(rest)
+  selection.setBaseAndExtent(anchorNode!, anchorOffset, focusNode!, focusOffset)
+  return { words: out.filter(Boolean).join('\n\n'), added: true }
+}
+
 /**
  * A row of the map or the checklist is a button: a drag past its last letter adds an empty line.
  * Only words are copied. Text boxes and the terminal are not touched.
  */
 export function copyWords(e: ClipboardEvent) {
-  const words = getSelection()?.toString() ?? ''
   const from = e.target instanceof Element ? e.target : null
-  if (!words.endsWith('\n') || !words.trim() || from?.closest('input,textarea,.xterm')) {
+  if (from?.closest('input,textarea,.xterm')) {
+    return
+  }
+  const { words, added } = marked()
+  if (!words.trim() || (!added && !words.endsWith('\n'))) {
     return
   }
   e.clipboardData?.setData('text/plain', words.trim())

@@ -124,6 +124,7 @@ export const sideNote = (row: { isMeta?: boolean; origin?: { kind?: string } }) 
   !!row.isMeta && !fromPeer(row)
 
 /** The model of the newest reply in this end of a transcript, if that reply is from this run. */
+const LEVEL = /^(?:low|medium|high|xhigh|max)$/
 export function replyModel(tail: string, since: number) {
   const rows = tail.split('\n')
   // The first piece may be the cut off end of a longer row.
@@ -142,11 +143,14 @@ export function replyModel(tail: string, since: number) {
     if (row?.isSidechain || typeof model !== 'string' || !/^claude-[a-z0-9.-]+$/i.test(model)) {
       continue
     }
-    return Date.parse(row.timestamp) >= since ? model : undefined
+    if (!(Date.parse(row.timestamp) >= since)) {
+      return
+    }
+    return { model, ...(LEVEL.test(row.effort) && { effort: row.effort as string }) }
   }
 }
 
-/** The model that wrote the newest reply since `since`, from the session's own transcript. */
+/** The model, and its thinking level, that wrote the newest reply since `since`, from the session's own transcript. */
 export async function lastModel(node: Chat, folder: string, f: Hook, since: number) {
   if (node.agent !== 'claude') {
     return

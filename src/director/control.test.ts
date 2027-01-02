@@ -8,8 +8,9 @@ vi.mock('./signals', async (original) => {
 import { workers } from './workers'
 import { flags, help } from './commands'
 import { initial } from './preferences'
-import { truth } from './team'
+import { teamList, truth } from './team'
 import { rest } from './setup'
+import { shortModel } from '../shared/agent-map/layers'
 import type { Chat, View } from './shared'
 
 function setup(extra: Partial<Chat> = {}, stops = true) {
@@ -361,4 +362,59 @@ it('after a new name it is told that the old one stays the address until it open
   await expect(run(d, 'manager-start', '--name "Helper  one" --spec Dig')).rejects.toThrow(
     'has that name'
   )
+})
+
+// Seen on 1 January 2027: "--effort xhigh" at a reload was taken without an error and did nothing.
+it('reloads with another model or level, and refuses what does not exist', async () => {
+  const { d, m, did, run } = setup()
+  m.reported = { model: 'claude-opus-5-6', effort: 'high' }
+  expect(await run(d, 'manager-reload', '--name Prices --effort xhigh')).toEqual({
+    waiting: false,
+    with: { effort: 'xhigh' }
+  })
+  expect(did).toEqual(['reload Prices'])
+  expect(m.choice).toEqual({ effort: 'xhigh' })
+  m.choice = undefined
+  for (const [line, why] of [
+    ['--effort huge', 'Choose low, medium, high, xhigh, max'],
+    ['--model gpt-6.2-sol', 'start a new agent'],
+    ['--model claude-nonsense', 'valid Claude model'],
+    ['--exact yes', '--exact goes with --model'],
+    ['--efort xhigh', 'manager-reload does not know --efort, so nothing was done'],
+    ['--to Costs', 'does not know --to']
+  ]) {
+    await expect(run(d, 'manager-reload', `--name Prices ${line}`)).rejects.toThrow(why)
+  }
+  await expect(run(d, 'manager-pause', '--name Prices --effort low')).rejects.toThrow(
+    'does not know --effort'
+  )
+  await expect(
+    run(d, 'manager-start', '--name New --spec Dig --effort huge --model claude-opus-5-6')
+  ).rejects.toThrow('"huge" is no --effort of this model')
+  expect(did).toEqual(['reload Prices'])
+  expect(m.choice).toBeUndefined()
+})
+it('opens a paused agent with another level, and does not change one that is open', async () => {
+  const { d, m, did, run } = setup()
+  await expect(run(d, 'manager-resume', '--name Prices --effort max')).rejects.toThrow(
+    'Use manager-reload'
+  )
+  expect(m.effort).toBeUndefined()
+  await run(d, 'manager-pause', '--name Prices')
+  m.reported = { model: 'claude-opus-5-6', effort: 'high' }
+  await run(d, 'manager-resume', '--name Prices --effort max')
+  // The launch goes on with the model it last ran with: a level alone does not change that.
+  expect(m.reported?.model).toBe('claude-opus-5-6')
+  expect(m.effort).toBe('max')
+  await run(d, 'manager-pause', '--name Prices')
+  await run(d, 'manager-resume', '--name Prices --model claude-sonnet-5-6 --effort max')
+  expect(m).toMatchObject({ model: 'claude-sonnet-5-6', effort: 'max', reported: undefined })
+  expect(did.at(-1)).toBe('launch Prices true')
+})
+it('shows what each agent really runs with', () => {
+  const { d, m, view } = setup({ effort: 'low', model: 'claude-opus-5-6' })
+  const row = () => teamList(view.board, d).find((n) => n.name === 'Prices')
+  expect(row()).toMatchObject({ model: shortModel('claude-opus-5-6'), effort: 'low' })
+  m.reported = { model: 'claude-sonnet-5-6', effort: 'xhigh' }
+  expect(row()).toMatchObject({ model: shortModel('claude-sonnet-5-6'), effort: 'xhigh' })
 })

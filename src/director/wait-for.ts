@@ -12,7 +12,9 @@ export function waitsUntil(waits?: string, now = Date.now()) {
   const clock = /^until\s+([01]\d|2[0-3]):([0-5]\d)$/i.exec(waits?.trim() ?? '')
   if (clock) {
     const date = new Date(now)
-    return date.setHours(Number(clock[1]), Number(clock[2]), 0, 0)
+    const today = date.setHours(Number(clock[1]), Number(clock[2]), 0, 0)
+    // "until 00:12", said at 23:43, is tomorrow. A time just missed stays missed.
+    return now - today > 12 * 3600000 ? date.setDate(date.getDate() + 1) : today
   }
   const at = waits && UNTIL.exec(waits)?.[1]
   const t = at ? Date.parse(at.replace(' ', 'T')) : NaN

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Check, Copy as CopyIcon } from 'lucide-react'
 import { command, report } from './client'
+import { marked } from './copied-text'
 
 /** Puts text on the clipboard through the app, so it works in every pane. */
 export const copyText = (text: string) =>
@@ -33,7 +34,7 @@ export function contextMenu() {
     if (e.defaultPrevented || !(e.target instanceof Element)) {
       return
     }
-    const text = getSelection()?.toString() ?? ''
+    const text = marked().words
     const link = e.target.closest('a')?.href
     const paste = !!e.target.closest('textarea, input, [contenteditable="true"]')
     if (text || link || paste) {

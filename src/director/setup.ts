@@ -356,8 +356,9 @@ export async function chooseFolder(view: View, win: BrowserWindow, text: string)
   }
 }
 
+const VERSION = /^v?\d+\.\d+\.\d+$/
 export function newer(current: string, tag: string) {
-  if (!/^v?\d+\.\d+\.\d+$/.test(tag)) {
+  if (!VERSION.test(tag)) {
     return false
   }
   const old = current.split('.').map(Number)
@@ -365,7 +366,9 @@ export function newer(current: string, tag: string) {
   const diff = parts.findIndex((n, i) => old[i] !== n)
   return diff !== -1 && parts[diff] > old[diff]
 }
-export async function about() {
+/** The answer to "Check for a new version", and the page with its downloads if there is one. */
+export type Release = { text: string; page?: string }
+export async function about(): Promise<Release> {
   try {
     const r = await fetch('https://api.github.com/repos/Cipherweave/director/releases/latest', {
       credentials: 'omit',
@@ -373,14 +376,19 @@ export async function about() {
       signal: AbortSignal.timeout(5500),
       headers: { 'User-Agent': 'Director' }
     })
-    if (r.ok) {
-      const body = (await r.json()) as { tag_name: string }
-      return newer(app.getVersion(), body.tag_name)
-        ? 'A newer version is available'
-        : 'No newer release found.'
+    const body = r.ok ? ((await r.json()) as { tag_name: string }) : undefined
+    if (body && VERSION.test(body.tag_name)) {
+      const have = app.getVersion()
+      // Only a plain version number passes, so the address is always one of our own pages.
+      return newer(have, body.tag_name)
+        ? {
+            text: `Version ${body.tag_name.replace(/^v/, '')} is available. You have ${have}.`,
+            page: `https://github.com/Cipherweave/director/releases/tag/${body.tag_name}`
+          }
+        : { text: `You have the newest version, ${have}.` }
     }
   } catch {
     // Offline or private repository.
   }
-  return 'Could not check releases.'
+  return { text: 'Could not check for a new version. Is this computer online?' }
 }

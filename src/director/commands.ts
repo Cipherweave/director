@@ -71,6 +71,30 @@ export function serve(
   })
   return server
 }
+const ONE = ['name', 'id', 'force']
+const START = 'name task-title spec agent model exact effort item add under'.split(' ')
+const REOPEN = [...ONE, 'model', 'exact', 'effort']
+/** What each command about an agent takes. One it does not know was swallowed, and nobody saw it. */
+const TAKES: Record<string, string[]> = {
+  start: START,
+  reload: REOPEN,
+  resume: REOPEN,
+  continue: REOPEN,
+  pause: ONE,
+  stop: ONE,
+  remove: ONE,
+  rename: [...ONE, 'to'],
+  move: [...ONE, 'under']
+}
+export function knownOptions(op: string, given: string[]) {
+  const takes = TAKES[op.replace(/^(?:manager|worker|agent)-/, '')]
+  const unknown = takes && given.find((name) => !takes.includes(name.slice(2)))
+  if (unknown) {
+    throw new Error(
+      `${op} does not know ${unknown}, so nothing was done. It takes ${takes.map((x) => `--${x}`).join(', ')}.`
+    )
+  }
+}
 export function flags(args: string[]) {
   const opts = new Map<string, string>()
   const every: [string, string][] = []
@@ -159,7 +183,7 @@ export const help = {
     'manager-start --name "Review" --spec "Check changes"',
     'manager-pause --name "Review"',
     'manager-resume --name "Review"',
-    'manager-reload --name "Review"',
+    'manager-reload --name "Review" --effort xhigh',
     'manager-stop --name "Review" --force yes',
     'manager-rename --name "Review" --to "Checks"',
     'manager-remove --name "Review" --force yes',
@@ -175,6 +199,7 @@ export const help = {
     'Every manager- command also works for a helper, and takes --id instead of --name.',
     'The Director can control any agent under it. Managers can control their own helpers.',
     'Pause closes the program and keeps its chat. Stop also clears unread messages for a manager. Remove takes an agent off the map and keeps its saved chat and checklist.',
+    'manager-reload and manager-resume take --model ID and --effort LEVEL too. team --json shows what each agent runs with.',
     'Add --force yes to stop or remove an agent while it is working.',
     'Reload waits for helpers of the chat itself and for its heavy build or test; --force yes stops them. Other commands it left running end, and the new chat is told which.'
   ]

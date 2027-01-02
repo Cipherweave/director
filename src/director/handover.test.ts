@@ -39,7 +39,7 @@ const chat = (id: string, parent: string | null) =>
 /** What was typed into the new chat after its notes. */
 const named = Object.assign([] as string[], { answers: true, stop: vi.fn() })
 /** A reload that has just asked the old chat for its notes. */
-function begin() {
+function begin(more: Partial<Chat> = {}) {
   const [d, m] = [chat('d', null), chat('m', 'd')]
   Object.assign(d, {
     conversation: 'old',
@@ -51,7 +51,8 @@ function begin() {
     model: 'previous',
     effort: 'low',
     worked: 72_000_000,
-    workingSince: Date.now()
+    workingSince: Date.now(),
+    ...more
   })
   m.brief = `Look after the garden. ${'Every bed and every pot counts. '.repeat(12)}Finish with the roses.`
   const board = {
@@ -108,8 +109,8 @@ function begin() {
   const again = () => reload(d, host)
   return { d, m, board, old, clients, preparing, swaps, started, host, during, again }
 }
-async function start(asked: Event[] = []) {
-  const { d, m, board, old, clients, preparing, started, host } = begin()
+async function start(asked: Event[] = [], more?: Partial<Chat>) {
+  const { d, m, board, old, clients, preparing, started, host } = begin(more)
   asked.forEach((e) => preparing.get('d')!(e))
   const collect = preparing.get('d')!
   collect({
@@ -176,6 +177,19 @@ it('keeps the old session durable until the notes arrived whole and a ready prom
     transcript: { path: 'fresh' }
   })
   expect(old.stop).toHaveBeenCalledTimes(1)
+})
+it('takes the level a command named into the new chat, and leaves the person’s own choice', async () => {
+  const { d, host, receive, prompt } = await start([], { choice: { effort: 'xhigh' } })
+  host.view.preference = { agent: 'claude', model: 'own', effort: 'high' }
+  expect(d.effort).toBe('low')
+  expect(vi.mocked(provider).mock.calls[0][1]).toMatchObject({ model: 'previous', effort: 'xhigh' })
+  receive({ received: prompt })
+  receive({ say: 'Reloaded, ready.', conversation: 'new' })
+  receive({ done: true })
+  receive({ screenState: 'ready' })
+  expect(d).toMatchObject({ conversation: 'new', model: 'previous', effort: 'xhigh' })
+  expect(d.choice).toBeUndefined()
+  expect(host.view.preference).toEqual({ agent: 'claude', model: 'own', effort: 'high' })
 })
 it.each(['other reply', 'cut in the middle', 'cut at the end', 'unseen', 'failure', 'changed'])(
   'rolls back on %s, even if a late valid answer arrives',

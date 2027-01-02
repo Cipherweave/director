@@ -15,8 +15,25 @@ const rest = () =>
       idle.shift()!()
     }
   })
+/** The browser says whether a part is near the screen. */
+const watched = new Map<Element, (entries: object[]) => void>()
+vi.stubGlobal(
+  'IntersectionObserver',
+  class {
+    constructor(private tell: (entries: object[]) => void) {}
+    observe(part: Element) {
+      watched.set(part, this.tell)
+    }
+    unobserve(part: Element) {
+      watched.delete(part)
+    }
+  }
+)
+const comes = (part: Element, near: boolean) =>
+  act(() => watched.get(part)?.([{ target: part, isIntersecting: near }]))
 const { Messages } = await import('./Messages')
 const { useChatScroll } = await import('./useChatScroll')
+const { marked } = await import('./copied-text')
 
 const said = (count: number): Chat['messages'] =>
   Array.from({ length: count }, (_, i) =>
@@ -40,6 +57,7 @@ function props(messages: Chat['messages'], more: object = {}) {
 }
 function page() {
   const box = document.createElement('div')
+  box.className = 'messages'
   const root = createRoot(box)
   return {
     box,
@@ -61,13 +79,14 @@ it('opens a long chat with its end, and draws the rest when there is time for it
   const places = box.querySelectorAll<HTMLElement>('.part')
   // What is not drawn yet keeps its place.
   expect(Number.parseInt(places[0].style.height)).toBeGreaterThan(100)
-  const near = Object.assign(new Event('contentvisibilityautostatechange'), { skipped: false })
-  act(() => void places[0].dispatchEvent(near))
+  comes(places[0], true)
   expect(places[0].textContent).toContain('Words 0')
   expect(places[5].textContent).toBe('')
   rest()
-  expect(rows(box)).toHaveLength(2000)
-  expect(places[0].style.height).toBe('')
+  // The newest ones are drawn ahead, the others when the person comes near them.
+  expect(rows(box).length).toBeGreaterThan(800)
+  expect(places[places.length - 50].style.height).toBe('')
+  expect(places[5].textContent).toBe('')
 })
 
 it('keeps the older messages as they are when even older ones come in front', () => {
@@ -172,4 +191,50 @@ it('shows the team under the first answer as it is now', () => {
   expect(box.textContent).toContain('Writing')
   draw(props(messages))
   expect(box.querySelectorAll('.events')).toHaveLength(0)
+})
+
+// Seen on 1 January 2027: a chat of 21,000 messages took a gigabyte, since every part of it was
+// drawn in the background and stayed. Loading the window again only began the same anew.
+it('keeps only so many parts of a very long chat drawn, and never puts away one in use', () => {
+  const { box, draw } = page()
+  draw(props(said(1700)))
+  const parts = [...box.querySelectorAll<HTMLElement>('.part')]
+  const drawn = () => parts.filter((part) => part.childElementCount)
+  expect(parts.length).toBeGreaterThan(100)
+  expect(drawn().length).toBe(60)
+  // The person scrolls up through all of it, and has opened something in one place.
+  const opened = parts.at(-8)!
+  act(() => opened.insertAdjacentHTML('beforeend', '<button aria-expanded="true"></button>'))
+  for (const part of parts.slice(0, -3).toReversed()) {
+    comes(part, true)
+    expect(part.textContent).toContain('Words')
+    comes(part, false)
+  }
+  expect(drawn().length).toBeLessThanOrEqual(83)
+  expect(opened.textContent).toContain('Words')
+  // What was put away comes back with its words.
+  const last = parts.at(-6)!
+  expect(last.textContent).toBe('')
+  comes(last, true)
+  expect(last.textContent).toContain('Words')
+})
+
+it('copies the whole chat, also the parts that are not drawn', () => {
+  const { box, draw } = page()
+  document.body.append(box)
+  const messages = said(200)
+  // Nothing is drawn ahead yet: the end, and one place the person came to.
+  draw(props(messages), () => {})
+  comes(box.querySelectorAll('.part')[4], true)
+  expect(box.querySelector('.part')!.textContent).toBe('')
+  getSelection()!.selectAllChildren(box)
+  const { words, added } = marked()
+  expect(added).toBe(true)
+  // Each message once, in order: steps in a row are one line.
+  const found = [...words.matchAll(/Words (\d+)(?!\d)/g)].map((m) => Number(m[1]))
+  expect(found).toEqual(messages.flatMap((m, i) => ('tool' in m ? [] : [i])))
+  // The marks stay where they were.
+  expect(getSelection()!.containsNode(box.querySelector('.part')!, true)).toBe(true)
+  getSelection()!.removeAllRanges()
+  box.remove()
 })

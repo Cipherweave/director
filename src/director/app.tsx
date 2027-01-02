@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import { useEffect, useState } from 'react'
 import { copyWords } from './copied-text'
+import { letGoOfMarks } from './chat-parts'
 import { SettingsPage } from './Settings'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { Opening } from './Motion'
@@ -186,6 +187,7 @@ function App() {
   )
 }
 document.addEventListener('copy', copyWords)
+document.addEventListener('selectionchange', letGoOfMarks)
 createRoot(document.getElementById('root')!).render(
   <TooltipProvider>
     <App />
