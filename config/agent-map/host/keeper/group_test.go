@@ -107,7 +107,7 @@ func testGroup(t *testing.T, suffix string) Group {
 
 func waitGroupFile(t *testing.T, path string) []byte {
 	t.Helper()
-	deadline := time.NewTimer(5 * time.Second)
+	deadline := time.NewTimer(time.Minute) // a busy drive needs long; a test that goes well ends at once
 	defer deadline.Stop()
 	tick := time.NewTicker(10 * time.Millisecond)
 	defer tick.Stop()

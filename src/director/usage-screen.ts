@@ -1,4 +1,5 @@
 import { Terminal } from '@xterm/headless'
+import { countLikeThePrograms } from './char-width'
 
 const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ')
 export function resetTime(row: string, now: number) {
@@ -90,6 +91,7 @@ function reset(row: string, now: number) {
 
 export function usageScreen() {
   const term = new Terminal({ cols: 150, rows: 90, scrollback: 0, allowProposedApi: true })
+  countLikeThePrograms(term)
   return {
     paste: () => term.modes.bracketedPasteMode,
     cursor: () => [term.buffer.active.cursorX, term.buffer.active.cursorY],

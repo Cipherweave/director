@@ -4,9 +4,12 @@ import (
 	"bufio"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -55,6 +58,12 @@ func TestChatCollectsWhatEndedAndCountsWhatRuns(t *testing.T) {
 	}()
 	var last said
 	var count int
+	// A busy computer can take long to start it all. The four seconds count from the first report.
+	select {
+	case last = <-lines:
+		count++
+	case <-time.After(time.Minute):
+	}
 	for until := time.After(4 * time.Second); ; {
 		select {
 		case last = <-lines:
@@ -114,4 +123,63 @@ func TestChatCollectsWhatEndedAndCountsWhatRuns(t *testing.T) {
 func alive(pid int) bool {
 	_, err := os.Stat("/proc/" + strconv.Itoa(pid))
 	return err == nil
+}
+
+// Linux lists the programs of a chat by the thread that started them, and two can begin in the
+// same step of its clock: still the one started first is the chat's own.
+func TestTheFirstProgramIsTheFirstStarted(t *testing.T) {
+	if left := children(os.Getpid()); len(left) != 0 {
+		t.Skipf("programs of an earlier test still run: %v", left)
+	}
+	type thread struct {
+		id    string
+		start chan *exec.Cmd
+		done  chan error
+	}
+	var two []thread
+	for range 2 {
+		one := thread{start: make(chan *exec.Cmd), done: make(chan error)}
+		id := make(chan string)
+		go func() {
+			runtime.LockOSThread() // ends with its thread
+			id <- strconv.Itoa(syscall.Gettid())
+			for cmd := range one.start {
+				one.done <- cmd.Start()
+			}
+		}()
+		one.id = <-id
+		two = append(two, one)
+		defer close(one.start)
+	}
+	// The one that Linux lists last starts first.
+	if two[0].id < two[1].id {
+		two[0], two[1] = two[1], two[0]
+	}
+	same := 0
+	for range 20 {
+		var ids []int
+		var births []uint64
+		var cmds []*exec.Cmd
+		for _, one := range two {
+			cmd := exec.Command("sleep", "30")
+			one.start <- cmd
+			if err := <-one.done; err != nil {
+				t.Fatal(err)
+			}
+			at, _ := birth(cmd.Process.Pid)
+			ids, births, cmds = append(ids, cmd.Process.Pid), append(births, at), append(cmds, cmd)
+		}
+		if births[0] == births[1] {
+			same++
+		}
+		first := firstOf(os.Getpid())
+		for _, cmd := range cmds {
+			_ = cmd.Process.Kill()
+			_ = cmd.Wait()
+		}
+		if first != ids[0] {
+			t.Fatalf("first is %d, started were %v at %v", first, ids, births)
+		}
+	}
+	t.Logf("%d of 20 pairs began in the same step", same)
 }

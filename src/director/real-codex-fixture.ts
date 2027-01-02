@@ -176,7 +176,7 @@ export function world(data?: string) {
         : ['--dangerously-bypass-hook-trust', '-c', at]
       const child = spawn(
         process.env.DIRECTOR_HOST!,
-        ['--host', mode, 'guest', 'codex', ...args, ...(queues ? [] : more)],
+        ['--host', '--start-anyway', mode, 'guest', 'codex', ...args, ...(queues ? [] : more)],
         {
           cwd: folder,
           stdio: 'pipe',

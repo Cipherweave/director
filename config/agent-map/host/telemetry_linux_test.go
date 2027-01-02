@@ -104,10 +104,11 @@ func TestTheHostTellsMemoryAndProcessor(t *testing.T) {
 		seen[p] = true
 	}
 	if inWindows() {
-		m := numbers("/proc/meminfo", "MemTotal", "MemAvailable")
-		if l.Ubuntu["total"] != m["MemTotal"] || l.Ubuntu["unused"] == 0 || math.Abs(float64(l.Ubuntu["free"])-float64(m["MemAvailable"])) > float64(1<<30) {
-			t.Errorf("%v but %v", l.Ubuntu, m)
-		}
+		// Other programs take and free memory between the chat's look and ours: one that fits is enough.
+		b.find(lines, "the memory of the system", func(l line) bool {
+			m := numbers("/proc/meminfo", "MemTotal", "MemAvailable")
+			return l.Ubuntu["total"] == m["MemTotal"] && l.Ubuntu["unused"] != 0 && math.Abs(float64(l.Ubuntu["free"])-float64(m["MemAvailable"])) < float64(1<<30)
+		})
 	} else if l.Ubuntu != nil {
 		t.Error("a plain Linux is no Ubuntu in Windows")
 	}

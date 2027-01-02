@@ -374,6 +374,7 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	_ = os.Unsetenv(KeeperParentEnv) // the tests may run inside a job of Director itself
 	os.Exit(m.Run())
 }
 

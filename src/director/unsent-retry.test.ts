@@ -68,6 +68,22 @@ describe('a typed message the program did not take', () => {
     guard.close()
   })
 
+  it.each([76, 77, 78, 79, 80])(
+    'goes in with its Enter and is sent again in Claude, whatever row of %i cells it has',
+    async (length) => {
+      const { guard, show, enters } = await open()
+      const line = `😀${'a'.repeat(length - 2)}`
+      guard.ask(`${line}\nend`)
+      expect(enters()).toBe(1)
+      // Drawn in rows of 78, with the empty row after a full one that Codex makes.
+      const rows = [line.slice(0, 78), line.slice(78), 'end']
+      await show(rows.join('\r\n  '))
+      await vi.advanceTimersByTimeAsync(3 * 60000)
+      expect(enters()).toBeGreaterThan(1)
+      guard.close()
+    }
+  )
+
   it('is no failed message when the program takes it a little later', async () => {
     // Production: a chat at rest for ten minutes took a message after more than ten seconds.
     const { guard, show, state } = await open()

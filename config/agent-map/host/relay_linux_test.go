@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -52,6 +53,14 @@ func helper(t *testing.T) string {
 	return built.path
 }
 
+// A start on another thread would hold the new file open for a moment, and then it cannot be
+// started: text file busy. The lock keeps starts out while it is written.
+func writeProgram(path string, b []byte) error {
+	syscall.ForkLock.RLock()
+	defer syscall.ForkLock.RUnlock()
+	return os.WriteFile(path, b, 0700)
+}
+
 // Use the test owner so admission has an isolated folder and fixed readings.
 // Hooks still invoke the same host code through the executable named director.
 func relayTestOwner(t *testing.T, dir string) string {
@@ -69,7 +78,7 @@ func relayTestOwner(t *testing.T, dir string) string {
 		t.Fatal(err)
 	}
 	path := filepath.Join(bin, "director")
-	if err := os.WriteFile(path, b, 0700); err != nil {
+	if err := writeProgram(path, b); err != nil {
 		t.Fatal(err)
 	}
 	return path
@@ -89,7 +98,7 @@ func shortDir(t *testing.T) string {
 func windowsStandIn(t *testing.T, dir string) (path, count string) {
 	path, count = filepath.Join(dir, "director.exe"), filepath.Join(dir, "launches")
 	script := "#!/bin/sh\necho \"$*\" >> '" + count + "'\necho \"{\\\"fallback\\\":true,\\\"bytes\\\":$(wc -c)}\"\n"
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	if err := writeProgram(path, []byte(script)); err != nil {
 		t.Fatal(err)
 	}
 	return path, count
@@ -122,7 +131,7 @@ func TestHooksGoThroughTheOwnerWithNoWindowsStart(t *testing.T) {
 		"  printf '%%s' '%s' | director --director-hook || echo HOOKFAILED\n"+
 		"  printf '%%s' '%s' | director --director-hook display\n"+
 		"  i=$((i+1))\ndone\necho ALLDONE\nsleep 0.5\n", "secret-token", n, hook, show)
-	os.WriteFile(filepath.Join(programs, "claude"), []byte(claude), 0o755)
+	writeProgram(filepath.Join(programs, "claude"), []byte(claude))
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
@@ -230,7 +239,7 @@ func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 	os.Mkdir(programs, 0o755)
 	hook := fmt.Sprintf(`{"session_id":"%s","hook_event_name":"PostToolUse","tool_name":"Bash","tool_input":{"command":"ls"}}`, session)
 	claude := "#!/bin/sh\nread -r one\necho \"GOT $one\"\nprintf '%s' '" + hook + "' | director --director-hook\nread -r two\necho \"GOT ${#two}\"\n"
-	os.WriteFile(filepath.Join(programs, "claude"), []byte(claude), 0o755)
+	writeProgram(filepath.Join(programs, "claude"), []byte(claude))
 	cmd := exec.Command(exe, "--host", "session", "guest", "claude")
 	cmd.Env = []string{
 		"HOST_TEST=1", "HOST_TEST_KEEPERS=" + filepath.Join(dir, "keepers"), "DIRECTOR_HEAVY_FOLDER=" + filepath.Join(dir, "receipts"),
@@ -248,9 +257,13 @@ func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 	defer cmd.Process.Kill()
 	io.WriteString(stdin, "{\"type\":\"user\"}\n")
 	big := strings.Repeat("x", 300000)
+	told := make(chan string, 1)
 	go func() {
+		var all strings.Builder
+		defer func() { told <- all.String() }()
 		lines := bufio.NewScanner(stderr)
 		for lines.Scan() {
+			all.WriteString(lines.Text() + "\n")
 			if strings.HasPrefix(lines.Text(), `{"call":{`) {
 				io.WriteString(stdin, `{"reply":{"id":0,"ok":true,"result":{"note":"room for four"}}}`+"\n"+big+"\n")
 			}
@@ -259,10 +272,11 @@ func TestAppInterfaceChatHearsItsHooks(t *testing.T) {
 	timer := time.AfterFunc(5*time.Second, func() { cmd.Process.Kill() })
 	defer timer.Stop()
 	out, _ := io.ReadAll(stdout)
+	said := <-told
 	cmd.Wait()
 	want := "GOT {\"type\":\"user\"}\nGOT 300000\n"
 	if string(out) != want {
-		t.Errorf("program saw %.300q, want %q", out, want)
+		t.Errorf("program saw %.300q, want %q; the chat said:\n%.3000s", out, want, said)
 	}
 	if got := launches(count); got != 0 {
 		t.Errorf("Windows helper started %d times, want 0", got)

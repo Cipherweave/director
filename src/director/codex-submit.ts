@@ -1,5 +1,6 @@
 import type { usageScreen } from './usage-screen'
-import { codexBox } from './codex-box'
+import { cells } from './char-width'
+import { codexBox, codexRule } from './codex-box'
 import { terminalDialog } from './terminal-dialog'
 
 /** So long a new size waits for the message being typed. */
@@ -30,15 +31,24 @@ const rowsOf = (text: string, cols: number) =>
  */
 const chip = (text: string) => `[Pasted Content ${Array.from(text).length} chars]`
 
-function promptBox(screen: string, expected: string) {
+/**
+ * Codex's box, if it holds exactly these words. A wrapped word may lose the spaces before it. Never
+ * match a substring or a paste chip.
+ */
+function promptEcho(screen: string, expected: string, cols: number) {
   const lines = screen.split('\n')
-  // A helper's task includes an empty row before its hand-in instruction.
-  const blanks = expected ? expected.split('\n').filter((s) => !s.trim()).length : 0
-  const box = codexBox(lines, blanks)
+  const box = codexBox(lines)
   if (!box) {
     return
   }
-  const { start, end } = box
+  const { start, ruled } = box
+  const words = expected.split('\n')
+  const ends = (width: number) => endOfWords(lines, start, ruled, words, width)
+  // Codex 0.180 puts an empty row after a full one; one that does not is read as well.
+  const end = ends(cols - 3) ?? ends(Infinity)
+  if (end === undefined) {
+    return
+  }
   const outside = [...lines.slice(0, start), ...lines.slice(end)].join('\n')
   if (terminalDialog(outside, false)) {
     return
@@ -47,45 +57,54 @@ function promptBox(screen: string, expected: string) {
   return { lines, start, end }
 }
 
-// A wrapped word may lose its separating space. Never match a substring or a paste chip.
-function promptEcho(screen: string, expected: string) {
-  const box = promptBox(screen, expected)
-  if (!box) {
+/** The row after these words, when the box holds them and nothing else. */
+function endOfWords(
+  lines: string[],
+  start: number,
+  ruled: boolean,
+  words: string[],
+  /** So many cells of a row hold words: two stand before them and one after. */
+  width: number
+) {
+  if (!(words.join('') ? /^›[ \u00a0]/ : /^›(?:[ \u00a0]|$)/).test(lines[start])) {
     return
   }
-  const { lines, start, end } = box
-  if (!(expected ? /^›[ \u00a0]/ : /^›(?:[ \u00a0]|$)/).test(lines[start])) {
-    return
-  }
-  let offset = 0
-  for (let i = start; i < end; i++) {
-    const line = lines[i]
-    if (i > start && line.trim() && !line.startsWith('  ')) {
-      return
-    }
-    const part = line.slice(2).trimEnd()
-    if (i > start) {
-      // Spaces at the end of a row cannot be seen on a screen.
-      const next = offset + /^ */.exec(expected.slice(offset))![0].length
-      if (expected[next] === '\n') {
-        offset = next + 1
-      } else {
-        if (!part || !lines[i - 1].trim()) {
-          return
-        }
-        if (expected[offset] === ' ' && !expected.startsWith(part, offset)) {
-          offset++
-        }
+  const over = (row: number) =>
+    row < lines.length && (ruled ? codexRule(lines[row]) : !lines[row].trim())
+  let row = start
+  for (const [n, line] of words.entries()) {
+    let offset = 0
+    let last = ''
+    // Spaces at the end of a row cannot be seen on a screen.
+    for (let first = true; first || line.slice(offset).trim(); first = false) {
+      if (
+        row >= lines.length ||
+        (row > start && lines[row].trim() && !lines[row].startsWith('  '))
+      ) {
+        return
       }
+      const part = lines[row].slice(2).trimEnd()
+      if (!part && line.slice(offset).trim()) {
+        return
+      }
+      if (!first && !line.startsWith(part, offset)) {
+        offset += /^ */.exec(line.slice(offset))![0].length
+      }
+      if (!line.startsWith(part, offset)) {
+        return
+      }
+      offset += part.length
+      last = part
+      row++
     }
-    if (!expected.startsWith(part, offset)) {
-      return
+    // Codex puts an empty row after a line whose last row is full to the edge, its spaces included.
+    const full = cells(last + line.slice(offset)) >= width
+    const more = n < words.length - 1
+    if (full && row < lines.length && !lines[row].trim() && (more || ruled)) {
+      row++
     }
-    offset += part.length
   }
-  if (offset === expected.length) {
-    return box
-  }
+  return over(row) ? row : undefined
 }
 
 export function codexSubmission(
@@ -181,7 +200,8 @@ export function codexSubmission(
     }, maxSizeWaitMs)
   }
   /** Our words as the box shows them. */
-  const echo = (screen: string) => promptEcho(screen, draft?.chip ?? draft?.typed ?? '')
+  const echo = (screen: string) =>
+    promptEcho(screen, draft?.chip ?? draft?.typed ?? '', parser.size()[0])
   function paste() {
     if (!draft) {
       return
@@ -212,7 +232,7 @@ export function codexSubmission(
    */
   function drawn(rows: number, until: number) {
     clearTimeout(settle)
-    const moved = (promptEcho(parser.solid(), '')?.start ?? 0) >= rows
+    const moved = (promptEcho(parser.solid(), '', parser.size()[0])?.start ?? 0) >= rows
     const over = moved || Date.now() >= until
     settle = setTimeout(
       () => {
@@ -303,7 +323,7 @@ export function codexSubmission(
   }
   return {
     start(text: string) {
-      if (draft || !allowed() || !promptEcho(parser.solid(), '')) {
+      if (draft || !allowed() || !promptEcho(parser.solid(), '', parser.size()[0])) {
         throw new Error('Check the text in Terminal. Nothing was typed.')
       }
       if (!parser.paste() && text.includes('\n')) {

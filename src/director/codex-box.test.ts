@@ -72,10 +72,7 @@ it.each([
       const { data } = frame as { data?: string }
       if (data) {
         typed.push(data)
-        setTimeout(
-          () => draw(data === '\r' ? faint : put(screen, data.slice(6, -6))),
-          20
-        )
+        setTimeout(() => draw(data === '\r' ? faint : put(screen, data.slice(6, -6))), 20)
       }
     },
     () => false,

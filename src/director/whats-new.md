@@ -1,3 +1,9 @@
+1.4.18
+
+- A message to a Codex agent is sent whatever it holds. One with an emoji, or with a line exactly as wide as the input box, was typed and then stayed there.
+- Linux: agents also start on a system without the user part of systemd.
+- Mac: a chat or build that ended no longer counts as a fault, and a chat's program gets its time to end.
+
 1.4.17
 
 - A task that is built but can only be seen after an update says so: "Waits for version 1.4". It no longer counts as left unfinished. Once you or an agent says that the version is live, its manager is told exactly which tasks to look at. Director itself ticks none.

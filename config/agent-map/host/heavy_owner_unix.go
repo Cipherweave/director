@@ -33,7 +33,9 @@ func firstOf(host int) (first int) {
 	for _, pid := range children(host) {
 		at, ok := birth(pid)
 		// The link to Windows is a program of the host as well.
-		if ok && (first == 0 || at < oldest) && program(pid) != program(os.Getpid()) && !slices.Contains(arguments(pid), keeper.FolderProxyMode) {
+		// Linux tells the start in steps of 10 ms: of two in the same one the lower number came first.
+		older := first == 0 || at < oldest || at == oldest && pid < first
+		if ok && older && program(pid) != program(os.Getpid()) && !slices.Contains(arguments(pid), keeper.FolderProxyMode) {
 			first, oldest = pid, at
 		}
 	}

@@ -560,3 +560,101 @@ it('sends no Enter after a command when its program is no longer free', async ()
     parser.dispose()
   }
 })
+
+// The box of the real Codex 0.180.0 at 78 cells, read on 2027-01-01: 75 of them hold words, and a line
+// whose last row is full, its spaces included, is followed by an empty row.
+const a = (n: number) => 'a'.repeat(n)
+const words = `${'x'.repeat(37)} ${'y'.repeat(37)}`
+const china = '漢'.repeat(37)
+const boxes: [string, string, string[]][] = [
+  ['one below the edge', `${a(74)}\nend`, [a(74), 'end']],
+  ['at the edge', `${a(75)}\nend`, [a(75), '', 'end']],
+  ['one above the edge', `${a(76)}\nend`, [a(75), 'a', 'end']],
+  ['the last line at the edge', `top\n${a(75)}`, ['top', a(75), '']],
+  ['two rows, one below', `${a(149)}\nend`, [a(75), a(74), 'end']],
+  ['two full rows', `${a(150)}\nend`, [a(75), a(75), '', 'end']],
+  ['words up to the edge', `${words} ${words}\nend`, [words, words, '', 'end']],
+  ['a space at the edge', `${a(74)} \nend`, [a(74), '', 'end']],
+  ['two spaces over the edge', `${a(73)}  tail\nend`, [a(73), 'tail', 'end']],
+  ['at the edge before an empty line', `${words}\n\nend`, [words, '', '', 'end']],
+  ['wide characters below', `${china}\nend`, [china, 'end']],
+  ['wide characters at the edge', `${china}a\nend`, [`${china}a`, '', 'end']],
+  ['wide characters above', `${china}ab\nend`, [china, 'ab', 'end']]
+]
+it.each(boxes)('sends a text with a row %s', async (_, text, rows) => {
+  for (const [frame, over] of [
+    ['─'.repeat(78), '─'.repeat(78)],
+    ['', '']
+  ]) {
+    const parser = usageScreen()
+    parser.resize(78, 50)
+    const sent: string[] = []
+    const draw = (shown: string[]) =>
+      parser.feed(
+        Buffer.from(
+          `\x1b[?2004h\x1b[2J\x1b[H>_ Codex\r\n\r\n${frame}\r\n› ${shown.join('\r\n  ')}\r\n${over}\r\n  GPT`
+        ),
+        () => submission.inspect()
+      )
+    const submission: ReturnType<typeof codexSubmission> = codexSubmission(
+      parser,
+      (frame) => {
+        const { data } = frame as { data?: string }
+        if (data) {
+          sent.push(data)
+          draw(data === '\r' ? [''] : rows)
+        }
+      },
+      () => true,
+      () => undefined,
+      () => undefined,
+      () => undefined
+    )
+    try {
+      draw([''])
+      await vi.advanceTimersByTimeAsync(50)
+      submission.start(text)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(sent).toEqual([`\x1b[200~${text}\x1b[201~`, '\r'])
+    } finally {
+      submission.clear()
+      parser.dispose()
+    }
+  }
+})
+
+it('sends no Enter when more empty rows stand there than Codex itself makes', async () => {
+  const parser = usageScreen()
+  parser.resize(78, 50)
+  const sent: string[] = []
+  const rule = '─'.repeat(78)
+  const draw = (words: string) =>
+    parser.feed(
+      Buffer.from(`\x1b[?2004h\x1b[2J\x1b[H\r\n${rule}\r\n› ${words}\r\n${rule}\r\n  GPT`),
+      () => submission.inspect()
+    )
+  const submission: ReturnType<typeof codexSubmission> = codexSubmission(
+    parser,
+    (frame) => {
+      const { data } = frame as { data?: string }
+      if (data) {
+        sent.push(data)
+        draw(`${a(74)}\r\n\r\n  end`)
+      }
+    },
+    () => true,
+    () => undefined,
+    () => undefined,
+    () => undefined
+  )
+  try {
+    draw('')
+    await vi.advanceTimersByTimeAsync(50)
+    submission.start(`${a(74)}\nend`)
+    await vi.advanceTimersByTimeAsync(3000)
+    expect(sent).toHaveLength(1)
+  } finally {
+    submission.clear()
+    parser.dispose()
+  }
+})

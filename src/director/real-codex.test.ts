@@ -2,7 +2,7 @@
 // for, and after each new Codex: DIRECTOR_REAL_CODEX=1. CASES names some, RUNS how often each runs,
 // SIZE is the terminal's.
 // DIRECTOR_HOST and DIRECTOR_CODEX: see real-codex-fixture.ts.
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
 const real = vi.hoisted(() => ({
@@ -197,6 +197,13 @@ const cases: Record<string, (me: Me) => Promise<void>> = {
     await me.all(HELPER)
     expect(me.lines.filter((l) => /not sent/.test(l))).toEqual([])
   },
+  /** A task from a file: TASK names it. */
+  async 'from a file'(me) {
+    const text = readFileSync(process.env.TASK!, 'utf8')
+    await me.start(text)
+    await me.all(text)
+    expect(me.lines.filter((l) => /not sent/.test(l))).toEqual([])
+  },
   async 'wide row'(me) {
     await me.start('MARKA one')
     await me.all('MARKA one')
@@ -306,7 +313,7 @@ if (process.env.DIRECTOR_CODEX_HOME) {
   Object.assign(cases, { 'signed in': signedIn, reload: reloaded })
 }
 const RUNS = Number(process.env.RUNS ?? 1)
-const chats = (process.env.CASES?.split(',') ?? Object.keys(cases)).flatMap((name) =>
+const chats = (process.env.CASES?.split(',') ?? Object.keys(cases).filter((name) => process.env.TASK || name !== 'from a file')).flatMap((name) =>
   Array.from({ length: RUNS }, (_, i) => ({ name, chat: `${name.replaceAll(' ', '-')}-${i}` }))
 )
 
